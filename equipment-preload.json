@@ -306,7 +306,7 @@
           "Rowing intervals / sprints",
           "Rowing warm-up"
         ],
-        "load_specs": "No external load values; resistance set by air damper lever. Max user weight 500 lb; max user height 38\" inseam. Machine weight 72.6 lb; footprint 99\" × 26\" (38\" × 26\" folded); seat height 16\".",
+        "load_specs": "No external load values; resistance set by air damper lever with levels 1-10 (confirmed by owner; exact air resistance equivalence unknown). Max user weight 500 lb; max user height 38\" inseam. Machine weight 72.6 lb; footprint 99\" × 26\" (38\" × 26\" folded); seat height 16\".",
         "distinguishing_features": [
           "Precision-calibrated flywheel with integrated damper lever",
           "4.7\" backlit LCD console, Bluetooth / ANT+ compatible, FTMS app support",
@@ -316,9 +316,7 @@
           "Heavy-duty aluminum frame and slide rail; chain drive",
           "Rogue App connectivity and OTA updates"
         ],
-        "unknown": [
-          "Damper/resistance level range not stated on product page"
-        ]
+        "unknown": []
       }
     },
     {

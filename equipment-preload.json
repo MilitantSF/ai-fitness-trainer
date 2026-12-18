@@ -144,7 +144,6 @@
           "Made in Columbus, OH"
         ],
         "unknown": [
-          "Bar finish not specified by owner (Black Oxide, Black Zinc, E-Coat, Cerakote offered); Black Oxide page SKU is RA2889-BLOX, so model_number left null",
           "Maximum load rating in lb not stated on product page"
         ]
       }
@@ -169,13 +168,12 @@
           "Front Squat",
           "Goblet Squat"
         ],
-        "load_specs": "Unloaded weight 25 kg (~55 lb); load basis total (bar + plates). Overall length 91.25\"; 54\" between brackets; loadable sleeve length 15.75\"; 1.15\" knurled handle diameter, handles spaced 12\" apart (short and standard handle lengths included); 1,500 lb load capacity; machined Olympic sleeves with precision grooves and Proprietary Matte Black finish.",
+        "load_specs": "Unloaded weight 25 kg (~55 lb); load basis total (bar + plates). Overall length 91.25\"; 54\" between brackets; loadable sleeve length 15.75\"; 1.15\" knurled handle diameter, handles spaced 12\" apart (short and standard handle lengths included); 1,500 lb load capacity; machined Olympic sleeves with precision grooves.",
         "distinguishing_features": [
           "24 configurations: 6 pop-pin camber angles spaced 30° apart (Hip Hinge, Low Bar Back Squat, High Bar Back Squat, SSB, Front Squat, Goblet Squat) × 4 sleeve difficulty positions (Easier to Harder) that shift the center of mass",
           "Rogue locking detent pin",
           "Laser-etched sleeve and pin markings",
           "High-density foam pads (imported foam)",
-          "Black powder-coated center bar",
           "Made in USA by Rogue in Columbus, OH"
         ],
         "unknown": [
@@ -208,7 +206,7 @@
         "load_specs": "Owner set (SKU IP0175-320 / IP0175320): 2×25, 2×35, 2×45, 2×55 lb = 320 lb total (8 drop-rated plates; 365 lb with 45 lb bar). Weight tolerance: ±15 g. Diameter: IWF competition standard 450 mm (17.72\"). Collar opening: 50.40 mm (1.98\"). Plate widths: 25 lb = 32 mm (1.25\"), 35 lb = 44 mm (1.70\"), 45 lb = 55 mm (2.15\"), 55 lb = 65 mm (2.50\").",
         "distinguishing_features": [
           "Drop-rated Olympic training bumper plates (Shore A durometer 94 for dead-blow bounce)",
-          "IWF competition standard 450 mm diameter with 50.40 mm collar opening and chrome-plated steel disc inserts"
+          "IWF competition standard 450 mm diameter with 50.40 mm collar opening and steel disc inserts"
         ],
         "unknown": []
       }
@@ -243,8 +241,7 @@
           "Made in USA"
         ],
         "unknown": [
-          "Bench weight capacity not stated on product page",
-          "Adjustment rail version (TXT Black or Stainless Steel) and color not specified; model family RF1105, foot-catch variants carry the -FC suffix"
+          "Bench weight capacity not stated on product page"
         ]
       }
     },
@@ -287,10 +284,10 @@
         ],
         "load_specs": "Owner configuration (§2.5): 85 lb pair; load basis per_hand. Range 10–85 lb per dumbbell; 10 lb jumps via pop-pins with 2.5 lb micro-adjustment plates giving 5 lb steps (10, 15, 20 … 85). Expandable cradle supports upgrades up to 125 lb. 85 lb dumbbell length 14.5\"; cradle length 18.9\"; usable handle length 4.9\"; handle diameter 34 mm; plate diameter 7.0\".",
         "distinguishing_features": [
-          "All-steel, CNC-cut plates with black powder coating; all-metal dumbbells and cradles with UHMW liners",
+          "All-steel, CNC-cut plates; all-metal dumbbells and cradles with UHMW liners",
           "Magnetic pop-pin weight changes, inside or outside the cradle",
           "Included 2.5 lb micro-plates for 2.5/5 lb adjustments",
-          "Nickel-plated handles with volcano-style knurling",
+          "Volcano-style knurled handles",
           "Laser-etched weight markings; flat-bottom pro-style heads",
           "Expandable steel cradles",
           "Designed for flat storage and operation on level surfaces"
@@ -324,7 +321,7 @@
           "Self-generating console power with 2 D-cell battery backup",
           "Quick-release foot straps",
           "Folds for storage; turf tires for moving",
-          "Heavy-duty aluminum frame and slide rail; nickel-plated chain",
+          "Heavy-duty aluminum frame and slide rail; chain drive",
           "Rogue App connectivity and OTA updates"
         ],
         "unknown": [
@@ -353,7 +350,7 @@
         ],
         "load_specs": "Attachment weight 3.5 lb; no separate load values (loaded by the cable stack). Width 14.4\"; height 5.8\"; handle length 5\"; handle diameter 32 mm.",
         "distinguishing_features": [
-          "32 mm anodized aluminum H-5 handles with flanged rests",
+          "32 mm aluminum H-5 handles with flanged rests",
           "360° swivel on bronze bushings",
           "3/8\" thick stainless steel clevis plate; 1/4\" and 5/16\" steel side plates",
           "Standard 90° center hub, with optional 70° conversion kit",

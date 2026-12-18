@@ -276,7 +276,7 @@
           "Lateral raise / fly",
           "Farmer carry"
         ],
-        "load_specs": "Owner configuration (§2.5): 85 lb pair; load basis per_hand. Range 10–85 lb per dumbbell; 10 lb jumps via pop-pins with 2.5 lb micro-adjustment plates giving 5 lb steps (10, 15, 20 … 85). Expandable cradle supports upgrades up to 125 lb. 85 lb dumbbell length 14.5\"; cradle length 18.9\"; usable handle length 4.9\"; handle diameter 34 mm; plate diameter 7.0\".",
+        "load_specs": "Owner configuration (confirmed): 85 lb pair; load basis per_hand. Minimum setting is 10 lb (frame only, no plates added), adjustable in 5 lb steps up to 85 lb (10, 15, 20 … 85) via 10 lb pop-pin jumps plus 2.5 lb micro-adjustment plates. Expandable cradle supports upgrades up to 125 lb. 85 lb dumbbell length 14.5\"; cradle length 18.9\"; usable handle length 4.9\"; handle diameter 34 mm; plate diameter 7.0\".",
         "distinguishing_features": [
           "All-steel, CNC-cut plates; all-metal dumbbells and cradles with UHMW liners",
           "Magnetic pop-pin weight changes, inside or outside the cradle",
@@ -286,9 +286,7 @@
           "Expandable steel cradles",
           "Designed for flat storage and operation on level surfaces"
         ],
-        "unknown": [
-          "Exact weight of each dumbbell at its minimum 10 lb setting not stated on product page"
-        ]
+        "unknown": []
       }
     },
     {

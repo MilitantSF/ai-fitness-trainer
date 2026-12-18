@@ -1,0 +1,21 @@
+{
+  "name": "ai-fitness-trainer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Phone-only AI Fitness Trainer PWA (Phase Zero foundation)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.2.5",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.9"
+  }
+}

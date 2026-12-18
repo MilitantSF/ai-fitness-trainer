@@ -70,7 +70,7 @@ import { resetAllAppData } from "./backup/reset.ts";
 import { renderHistoryView } from "./ui/historyView.ts";
 import { renderHomeView } from "./ui/homeView.ts";
 import { renderInjuriesView } from "./ui/injuriesView.ts";
-import { renderOnboardingView } from "./ui/onboardingView.ts";
+import { renderOnboardingProgress, renderOnboardingView } from "./ui/onboardingView.ts";
 import { renderParametersView } from "./ui/parametersView.ts";
 import { renderSettingsView } from "./ui/settingsView.ts";
 import { escapeHtml, type ActiveTab, type AppState } from "./ui/state.ts";
@@ -186,8 +186,8 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
     ? `
       <div class="banner warn" role="alert">
         <div class="banner-row">
-          <strong>Storage persistence is not active</strong>
-          <button class="btn small" data-action="request-persist">Retry</button>
+          <strong>Your data is not yet protected</strong>
+          <button class="btn small" data-action="request-persist">Protect My Data</button>
         </div>
         <p>Install to Home Screen and export regular backups so iOS does not evict your data.</p>
       </div>
@@ -198,7 +198,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
     ? `
       <div class="banner ok" role="status">
         <div class="banner-row">
-          <strong>App update cached</strong>
+          <strong>An app update is ready</strong>
           <button class="btn small primary" data-action="apply-sw-update">Activate</button>
         </div>
       </div>
@@ -261,15 +261,21 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
       <header class="topbar">
         <div class="brand">
           <h1>AI Fitness Trainer</h1>
-          <span class="subtitle">Phase 1 · Static Daily Loop (Offline PWA)</span>
+          <span class="subtitle">Your personal trainer, right on your phone</span>
         </div>
-        <div class="status-pills">
+        <div class="status-pills" aria-label="App status">
           <span class="pill ${state.online ? "ok" : "warn"}">${state.online ? "Online" : "Offline"}</span>
           <span class="pill ${state.standalone ? "ok" : "warn"}">${state.standalone ? "Home Screen" : "Browser"}</span>
           <span class="pill ${state.persistence.persisted ? "ok" : "danger"}">${
             state.persistence.persisted ? "Persisted" : "Unpersisted"
           }</span>
         </div>
+        ${state.tab === "onboarding" ? renderOnboardingProgress(state) : ""}
+        ${
+          state.tab === "workout" && state.activeSession
+            ? '<div class="header-actions"><button class="btn small" data-nav="home">Home</button></div>'
+            : ""
+        }
       </header>
 
       ${persistenceBanner}
@@ -316,11 +322,11 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
           answer: true,
           answered_at: formatIsoWithOffset()
         });
-        state.notice = { type: "ok", text: "Persistent storage granted." };
+        state.notice = { type: "ok", text: "Your data is now protected on this phone." };
       } else {
         state.notice = {
           type: "error",
-          text: "Storage persistence is still false. Install to Home Screen first and retry."
+          text: "Your data is not protected yet. Add the app to your Home Screen first, then try again."
         };
       }
       await render(root, state);
@@ -357,7 +363,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         answer: true,
         answered_at: formatIsoWithOffset()
       });
-      state.notice = { type: "ok", text: `Exported ${filename} (secrets excluded).` };
+      state.notice = { type: "ok", text: `Backup saved as ${filename}. Private keys were not included.` };
     } catch (err) {
       if (!(err instanceof DOMException && err.name === "AbortError")) {
         state.notice = { type: "error", text: err instanceof Error ? err.message : "Export failed." };
@@ -413,7 +419,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     const keyVal = String(fd.get("xai_api_key") ?? "").trim();
     if (keyVal) {
       await setSecret(state.db, "xai_api_key", keyVal);
-      state.notice = { type: "ok", text: "xAI API key encrypted and stored on-device." };
+      state.notice = { type: "ok", text: "Your xAI API key is saved securely on this phone." };
     }
     state.onboardingStep = 5;
     await saveOnboardingStepNumber(state.db, 5);
@@ -759,10 +765,10 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       state.onboardingStep = 10;
       await saveOnboardingStepNumber(state.db, 10);
       state.tab = "onboarding";
-      state.notice = { type: "ok", text: "Calibration saved and starting loads seeded!" };
+      state.notice = { type: "ok", text: "Calibration saved. Your starting weights are ready!" };
     } else {
       state.tab = "home";
-      state.notice = { type: "ok", text: "Workout saved locally and catalog updated." };
+      state.notice = { type: "ok", text: "Workout saved and your progress updated." };
     }
     await render(root, state);
   });
@@ -793,7 +799,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         completed: true
       });
       await syncSessionToCatalog(state.db, logId);
-      state.notice = { type: "ok", text: "Set updated and Movement History Catalog refreshed." };
+      state.notice = { type: "ok", text: "Set updated and your history refreshed." };
       await render(root, state);
     });
   });
@@ -845,7 +851,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         source: "pain_flag",
         description: "Added from repeated pain reports"
       });
-      state.notice = { type: "ok", text: "Injury added with source = pain_flag." };
+      state.notice = { type: "ok", text: "Injury added from your pain reports." };
       await render(root, state);
     });
   });
@@ -906,7 +912,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     const keyVal = String(fd.get("xai_api_key") ?? "").trim();
     if (!keyVal) return;
     await setSecret(state.db, "xai_api_key", keyVal);
-    state.notice = { type: "ok", text: "xAI API key encrypted and stored on-device." };
+    state.notice = { type: "ok", text: "Your xAI API key is saved securely on this phone." };
     await render(root, state);
   });
 
@@ -948,7 +954,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
   root.querySelector<HTMLButtonElement>('[data-action="confirm-restore"]')?.addEventListener("click", async () => {
     if (!state.pendingRestoreJson) return;
     try {
-      const res = await restoreFromBackupJson(state.db, state.pendingRestoreJson);
+      await restoreFromBackupJson(state.db, state.pendingRestoreJson);
       state.pendingRestoreJson = null;
       state.pendingRestoreFilename = null;
       await refreshParameters(state);
@@ -957,7 +963,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       state.activeSession = await getInProgressWorkout(state.db);
       state.notice = {
         type: "ok",
-        text: `Restored ${res.restoredStores} stores (pre_restore #${res.preRestoreSnapshotId} saved). Secrets preserved.`
+        text: "Backup restored. A copy of your previous data was saved first, and your private keys were kept."
       };
     } catch (err) {
       state.pendingRestoreJson = null;
@@ -982,10 +988,10 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       }
       state.notice = {
         type: nonExtractable && roundTripOk ? "ok" : "error",
-        text: `WebCrypto AES-GCM self-test passed (non-extractable=${nonExtractable}, round-trip=${roundTripOk}).`
+        text: nonExtractable && roundTripOk ? "Key security check passed. Your private keys are protected." : "Key security check found a problem. Your private keys may not be fully protected."
       };
     } catch (err) {
-      state.notice = { type: "error", text: err instanceof Error ? err.message : "WebCrypto self-test failed." };
+      state.notice = { type: "error", text: err instanceof Error ? err.message : "Key security check failed." };
     }
     await render(root, state);
   });

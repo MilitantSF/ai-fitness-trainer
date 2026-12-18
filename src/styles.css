@@ -38,22 +38,35 @@ body {
 .app-shell {
   max-width: 720px;
   margin: 0 auto;
-  padding: max(14px, env(safe-area-inset-top)) 14px calc(88px + env(safe-area-inset-bottom));
+  padding: 0 14px calc(88px + env(safe-area-inset-bottom));
 }
 
 .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  /* CL-06: clear the iOS Dynamic Island / status bar with extra breathing room. */
+  margin: 0 -14px 14px;
+  padding: calc(env(safe-area-inset-top) + 18px) 14px 10px;
+  background: rgba(11, 15, 20, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  text-align: center;
 }
 
 .brand h1 {
   margin: 0;
-  font-size: 1.18rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-size: 1.6rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
 .brand .subtitle {
@@ -61,11 +74,48 @@ body {
   color: var(--muted);
 }
 
+/* CL-08: the three status pills stay in one horizontal row. */
 .status-pills {
   display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 6px;
+  justify-content: center;
+}
+
+.status-pills .pill {
+  white-space: nowrap;
+}
+
+.topbar .card {
+  margin-bottom: 0;
+}
+
+.header-actions {
+  display: flex;
   justify-content: flex-end;
+}
+
+/* CL-01: consistent vertical rhythm and action placement. */
+main > .card:last-child,
+main > form.card:last-child {
+  margin-bottom: 0;
+}
+
+.nav-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+.nav-actions .nav-forward {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
 }
 
 .pill {

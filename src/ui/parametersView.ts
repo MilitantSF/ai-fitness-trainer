@@ -45,7 +45,7 @@ export async function renderParametersView(state: AppState): Promise<string> {
           <div class="param-header">
             <div>
               <div class="param-label">#${def.sort_order} ${escapeHtml(def.label)}</div>
-              <div class="param-key">${escapeHtml(def.key)} · ${escapeHtml(def.rule_ref)}</div>
+              <div class="param-key">${escapeHtml(def.key)}</div>
             </div>
             <div class="badges">
               <span class="badge ${def.kind}">${def.kind}</span>
@@ -115,8 +115,8 @@ export async function renderParametersView(state: AppState): Promise<string> {
     <div class="card">
       <div class="param-toolbar">
         <div>
-          <h2>Master Parameters</h2>
-          <span class="param-key">Live profile parameters_version: v${state.parametersVersion}</span>
+          <h2>Training Preferences</h2>
+          <span class="param-key">Settings version ${state.parametersVersion}</span>
         </div>
         <select data-action="filter-group" aria-label="Filter parameter group">
           ${groupOptions}

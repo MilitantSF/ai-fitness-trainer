@@ -149,7 +149,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
     ? `
       <div class="card" style="border-color:var(--accent)">
         <div class="row-between">
-          <h3>Fallback Workout Menu (§3.11)</h3>
+          <h3>Other Workout Options</h3>
           <button class="btn small" data-action="close-fallback-menu">Close</button>
         </div>
         <p>Built strictly from your owned equipment and history. Never calls Grok.</p>
@@ -197,7 +197,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
 
     <section class="card hero-card">
       <div class="row-between">
-        <span class="badge soft">Fixture Mode · ${escapeHtml(dayStatus.currentTrainingDay)}</span>
+        <span class="badge soft">Training Day · ${escapeHtml(dayStatus.currentTrainingDay)}</span>
         <span class="param-key">~${payload.est_minutes} min</span>
       </div>
       <h2 style="margin-top:8px;font-size:1.3rem">${escapeHtml(payload.day_label)}</h2>

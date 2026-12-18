@@ -175,7 +175,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
     ? `
       <form class="card" data-form="finish-workout" data-early="1">
         <h2>Stop Workout Early</h2>
-        <p>Select why you are stopping early (§4.5). Symptom or pain reasons remain sticky.</p>
+        <p>Choose why you are stopping early. If you stop because of pain or symptoms, that note stays flagged until the area feels good again.</p>
         <div class="form-grid">
           <label>Stop reason *
             <select name="stop_reason" required>
@@ -220,9 +220,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
           <span class="badge soft">${escapeHtml(session.log.kind)} · ${escapeHtml(session.log.date)}</span>
           <h2 style="margin-top:6px">Live Workout Logging</h2>
         </div>
-        <button class="btn small" data-nav="home">Home</button>
       </div>
-      <p>Every set saves locally immediately offline.</p>
     </div>
     ${timerHtml}
     ${movementCards.join("")}

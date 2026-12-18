@@ -89,7 +89,7 @@ export async function renderInjuriesView(state: AppState): Promise<string> {
     ${suggestionHtml}
     <form class="card" data-form="add-manual-injury">
       <h2>Add Injury</h2>
-      <p>Advisory only — injuries never hard-block a workout (§4.4, §4.6).</p>
+      <p>Injury notes are only suggestions. They never stop you from working out.</p>
       <div class="form-grid">
         <label>Body area *
           <select name="body_area" required>

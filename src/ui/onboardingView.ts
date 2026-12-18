@@ -9,19 +9,18 @@ const STEP_TITLES: Record<number, string> = {
   2: "Profile",
   3: "Primary Goal",
   4: "xAI API Key (Optional)",
-  5: "Connect Oura (Phase 2)",
-  6: "Connect HealthKit (Phase 2)",
+  5: "Connect Oura (Optional)",
+  6: "Connect Apple Health (Optional)",
   7: "Home Equipment",
   8: "Existing Injuries",
   9: "Calibration Workout",
   10: "Ready to Train"
 };
 
-export async function renderOnboardingView(state: AppState): Promise<string> {
+export function renderOnboardingProgress(state: AppState): string {
   const step = state.onboardingStep;
   const title = STEP_TITLES[step] ?? "Onboarding";
-
-  const progressBar = `
+  return `
     <div class="card">
       <div class="row-between">
         <strong>Step ${step} of 10 · ${escapeHtml(title)}</strong>
@@ -40,25 +39,29 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
       </div>
     </div>
   `;
+}
+
+export async function renderOnboardingView(state: AppState): Promise<string> {
+  const step = state.onboardingStep;
 
   let body = "";
 
   if (step === 1) {
     const installBlock = state.standalone
-      ? '<div class="inline-ok">Running from Home Screen (standalone mode).</div>'
+      ? '<div class="inline-ok">You are running the app from your Home Screen.</div>'
       : `
-        <p>Open this URL in <strong>Safari</strong>${state.iosSafari ? " (detected)" : ""}, tap <strong>Share → Add to Home Screen</strong>, then reopen from the <strong>Fitness AI</strong> icon.</p>
+        <p>For the best experience, open this page in <strong>Safari</strong>${state.iosSafari ? " (detected)" : ""}, tap <strong>Share → Add to Home Screen</strong>, then open the app from the <strong>Fitness AI</strong> icon.</p>
       `;
 
     const gateBlock = state.persistence.persisted
       ? `
-        <div class="inline-ok">Storage persistence is active. Your on-device training data is protected from routine eviction.</div>
+        <div class="inline-ok">Your training data is protected and will stay saved on this phone.</div>
         <div class="card" style="margin-top:12px;margin-bottom:0">
-          <h3>First-Run Backup Export</h3>
-          <p>Export an initial off-device backup copy now (§1.1). Secrets are never included.</p>
+          <h3>Save Your First Backup</h3>
+          <p>Save a backup copy somewhere safe, like the Files app, before you begin. Your private keys are never included.</p>
           ${state.firstRunExportDone ? '<div class="inline-ok">First-run backup exported.</div>' : ""}
           <div class="btn-row">
-            <button class="btn" data-action="first-run-export">Export First Backup</button>
+            <button class="btn" data-action="first-run-export">Save First Backup</button>
             <button class="btn primary" data-action="onb-goto" data-step="2">Continue to Profile →</button>
           </div>
         </div>
@@ -67,19 +70,19 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         <div class="inline-error">
           ${
             state.persistence.status === "unsupported"
-              ? "This browser does not support navigator.storage.persist(). Your data may be lost under storage pressure."
-              : "Storage persistence is denied or false. Install to the Home Screen first, then tap Request Persistent Storage. Progression past Welcome is blocked until persistence is confirmed (§1.1)."
+              ? "This browser cannot guarantee your data stays saved. Please open the app in Safari and add it to your Home Screen."
+              : "To keep your data safe, add the app to your Home Screen first, then tap Protect My Data. You can continue once your data is protected."
           }
         </div>
         <div class="btn-row">
-          <button class="btn primary" data-action="request-persist">Request Persistent Storage</button>
+          <button class="btn primary" data-action="request-persist">Protect My Data</button>
         </div>
       `;
 
     body = `
       <div class="card">
         <h2>Welcome to AI Fitness Trainer</h2>
-        <p>Phone-only, zero-server PWA. Everything stays on your device.</p>
+        <p>Your personal trainer, right on your phone. Everything you enter stays on your device.</p>
         ${installBlock}
         <div style="margin-top:12px">${gateBlock}</div>
       </div>
@@ -119,7 +122,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
             <input type="number" name="available_days_per_week" min="1" max="7" step="1" value="${profile?.available_days_per_week ?? 4}" />
           </label>
         </div>
-        <div class="btn-row">
+        <div class="btn-row nav-actions">
           <button type="button" class="btn" data-action="onb-goto" data-step="1">← Back</button>
           <button type="submit" class="btn primary">Save &amp; Continue →</button>
         </div>
@@ -130,7 +133,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
     body = `
       <form class="card" data-form="onb-goal">
         <h2>Primary Training Goal</h2>
-        <p>Pick one primary goal from the fixed menu (§4.1).</p>
+        <p>Pick one primary goal from the fixed menu.</p>
         <div class="radio-stack">
           ${GOAL_TYPES.map((g) => {
             const label =
@@ -154,7 +157,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
             activeGoal?.target_description ?? ""
           )}" placeholder="e.g. Build strength and lean muscle at home" />
         </label>
-        <div class="btn-row">
+        <div class="btn-row nav-actions">
           <button type="button" class="btn" data-action="onb-goto" data-step="2">← Back</button>
           <button type="submit" class="btn primary">Save &amp; Continue →</button>
         </div>
@@ -164,20 +167,26 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
     const hasKey = await hasSecret(state.db, "xai_api_key");
     body = `
       <form class="card" data-form="onb-xai-key">
-        <h2>xAI API Key (Optional · Fixture Mode)</h2>
+        <h2>Connect Your AI Coach (Optional)</h2>
         <p>
-          The xAI test key is deferred (§1.2). You can skip this step and use the full app in
-          <strong>fixture mode</strong>. If you paste a key now, it is encrypted on-device via WebCrypto
-          and never leaves your phone until live Grok calls arrive in Phase 3.
+          You can skip this step and start training right away with ready-made workouts.
+          If you have an xAI API key, you can save it now. It is stored encrypted on your phone.
         </p>
+        <details>
+          <summary>More about this step</summary>
+          <p>
+            Live AI coaching arrives in a later update. Until then, a saved key is kept safely on
+            this device and is never included in backups.
+          </p>
+        </details>
         ${hasKey ? '<div class="inline-ok">An encrypted xAI key is stored on this device.</div>' : ""}
         <label style="display:block;margin-top:10px">xAI API Key (masked)
           <input type="password" name="xai_api_key" autocomplete="off" placeholder="xai-…" />
         </label>
-        <div class="btn-row">
+        <div class="btn-row nav-actions">
           <button type="button" class="btn" data-action="onb-goto" data-step="3">← Back</button>
           <button type="submit" class="btn primary">Save Key &amp; Continue →</button>
-          <button type="button" class="btn" data-action="onb-goto" data-step="5">Skip (Use Fixture Mode) →</button>
+          <button type="button" class="btn" data-action="onb-goto" data-step="5">Skip</button>
         </div>
       </form>
     `;
@@ -186,12 +195,12 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
       <div class="card">
         <h2>Connect Oura Ring (Optional)</h2>
         <p>
-          Direct Oura OAuth PKCE integration is scheduled for Phase 2 (§5.5). You can skip this step
-          cleanly and connect later from Settings.
+          Connecting your Oura Ring is coming in a later update. You can skip this step and
+          connect later from Settings.
         </p>
-        <div class="btn-row">
+        <div class="btn-row nav-actions">
           <button class="btn" data-action="onb-goto" data-step="4">← Back</button>
-          <button class="btn primary" data-action="onb-goto" data-step="6">Skip for Now →</button>
+          <button class="btn primary" data-action="onb-goto" data-step="6">Skip</button>
         </div>
       </div>
     `;
@@ -200,12 +209,12 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
       <div class="card">
         <h2>Connect Apple HealthKit (Optional)</h2>
         <p>
-          Health Auto Export / Shortcuts import bridge is scheduled for Phase 2 (§5.5). You can skip
-          this step cleanly and configure it later from Settings.
+          Connecting Apple Health is coming in a later update. You can skip this step and set it
+          up later from Settings.
         </p>
-        <div class="btn-row">
+        <div class="btn-row nav-actions">
           <button class="btn" data-action="onb-goto" data-step="5">← Back</button>
-          <button class="btn primary" data-action="onb-goto" data-step="7">Skip for Now →</button>
+          <button class="btn primary" data-action="onb-goto" data-step="7">Skip</button>
         </div>
       </div>
     `;
@@ -233,8 +242,8 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
 
     body = `
       <div class="card">
-        <h2>Home Equipment (Typed-Only)</h2>
-        <p>Type the equipment you own (including any rowing machine or cardio equipment). Nothing is pre-loaded (§2.5).</p>
+        <h2>Home Equipment</h2>
+        <p>Add the equipment you own, including any rowing machine or other cardio equipment. Start with an empty list and add only what you have.</p>
         <form data-form="onb-add-equip" class="form-grid" style="margin-bottom:14px">
           <label>Equipment name *
             <input type="text" name="name" required placeholder="e.g. Adjustable Dumbbells" />
@@ -256,7 +265,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           </div>
         </form>
         <div class="list-stack">${listHtml}</div>
-        <div class="btn-row" style="margin-top:16px">
+        <div class="btn-row nav-actions">
           <button class="btn" data-action="onb-goto" data-step="6">← Back</button>
           <button class="btn primary" data-action="onb-goto" data-step="8">Continue to Injuries →</button>
         </div>
@@ -285,7 +294,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
     body = `
       <div class="card">
         <h2>Existing Injuries (Optional)</h2>
-        <p>Add any current or recovering injuries. Injury checks are advisory and never hard-block your workouts (§4.4).</p>
+        <p>Add any current or recovering injuries. Injury notes are only suggestions and never stop you from working out.</p>
         <form data-form="onb-add-injury" class="form-grid" style="margin-bottom:14px">
           <label>Body area *
             <select name="body_area" required>
@@ -308,7 +317,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           </div>
         </form>
         <div class="list-stack">${injHtml}</div>
-        <div class="btn-row" style="margin-top:16px">
+        <div class="btn-row nav-actions">
           <button class="btn" data-action="onb-goto" data-step="7">← Back</button>
           <button class="btn primary" data-action="onb-goto" data-step="9">Continue to Calibration →</button>
         </div>
@@ -320,20 +329,24 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
       <div class="card">
         <h2>Calibration Workout (Recommended)</h2>
         <p>
-          A dedicated one-time calibration session of 7 light submaximal compound movements (RPE 6–7 cap)
-          built from your typed equipment, covering push, pull, hinge, squat, and core (§4.2).
-          Results seed your Movement History Catalog and starting loads.
+          This is a short, one-time workout that helps your trainer learn where to start you.
+          You'll do about 7 lighter movements using your own equipment, covering pushing, pulling,
+          hinging, squatting, and core. Keep every set comfortable, stopping well before failure.
+        </p>
+        <p>
+          Your results set your starting weights, so future workouts begin at the right level for you.
+          You can skip it and calibrate later from Settings.
         </p>
         ${
           calCount > 0
-            ? `<div class="inline-ok">Calibration completed (${calCount} movements seeded).</div>`
+            ? `<div class="inline-ok">Calibration complete. Your starting weights are saved.</div>`
             : ""
         }
-        <div class="btn-row">
+        <div class="btn-row nav-actions">
           <button class="btn" data-action="onb-goto" data-step="8">← Back</button>
           <button class="btn primary" data-action="start-calibration">Start Calibration Workout</button>
           <button class="btn" data-action="onb-goto" data-step="10">${
-            calCount > 0 ? "Continue to Done →" : "Skip Calibration →"
+            calCount > 0 ? "Continue to Done →" : "Skip"
           }</button>
         </div>
       </div>
@@ -343,10 +356,22 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
       <div class="card">
         <h2>You're All Set!</h2>
         <p>
-          Your profile, goal, typed home equipment, injuries, and 52 master parameters are saved locally
-          on your phone. You can revisit any onboarding step later from Settings.
+          Your profile, training priorities, equipment, and injury notes are saved on your phone.
+          Your trainer will use them to build workouts that fit you.
         </p>
-        <div class="btn-row">
+        <p>
+          Next, you'll see today's workout on the Home screen. Log each set as you go, and your
+          progress is saved automatically, even without internet.
+        </p>
+        <details>
+          <summary>Want to change something?</summary>
+          <p>
+            You can update your profile, priorities, equipment, or injuries, or run the calibration
+            workout, anytime from Settings. Your training preferences can also be fine-tuned on the
+            Params tab.
+          </p>
+        </details>
+        <div class="btn-row nav-actions">
           <button class="btn" data-action="onb-goto" data-step="9">← Back</button>
           <button class="btn primary" data-action="complete-onboarding">Finish &amp; Go to Today's Workout</button>
         </div>
@@ -354,5 +379,5 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
     `;
   }
 
-  return progressBar + body;
+  return body;
 }

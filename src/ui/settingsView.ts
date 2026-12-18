@@ -29,7 +29,7 @@ export async function renderSettingsView(state: AppState): Promise<string> {
   const secretSet = new Set(storedSecrets);
 
   const secretRows = SECRET_NAMES.map(
-    (name) => `<dt>${name}</dt><dd>${secretSet.has(name) ? "Stored (AES-GCM)" : "Not set"}</dd>`
+    (name) => `<dt>${name}</dt><dd>${secretSet.has(name) ? "Saved (encrypted)" : "Not set"}</dd>`
   ).join("");
 
   const snapshotLines =
@@ -108,7 +108,7 @@ export async function renderSettingsView(state: AppState): Promise<string> {
       </dl>
       <div class="btn-row">
         <button class="btn small" data-action="revisit-onb" data-step="2">Edit Profile</button>
-        <button class="btn small" data-action="revisit-onb" data-step="3">Edit Goal</button>
+        <button class="btn small" data-action="revisit-onb" data-step="3">Edit Priorities</button>
         <button class="btn small" data-action="revisit-onb" data-step="7">Edit Equipment</button>
         <button class="btn small" data-action="revisit-onb" data-step="9">Run Calibration</button>
         <button class="btn small" data-action="rollover-day" data-confirm="0">Start New Day</button>
@@ -116,8 +116,8 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     </div>
 
     <div class="card">
-      <h2>On-Device Secrets (WebCrypto AES-GCM)</h2>
-      <p>Encrypted with a non-extractable CryptoKey in IndexedDB. Plaintext is never displayed or exported.</p>
+      <h2>Private Keys</h2>
+      <p>Your keys are stored encrypted on this phone. They are never shown on screen or included in backups.</p>
       <dl class="kv-grid">${secretRows}</dl>
       <form data-form="settings-xai-key" class="btn-row" style="margin-top:10px">
         <input type="password" name="xai_api_key" placeholder="Replace xAI API key…" autocomplete="off" style="flex:1" />
@@ -129,13 +129,13 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         }
       </form>
       <div class="btn-row">
-        <button class="btn small" data-action="selftest-crypto">Run WebCrypto Self-Test</button>
+        <button class="btn small" data-action="selftest-crypto">Check Key Security</button>
       </div>
     </div>
 
     <div class="card">
       <h2>Backup Export &amp; Restore</h2>
-      <p>Exports all on-device data except secrets as one JSON file (format backup-1).</p>
+      <p>Saves all of your data, except private keys, as one backup file you can keep in Files or share.</p>
       <div class="btn-row">
         <button class="btn primary" data-action="export-backup">Export Backup JSON</button>
         <label class="btn" for="restore-file-input">Restore from Backup…</label>
@@ -149,8 +149,8 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     </div>
 
     <div class="card">
-      <h2>30-Day Rolling Debug Log (${debugLogs.length} entries)</h2>
-      <p>Stores raw API metadata and redacted responses; request headers and secrets are never logged.</p>
+      <h2>Activity Log (Last 30 Days · ${debugLogs.length} entries)</h2>
+      <p>Keeps a short record of app activity to help troubleshoot problems. Private keys are never recorded.</p>
       <div class="btn-row">
         <button class="btn small" data-action="prune-logs">Prune &gt; 30 Days</button>
         <button class="btn small" data-action="selftest-log">Write Redaction Test Entry</button>
@@ -163,7 +163,7 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     </div>
 
     <div class="card">
-      <h2>PWA &amp; Offline Shell Status</h2>
+      <h2>App &amp; Offline Status</h2>
       <dl class="kv-grid">
         <dt>Service Worker</dt>
         <dd>${escapeHtml(state.swStatus.state)}</dd>

@@ -7,7 +7,7 @@ export async function renderHistoryView(state: AppState): Promise<string> {
     return `
       <div class="card">
         <h2>Workout History</h2>
-        <p>No completed workouts yet. Complete your calibration or today's workout to populate your Movement History Catalog.</p>
+        <p>No completed workouts yet. Complete your calibration or today's workout to start building your workout history.</p>
       </div>
     `;
   }
@@ -78,7 +78,7 @@ export async function renderHistoryView(state: AppState): Promise<string> {
   return `
     <div class="card">
       <h2>Workout History (${logs.length})</h2>
-      <p>Tap any workout to inspect sets, overrides, and pain flags. Edits update your Movement History Catalog while keeping pain flags sticky (§4.9).</p>
+      <p>Tap any workout to inspect sets, overrides, and pain flags. Edits update your workout history, and pain flags stay until you rate the area as feeling good again.</p>
     </div>
     ${cards.join("")}
   `;

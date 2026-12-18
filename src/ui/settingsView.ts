@@ -1,0 +1,147 @@
+import { listBackupSnapshots } from "../backup/backup.ts";
+import { SECRET_NAMES } from "../db/enums.ts";
+import { listDebugLogs } from "../debug-log/logger.ts";
+import { getDayBoundaryStatus } from "../logging/dayBoundary.ts";
+import { getActivePrimaryGoal, listActiveEquipment } from "../onboarding/service.ts";
+import { listSecretNames } from "../secrets/store.ts";
+import { escapeHtml, type AppState } from "./state.ts";
+
+export async function renderSettingsView(state: AppState): Promise<string> {
+  const [snapshots, storedSecrets, debugLogs, profiles, goal, equipment, dayStatus] =
+    await Promise.all([
+      listBackupSnapshots(state.db),
+      listSecretNames(state.db),
+      listDebugLogs(state.db),
+      state.db.getAll("profile"),
+      getActivePrimaryGoal(state.db),
+      listActiveEquipment(state.db),
+      getDayBoundaryStatus(state.db)
+    ]);
+
+  const profile = profiles[0];
+  const dailySnapshots = snapshots.filter((s) => s.kind === "daily");
+  const secretSet = new Set(storedSecrets);
+
+  const secretRows = SECRET_NAMES.map(
+    (name) => `<dt>${name}</dt><dd>${secretSet.has(name) ? "Stored (AES-GCM)" : "Not set"}</dd>`
+  ).join("");
+
+  const snapshotLines =
+    snapshots.length === 0
+      ? "No snapshots yet."
+      : snapshots
+          .slice(0, 20)
+          .map((s) => `[${s.kind}] ${s.created_at} · ${s.size_bytes} bytes`)
+          .join("\n");
+
+  const logLines =
+    debugLogs.length === 0
+      ? "No debug log entries."
+      : debugLogs
+          .slice(0, 30)
+          .map(
+            (l) =>
+              `[${l.timestamp}] ${l.service} ${l.endpoint} status=${String(l.http_status)} latency=${String(l.latency_ms)}ms zdr=${String(l.zdr_header)} body=${l.raw_response}`
+          )
+          .join("\n");
+
+  const pendingRestoreBox = state.pendingRestoreJson
+    ? `
+      <div class="banner warn" style="margin-top:10px">
+        <strong>Confirm Restore: ${escapeHtml(state.pendingRestoreFilename ?? "backup.json")}</strong>
+        <p>
+          Restoring writes a pre_restore snapshot first, then replaces all non-secret stores.
+          Existing on-device secrets remain intact on this phone.
+        </p>
+        <div class="btn-row">
+          <button class="btn danger" data-action="confirm-restore">Replace Data &amp; Restore</button>
+          <button class="btn" data-action="cancel-restore">Cancel</button>
+        </div>
+      </div>
+    `
+    : "";
+
+  return `
+    <div class="card">
+      <h2>Profile, Goal &amp; Equipment</h2>
+      <dl class="kv-grid">
+        <dt>Profile</dt>
+        <dd>${escapeHtml(profile?.name || "Not set")}</dd>
+        <dt>Primary Goal</dt>
+        <dd>${escapeHtml(goal?.goal_type ?? "Not set")}</dd>
+        <dt>Owned Equipment</dt>
+        <dd>${equipment.length} item${equipment.length === 1 ? "" : "s"}</dd>
+        <dt>Open Training Day</dt>
+        <dd>${escapeHtml(dayStatus.currentTrainingDay)} (${dayStatus.hoursElapsed}h)</dd>
+      </dl>
+      <div class="btn-row">
+        <button class="btn small" data-action="revisit-onb" data-step="2">Edit Profile</button>
+        <button class="btn small" data-action="revisit-onb" data-step="3">Edit Goal</button>
+        <button class="btn small" data-action="revisit-onb" data-step="7">Edit Equipment</button>
+        <button class="btn small" data-action="revisit-onb" data-step="9">Run Calibration</button>
+        <button class="btn small" data-action="rollover-day" data-confirm="0">Start New Day</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>On-Device Secrets (WebCrypto AES-GCM)</h2>
+      <p>Encrypted with a non-extractable CryptoKey in IndexedDB. Plaintext is never displayed or exported.</p>
+      <dl class="kv-grid">${secretRows}</dl>
+      <form data-form="settings-xai-key" class="btn-row" style="margin-top:10px">
+        <input type="password" name="xai_api_key" placeholder="Replace xAI API key…" autocomplete="off" style="flex:1" />
+        <button type="submit" class="btn small primary">Save Key</button>
+        ${
+          secretSet.has("xai_api_key")
+            ? '<button type="button" class="btn small danger" data-action="delete-xai-key">Remove</button>'
+            : ""
+        }
+      </form>
+      <div class="btn-row">
+        <button class="btn small" data-action="selftest-crypto">Run WebCrypto Self-Test</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Backup Export &amp; Restore</h2>
+      <p>Exports all on-device data except secrets as one JSON file (format backup-1).</p>
+      <div class="btn-row">
+        <button class="btn primary" data-action="export-backup">Export Backup JSON</button>
+        <label class="btn" for="restore-file-input">Restore from Backup…</label>
+        <input id="restore-file-input" class="hidden-file" type="file" accept="application/json,.json" />
+      </div>
+      ${pendingRestoreBox}
+      <details>
+        <summary>Local Snapshots (Daily: ${dailySnapshots.length}/14 · Total: ${snapshots.length})</summary>
+        <div class="mono-list">${escapeHtml(snapshotLines)}</div>
+      </details>
+    </div>
+
+    <div class="card">
+      <h2>30-Day Rolling Debug Log (${debugLogs.length} entries)</h2>
+      <p>Stores raw API metadata and redacted responses; request headers and secrets are never logged.</p>
+      <div class="btn-row">
+        <button class="btn small" data-action="prune-logs">Prune &gt; 30 Days</button>
+        <button class="btn small" data-action="selftest-log">Write Redaction Test Entry</button>
+        <button class="btn small" data-action="export-logs">Export Debug Log JSON</button>
+      </div>
+      <details>
+        <summary>Recent Entries</summary>
+        <div class="mono-list">${escapeHtml(logLines)}</div>
+      </details>
+    </div>
+
+    <div class="card">
+      <h2>PWA &amp; Offline Shell Status</h2>
+      <dl class="kv-grid">
+        <dt>Service Worker</dt>
+        <dd>${escapeHtml(state.swStatus.state)}</dd>
+        <dt>Detail</dt>
+        <dd>${escapeHtml(state.swStatus.message)}</dd>
+        <dt>Display Mode</dt>
+        <dd>${state.standalone ? "standalone" : "browser"}</dd>
+        <dt>Storage Persisted</dt>
+        <dd>${state.persistence.persisted ? "true" : "false (" + state.persistence.status + ")"}</dd>
+      </dl>
+    </div>
+  `;
+}

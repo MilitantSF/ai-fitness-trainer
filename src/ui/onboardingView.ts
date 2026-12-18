@@ -1,0 +1,358 @@
+import { BODY_AREAS, EQUIPMENT_LOAD_BASES, GOAL_TYPES, INJURY_SEVERITIES, SEX_VALUES } from "../db/enums.ts";
+import { BODY_AREA_LABELS, listInjuries } from "../injuries/injuries.ts";
+import { getActivePrimaryGoal, listActiveEquipment } from "../onboarding/service.ts";
+import { hasSecret } from "../secrets/store.ts";
+import { escapeHtml, type AppState } from "./state.ts";
+
+const STEP_TITLES: Record<number, string> = {
+  1: "Welcome & Install Check",
+  2: "Profile",
+  3: "Primary Goal",
+  4: "xAI API Key (Optional)",
+  5: "Connect Oura (Phase 2)",
+  6: "Connect HealthKit (Phase 2)",
+  7: "Home Equipment",
+  8: "Existing Injuries",
+  9: "Calibration Workout",
+  10: "Ready to Train"
+};
+
+export async function renderOnboardingView(state: AppState): Promise<string> {
+  const step = state.onboardingStep;
+  const title = STEP_TITLES[step] ?? "Onboarding";
+
+  const progressBar = `
+    <div class="card">
+      <div class="row-between">
+        <strong>Step ${step} of 10 · ${escapeHtml(title)}</strong>
+        ${
+          state.onboardingCompleted
+            ? '<button class="btn small" data-nav="home">Back to Home</button>'
+            : ""
+        }
+      </div>
+      <div class="step-dots" aria-hidden="true">
+        ${Array.from({ length: 10 }, (_, i) => {
+          const n = i + 1;
+          const cls = n === step ? "current" : n < step ? "done" : "";
+          return `<span class="step-dot ${cls}"></span>`;
+        }).join("")}
+      </div>
+    </div>
+  `;
+
+  let body = "";
+
+  if (step === 1) {
+    const installBlock = state.standalone
+      ? '<div class="inline-ok">Running from Home Screen (standalone mode).</div>'
+      : `
+        <p>Open this URL in <strong>Safari</strong>${state.iosSafari ? " (detected)" : ""}, tap <strong>Share → Add to Home Screen</strong>, then reopen from the <strong>Fitness AI</strong> icon.</p>
+      `;
+
+    const gateBlock = state.persistence.persisted
+      ? `
+        <div class="inline-ok">Storage persistence is active. Your on-device training data is protected from routine eviction.</div>
+        <div class="card" style="margin-top:12px;margin-bottom:0">
+          <h3>First-Run Backup Export</h3>
+          <p>Export an initial off-device backup copy now (§1.1). Secrets are never included.</p>
+          ${state.firstRunExportDone ? '<div class="inline-ok">First-run backup exported.</div>' : ""}
+          <div class="btn-row">
+            <button class="btn" data-action="first-run-export">Export First Backup</button>
+            <button class="btn primary" data-action="onb-goto" data-step="2">Continue to Profile →</button>
+          </div>
+        </div>
+      `
+      : `
+        <div class="inline-error">
+          ${
+            state.persistence.status === "unsupported"
+              ? "This browser does not support navigator.storage.persist(). Your data may be lost under storage pressure."
+              : "Storage persistence is denied or false. Install to the Home Screen first, then tap Request Persistent Storage. Progression past Welcome is blocked until persistence is confirmed (§1.1)."
+          }
+        </div>
+        <div class="btn-row">
+          <button class="btn primary" data-action="request-persist">Request Persistent Storage</button>
+        </div>
+      `;
+
+    body = `
+      <div class="card">
+        <h2>Welcome to AI Fitness Trainer</h2>
+        <p>Phone-only, zero-server PWA. Everything stays on your device.</p>
+        ${installBlock}
+        <div style="margin-top:12px">${gateBlock}</div>
+      </div>
+    `;
+  } else if (step === 2) {
+    const profiles = await state.db.getAll("profile");
+    const profile = profiles[0];
+    const metrics = await state.db.getAll("body_metrics");
+    const latestWeight = [...metrics].sort((a, b) => Date.parse(b.measured_at) - Date.parse(a.measured_at))[0]?.weight_lb;
+
+    body = `
+      <form class="card" data-form="onb-profile">
+        <h2>Your Profile</h2>
+        <p>Name, birth date (age 18–100), and height (36–96 in) are required.</p>
+        <div class="form-grid">
+          <label>Name *
+            <input type="text" name="name" required value="${escapeHtml(profile?.name ?? "")}" placeholder="First name" />
+          </label>
+          <label>Birth date *
+            <input type="date" name="birth_date" required value="${escapeHtml(profile?.birth_date ?? "")}" />
+          </label>
+          <label>Height (inches, 36–96) *
+            <input type="number" name="height_in" required min="36" max="96" step="0.5" value="${profile?.height_in ?? ""}" placeholder="70" />
+          </label>
+          <label>Current weight (lb, 50–600)
+            <input type="number" name="weight_lb" min="50" max="600" step="0.5" value="${latestWeight ?? ""}" placeholder="180" />
+          </label>
+          <label>Sex
+            <select name="sex">
+              ${SEX_VALUES.map(
+                (s) =>
+                  `<option value="${s}" ${(profile?.sex ?? "unspecified") === s ? "selected" : ""}>${s}</option>`
+              ).join("")}
+            </select>
+          </label>
+          <label>Available training days / week (1–7)
+            <input type="number" name="available_days_per_week" min="1" max="7" step="1" value="${profile?.available_days_per_week ?? 4}" />
+          </label>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn" data-action="onb-goto" data-step="1">← Back</button>
+          <button type="submit" class="btn primary">Save &amp; Continue →</button>
+        </div>
+      </form>
+    `;
+  } else if (step === 3) {
+    const activeGoal = await getActivePrimaryGoal(state.db);
+    body = `
+      <form class="card" data-form="onb-goal">
+        <h2>Primary Training Goal</h2>
+        <p>Pick one primary goal from the fixed menu (§4.1).</p>
+        <div class="radio-stack">
+          ${GOAL_TYPES.map((g) => {
+            const label =
+              g === "strength"
+                ? "Strength — heavier loads, lower reps, longer rest"
+                : g === "hypertrophy"
+                  ? "Hypertrophy — muscle growth, moderate reps & volume"
+                  : "Endurance / General Fitness — higher reps, conditioning";
+            return `
+              <label class="radio-card">
+                <input type="radio" name="goal_type" value="${g}" ${
+                  (activeGoal?.goal_type ?? "strength") === g ? "checked" : ""
+                } required />
+                <span>${label}</span>
+              </label>
+            `;
+          }).join("")}
+        </div>
+        <label style="display:block;margin-top:12px">Optional target description
+          <input type="text" name="target_description" value="${escapeHtml(
+            activeGoal?.target_description ?? ""
+          )}" placeholder="e.g. Build strength and lean muscle at home" />
+        </label>
+        <div class="btn-row">
+          <button type="button" class="btn" data-action="onb-goto" data-step="2">← Back</button>
+          <button type="submit" class="btn primary">Save &amp; Continue →</button>
+        </div>
+      </form>
+    `;
+  } else if (step === 4) {
+    const hasKey = await hasSecret(state.db, "xai_api_key");
+    body = `
+      <form class="card" data-form="onb-xai-key">
+        <h2>xAI API Key (Optional · Fixture Mode)</h2>
+        <p>
+          The xAI test key is deferred (§1.2). You can skip this step and use the full app in
+          <strong>fixture mode</strong>. If you paste a key now, it is encrypted on-device via WebCrypto
+          and never leaves your phone until live Grok calls arrive in Phase 3.
+        </p>
+        ${hasKey ? '<div class="inline-ok">An encrypted xAI key is stored on this device.</div>' : ""}
+        <label style="display:block;margin-top:10px">xAI API Key (masked)
+          <input type="password" name="xai_api_key" autocomplete="off" placeholder="xai-…" />
+        </label>
+        <div class="btn-row">
+          <button type="button" class="btn" data-action="onb-goto" data-step="3">← Back</button>
+          <button type="submit" class="btn primary">Save Key &amp; Continue →</button>
+          <button type="button" class="btn" data-action="onb-goto" data-step="5">Skip (Use Fixture Mode) →</button>
+        </div>
+      </form>
+    `;
+  } else if (step === 5) {
+    body = `
+      <div class="card">
+        <h2>Connect Oura Ring (Optional)</h2>
+        <p>
+          Direct Oura OAuth PKCE integration is scheduled for Phase 2 (§5.5). You can skip this step
+          cleanly and connect later from Settings.
+        </p>
+        <div class="btn-row">
+          <button class="btn" data-action="onb-goto" data-step="4">← Back</button>
+          <button class="btn primary" data-action="onb-goto" data-step="6">Skip for Now →</button>
+        </div>
+      </div>
+    `;
+  } else if (step === 6) {
+    body = `
+      <div class="card">
+        <h2>Connect Apple HealthKit (Optional)</h2>
+        <p>
+          Health Auto Export / Shortcuts import bridge is scheduled for Phase 2 (§5.5). You can skip
+          this step cleanly and configure it later from Settings.
+        </p>
+        <div class="btn-row">
+          <button class="btn" data-action="onb-goto" data-step="5">← Back</button>
+          <button class="btn primary" data-action="onb-goto" data-step="7">Skip for Now →</button>
+        </div>
+      </div>
+    `;
+  } else if (step === 7) {
+    const activeEquipment = await listActiveEquipment(state.db);
+    const listHtml =
+      activeEquipment.length === 0
+        ? '<p class="muted">No equipment typed yet. Bodyweight-only is allowed, or type your home gym items below.</p>'
+        : activeEquipment
+            .map(
+              (eq) => `
+              <div class="list-row">
+                <div>
+                  <strong>${escapeHtml(eq.name)}</strong>
+                  <div class="param-key">
+                    ${eq.is_cardio ? "Cardio · " : ""}basis: ${eq.load_basis}
+                    ${eq.load_options_lb ? ` · loads: ${eq.load_options_lb.join(", ")} lb` : ""}
+                  </div>
+                </div>
+                <button class="btn small danger" data-action="onb-remove-equip" data-id="${eq.id}">Remove</button>
+              </div>
+            `
+            )
+            .join("");
+
+    body = `
+      <div class="card">
+        <h2>Home Equipment (Typed-Only)</h2>
+        <p>Type the equipment you own (including any rowing machine or cardio equipment). Nothing is pre-loaded (§2.5).</p>
+        <form data-form="onb-add-equip" class="form-grid" style="margin-bottom:14px">
+          <label>Equipment name *
+            <input type="text" name="name" required placeholder="e.g. Adjustable Dumbbells" />
+          </label>
+          <label>Load basis
+            <select name="load_basis">
+              ${EQUIPMENT_LOAD_BASES.map((b) => `<option value="${b}">${b}</option>`).join("")}
+            </select>
+          </label>
+          <label>Available loads in lb (optional, comma-separated)
+            <input type="text" name="load_options" placeholder="e.g. 10, 15, 20, 25, 30" />
+          </label>
+          <label class="toggle-wrap">
+            <input type="checkbox" name="is_cardio" />
+            <span>Cardio equipment (e.g. rowing machine)</span>
+          </label>
+          <div class="btn-row" style="grid-column:1/-1">
+            <button type="submit" class="btn">Add Equipment</button>
+          </div>
+        </form>
+        <div class="list-stack">${listHtml}</div>
+        <div class="btn-row" style="margin-top:16px">
+          <button class="btn" data-action="onb-goto" data-step="6">← Back</button>
+          <button class="btn primary" data-action="onb-goto" data-step="8">Continue to Injuries →</button>
+        </div>
+      </div>
+    `;
+  } else if (step === 8) {
+    const injuries = await listInjuries(state.db);
+    const injHtml =
+      injuries.length === 0
+        ? '<p class="muted">No existing injuries added.</p>'
+        : injuries
+            .map(
+              (inj) => `
+              <div class="list-row">
+                <div>
+                  <strong>${escapeHtml(BODY_AREA_LABELS[inj.body_area])}</strong>
+                  <span class="badge">${inj.severity}</span>
+                  <span class="badge">${inj.status}</span>
+                  ${inj.description ? `<div class="param-key">${escapeHtml(inj.description)}</div>` : ""}
+                </div>
+              </div>
+            `
+            )
+            .join("");
+
+    body = `
+      <div class="card">
+        <h2>Existing Injuries (Optional)</h2>
+        <p>Add any current or recovering injuries. Injury checks are advisory and never hard-block your workouts (§4.4).</p>
+        <form data-form="onb-add-injury" class="form-grid" style="margin-bottom:14px">
+          <label>Body area *
+            <select name="body_area" required>
+              ${BODY_AREAS.map((a) => `<option value="${a}">${escapeHtml(BODY_AREA_LABELS[a])}</option>`).join("")}
+            </select>
+          </label>
+          <label>Severity *
+            <select name="severity" required>
+              ${INJURY_SEVERITIES.map((s) => `<option value="${s}">${s}</option>`).join("")}
+            </select>
+          </label>
+          <label style="grid-column:1/-1">Description (optional)
+            <input type="text" name="description" placeholder="e.g. Mild discomfort on overhead pressing" />
+          </label>
+          <label style="grid-column:1/-1">Restrictions (optional, comma-separated)
+            <input type="text" name="restrictions" placeholder="e.g. Avoid behind-the-neck press" />
+          </label>
+          <div class="btn-row" style="grid-column:1/-1">
+            <button type="submit" class="btn">Add Injury</button>
+          </div>
+        </form>
+        <div class="list-stack">${injHtml}</div>
+        <div class="btn-row" style="margin-top:16px">
+          <button class="btn" data-action="onb-goto" data-step="7">← Back</button>
+          <button class="btn primary" data-action="onb-goto" data-step="9">Continue to Calibration →</button>
+        </div>
+      </div>
+    `;
+  } else if (step === 9) {
+    const calCount = await state.db.count("calibration_results");
+    body = `
+      <div class="card">
+        <h2>Calibration Workout (Recommended)</h2>
+        <p>
+          A dedicated one-time calibration session of 7 light submaximal compound movements (RPE 6–7 cap)
+          built from your typed equipment, covering push, pull, hinge, squat, and core (§4.2).
+          Results seed your Movement History Catalog and starting loads.
+        </p>
+        ${
+          calCount > 0
+            ? `<div class="inline-ok">Calibration completed (${calCount} movements seeded).</div>`
+            : ""
+        }
+        <div class="btn-row">
+          <button class="btn" data-action="onb-goto" data-step="8">← Back</button>
+          <button class="btn primary" data-action="start-calibration">Start Calibration Workout</button>
+          <button class="btn" data-action="onb-goto" data-step="10">${
+            calCount > 0 ? "Continue to Done →" : "Skip Calibration →"
+          }</button>
+        </div>
+      </div>
+    `;
+  } else {
+    body = `
+      <div class="card">
+        <h2>You're All Set!</h2>
+        <p>
+          Your profile, goal, typed home equipment, injuries, and 52 master parameters are saved locally
+          on your phone. You can revisit any onboarding step later from Settings.
+        </p>
+        <div class="btn-row">
+          <button class="btn" data-action="onb-goto" data-step="9">← Back</button>
+          <button class="btn primary" data-action="complete-onboarding">Finish &amp; Go to Today's Workout</button>
+        </div>
+      </div>
+    `;
+  }
+
+  return progressBar + body;
+}

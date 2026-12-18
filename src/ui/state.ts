@@ -1,0 +1,74 @@
+import type { FitnessDb } from "../db/client.ts";
+import type { FallbackSlot } from "../db/enums.ts";
+import type { FullWorkoutSession } from "../logging/logger.ts";
+import type { EffectiveParameter } from "../parameters/engine.ts";
+import type { FallbackCandidate } from "../plans/types.ts";
+import type { PersistenceResult, SwStatus } from "../pwa/platform.ts";
+
+export type ActiveTab =
+  | "onboarding"
+  | "home"
+  | "workout"
+  | "history"
+  | "injuries"
+  | "parameters"
+  | "settings";
+
+export interface UiNotice {
+  type: "ok" | "error" | "warn";
+  text: string;
+}
+
+export interface RestTimerState {
+  remainingSec: number;
+  running: boolean;
+  totalSec: number;
+  intervalId: number | null;
+}
+
+export interface AppState {
+  db: FitnessDb;
+  tab: ActiveTab;
+  online: boolean;
+  standalone: boolean;
+  iosSafari: boolean;
+  persistence: PersistenceResult;
+  welcomeGatePassed: boolean;
+  firstRunExportDone: boolean;
+  onboardingCompleted: boolean;
+  onboardingStep: number;
+  swStatus: SwStatus;
+  waitingSwUpdate: (() => void) | null;
+  pendingWorkoutExport: boolean;
+  parametersVersion: number;
+  parameters: EffectiveParameter[];
+  selectedParamGroup: string;
+  paramMessages: Record<string, { type: "ok" | "error"; text: string }>;
+  activeSession: FullWorkoutSession | null;
+  fallbackMenuOpen: boolean;
+  fallbackSlot: FallbackSlot;
+  fallbackCandidates: FallbackCandidate[];
+  expandedHistoryLogId: number | null;
+  showStopEarlyForm: boolean;
+  restTimer: RestTimerState;
+  notice: UiNotice | null;
+  pendingRestoreJson: string | null;
+  pendingRestoreFilename: string | null;
+  inProgressRolloverConfirm: boolean;
+  calibrationReturnToOnboarding: boolean;
+}
+
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function formatRestTime(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}

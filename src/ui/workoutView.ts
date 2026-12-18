@@ -1,0 +1,232 @@
+import { getLastMovementRecord } from "../catalog/catalog.ts";
+import { BODY_AREAS, LOAD_BASES, STOP_REASONS } from "../db/enums.ts";
+import { BODY_AREA_LABELS } from "../injuries/injuries.ts";
+import { escapeHtml, formatRestTime, type AppState } from "./state.ts";
+
+export async function renderWorkoutView(state: AppState): Promise<string> {
+  const session = state.activeSession;
+  if (!session) {
+    return `
+      <div class="card">
+        <h2>No Active Workout</h2>
+        <p>Start today's workout, a fallback workout, or an unplanned workout from Home.</p>
+        <div class="btn-row">
+          <button class="btn primary" data-nav="home">Go to Home</button>
+        </div>
+      </div>
+    `;
+  }
+
+  const timerHtml = `
+    <div class="card timer-card">
+      <div class="row-between">
+        <div>
+          <span class="param-key">Rest Timer</span>
+          <div class="timer-display">${formatRestTime(state.restTimer.remainingSec)}</div>
+        </div>
+        <div class="btn-row" style="margin-top:0">
+          <button class="btn small primary" data-action="timer-toggle">${
+            state.restTimer.running ? "Pause" : "Start"
+          }</button>
+          <button class="btn small" data-action="timer-reset" data-sec="90">1:30</button>
+          <button class="btn small" data-action="timer-reset" data-sec="150">2:30</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const movementCards: string[] = [];
+  for (const item of session.movements) {
+    const { movement, sets, prescribed } = item;
+    const lastRec = await getLastMovementRecord(state.db, movement.movement_key);
+    const lastHint = lastRec
+      ? `Last time (${lastRec.date}): ${lastRec.load_basis === "bodyweight" ? "BW" : `${lastRec.top_load} lb`}`
+      : "No prior history";
+
+    const setsHtml = sets
+      .map((s) => {
+        const painSection = s.pain_flag
+          ? `
+          <div class="pain-row">
+            <span class="badge rigid">Pain Flagged (Sticky)</span>
+            <label class="param-key">1–10 Feel-Good (9–10 clears):
+              <input type="number" min="1" max="10" step="1" value="${s.pain_rating ?? 5}" data-set-pain-rating="${s.client_uuid}" style="width:68px;min-height:36px" />
+            </label>
+          </div>
+        `
+          : "";
+
+        return `
+          <div class="set-row ${s.completed ? "set-done" : ""}" data-set-uuid="${s.client_uuid}">
+            <div class="set-top">
+              <strong>Set ${s.set_number}</strong>
+              <span class="param-key">${s.set_type} · ${s.load_basis}</span>
+              <button class="btn small ${s.completed ? "" : "primary"}" data-action="save-set" data-uuid="${s.client_uuid}" data-mov-id="${movement.id}">
+                ${s.completed ? "✓ Update" : "Done"}
+              </button>
+            </div>
+            <div class="set-inputs">
+              <label>Load
+                <input type="number" step="0.5" min="0" value="${s.load}" data-set-load="${s.client_uuid}" />
+              </label>
+              <label>Reps
+                <input type="number" step="1" min="0" max="100" value="${s.reps}" data-set-reps="${s.client_uuid}" />
+              </label>
+              <label>RPE
+                <input type="number" step="0.5" min="1" max="10" value="${s.rpe ?? 7}" data-set-rpe="${s.client_uuid}" />
+              </label>
+              <label class="toggle-wrap">
+                <input type="checkbox" ${s.pain_flag ? "checked" : ""} data-set-pain="${s.client_uuid}" />
+                <span>Pain</span>
+              </label>
+            </div>
+            ${painSection}
+          </div>
+        `;
+      })
+      .join("");
+
+    movementCards.push(`
+      <article class="card ${movement.skipped ? "skipped-card" : ""}">
+        <div class="row-between">
+          <div>
+            <h3>${movement.exercise_order}. ${escapeHtml(movement.movement_name)}</h3>
+            <div class="param-key">${escapeHtml(lastHint)}${
+              prescribed
+                ? ` · Target: ${prescribed.rep_min}–${prescribed.rep_max} reps @ RPE ${prescribed.rpe_target}`
+                : ""
+            }</div>
+            ${
+              movement.substituted_for_key
+                ? `<div class="param-key">Substituted for: ${escapeHtml(movement.substituted_for_key)}</div>`
+                : ""
+            }
+          </div>
+          <div class="badges">
+            ${movement.too_easy ? '<span class="badge override">Too Easy</span>' : ""}
+            ${movement.skipped ? '<span class="badge">Skipped</span>' : ""}
+          </div>
+        </div>
+
+        <div class="sets-stack">${setsHtml}</div>
+
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn small" data-action="toggle-too-easy" data-mov-id="${movement.id}">${
+            movement.too_easy ? "Unmark Too Easy" : "Too Easy"
+          }</button>
+          <button class="btn small" data-action="toggle-skip" data-mov-id="${movement.id}">${
+            movement.skipped ? "Unskip" : "Skip"
+          }</button>
+        </div>
+
+        <details>
+          <summary>Substitute / Movement Pain Area</summary>
+          <form data-form="substitute-mov" data-mov-id="${movement.id}" class="btn-row" style="margin-top:8px">
+            <input type="text" name="substitute_name" placeholder="Replacement movement name" style="flex:1" />
+            <button type="submit" class="btn small">Substitute</button>
+          </form>
+          <form data-form="mov-pain" data-mov-id="${movement.id}" class="btn-row" style="margin-top:8px">
+            <select name="pain_flag_area">
+              <option value="">Body area…</option>
+              ${BODY_AREAS.map(
+                (a) =>
+                  `<option value="${a}" ${movement.pain_flag_area === a ? "selected" : ""}>${escapeHtml(
+                    BODY_AREA_LABELS[a]
+                  )}</option>`
+              ).join("")}
+            </select>
+            <input type="number" name="pain_rating" min="1" max="10" step="1" value="${movement.pain_rating ?? ""}" placeholder="1-10" style="width:84px" />
+            <button type="submit" class="btn small">Save Pain</button>
+          </form>
+        </details>
+      </article>
+    `);
+  }
+
+  const addMovementForm = `
+    <details class="card">
+      <summary>+ Add Movement</summary>
+      <form data-form="add-session-movement" class="form-grid" style="margin-top:10px">
+        <label>Movement name *
+          <input type="text" name="movement_name" required placeholder="e.g. Dumbbell Curl" />
+        </label>
+        <label>Load basis
+          <select name="load_basis">
+            ${LOAD_BASES.map((b) => `<option value="${b}">${b}</option>`).join("")}
+          </select>
+        </label>
+        <label>Sets
+          <input type="number" name="sets_count" min="1" max="10" value="3" />
+        </label>
+        <label>Load (lb)
+          <input type="number" name="load" min="0" step="0.5" value="20" />
+        </label>
+        <label>Target reps
+          <input type="number" name="reps" min="1" max="100" value="10" />
+        </label>
+        <div class="btn-row" style="grid-column:1/-1">
+          <button type="submit" class="btn primary">Add to Session</button>
+        </div>
+      </form>
+    </details>
+  `;
+
+  const finishCard = state.showStopEarlyForm
+    ? `
+      <form class="card" data-form="finish-workout" data-early="1">
+        <h2>Stop Workout Early</h2>
+        <p>Select why you are stopping early (§4.5). Symptom or pain reasons remain sticky.</p>
+        <div class="form-grid">
+          <label>Stop reason *
+            <select name="stop_reason" required>
+              ${STOP_REASONS.map((r) => `<option value="${r}">${r}</option>`).join("")}
+            </select>
+          </label>
+          <label>Session RPE (1–10, optional)
+            <input type="number" name="session_rpe" min="1" max="10" step="1" />
+          </label>
+          <label style="grid-column:1/-1">Notes (optional)
+            <input type="text" name="notes" placeholder="How did it feel?" />
+          </label>
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn danger">Save &amp; End Early</button>
+          <button type="button" class="btn" data-action="cancel-stop-early">Cancel</button>
+        </div>
+      </form>
+    `
+    : `
+      <form class="card" data-form="finish-workout" data-early="0">
+        <h2>Finish Workout</h2>
+        <div class="form-grid">
+          <label>Session RPE (1–10, optional)
+            <input type="number" name="session_rpe" min="1" max="10" step="1" placeholder="7" />
+          </label>
+          <label>Notes (optional)
+            <input type="text" name="notes" placeholder="Session notes…" />
+          </label>
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn primary big-cta">End Workout &amp; Save</button>
+          <button type="button" class="btn danger" data-action="open-stop-early">Stop Early</button>
+        </div>
+      </form>
+    `;
+
+  return `
+    <div class="card">
+      <div class="row-between">
+        <div>
+          <span class="badge soft">${escapeHtml(session.log.kind)} · ${escapeHtml(session.log.date)}</span>
+          <h2 style="margin-top:6px">Live Workout Logging</h2>
+        </div>
+        <button class="btn small" data-nav="home">Home</button>
+      </div>
+      <p>Every set saves locally immediately offline.</p>
+    </div>
+    ${timerHtml}
+    ${movementCards.join("")}
+    ${addMovementForm}
+    ${finishCard}
+  `;
+}

@@ -1,0 +1,85 @@
+import { listCompletedWorkouts, loadWorkoutSession } from "../logging/logger.ts";
+import { escapeHtml, type AppState } from "./state.ts";
+
+export async function renderHistoryView(state: AppState): Promise<string> {
+  const logs = await listCompletedWorkouts(state.db);
+  if (logs.length === 0) {
+    return `
+      <div class="card">
+        <h2>Workout History</h2>
+        <p>No completed workouts yet. Complete your calibration or today's workout to populate your Movement History Catalog.</p>
+      </div>
+    `;
+  }
+
+  const cards: string[] = [];
+  for (const log of logs) {
+    const isExpanded = state.expandedHistoryLogId === log.id;
+    let detailHtml = "";
+    if (isExpanded && log.id !== undefined) {
+      const full = await loadWorkoutSession(state.db, log.id);
+      detailHtml = `
+        <div class="history-detail">
+          ${full.movements
+            .map(
+              (m) => `
+              <div class="history-mov">
+                <strong>${escapeHtml(m.movement.movement_name)}</strong>
+                ${m.movement.too_easy ? '<span class="badge override">Too Easy</span>' : ""}
+                ${m.movement.skipped ? '<span class="badge">Skipped</span>' : ""}
+                ${
+                  m.movement.pain_flag_area
+                    ? `<span class="badge rigid">Pain: ${escapeHtml(m.movement.pain_flag_area)} (${m.movement.pain_rating ?? "?"}/10)</span>`
+                    : ""
+                }
+                <div class="sets-stack" style="margin-top:6px">
+                  ${m.sets
+                    .map(
+                      (s) => `
+                      <form class="set-edit-row" data-form="history-edit-set" data-log-id="${log.id}" data-uuid="${s.client_uuid}" data-mov-id="${m.movement.id}">
+                        <span class="param-key">#${s.set_number}</span>
+                        <input type="number" name="load" step="0.5" min="0" value="${s.load}" aria-label="Load" style="width:74px;min-height:36px" />
+                        <input type="number" name="reps" step="1" min="0" max="100" value="${s.reps}" aria-label="Reps" style="width:62px;min-height:36px" />
+                        <input type="number" name="rpe" step="0.5" min="1" max="10" value="${s.rpe ?? 7}" aria-label="RPE" style="width:62px;min-height:36px" />
+                        ${s.pain_flag ? `<span class="badge rigid">Pain ${s.pain_rating ?? ""}/10</span>` : ""}
+                        <button type="submit" class="btn small">Save</button>
+                      </form>
+                    `
+                    )
+                    .join("")}
+                </div>
+              </div>
+            `
+            )
+            .join("")}
+        </div>
+      `;
+    }
+
+    cards.push(`
+      <article class="card">
+        <div class="row-between">
+          <div>
+            <strong>${escapeHtml(log.date)}</strong>
+            <span class="badge soft">${escapeHtml(log.kind)}</span>
+            ${log.stop_reason ? `<span class="badge rigid">stopped: ${escapeHtml(log.stop_reason)}</span>` : ""}
+            ${log.session_rpe ? `<span class="badge">RPE ${log.session_rpe}</span>` : ""}
+          </div>
+          <button class="btn small" data-action="toggle-history" data-id="${log.id}">${
+            isExpanded ? "Hide" : "Inspect / Edit"
+          }</button>
+        </div>
+        ${log.notes ? `<p style="margin-top:6px">${escapeHtml(log.notes)}</p>` : ""}
+        ${detailHtml}
+      </article>
+    `);
+  }
+
+  return `
+    <div class="card">
+      <h2>Workout History (${logs.length})</h2>
+      <p>Tap any workout to inspect sets, overrides, and pain flags. Edits update your Movement History Catalog while keeping pain flags sticky (§4.9).</p>
+    </div>
+    ${cards.join("")}
+  `;
+}

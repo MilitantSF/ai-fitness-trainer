@@ -12,7 +12,53 @@
       "match_confidence": "high",
       "is_cardio": false,
       "load_basis": "total",
-      "load_options_lb": null,
+      "load_options_lb": [
+        5,
+        10,
+        15,
+        20,
+        25,
+        30,
+        35,
+        40,
+        45,
+        50,
+        55,
+        60,
+        65,
+        70,
+        75,
+        80,
+        85,
+        90,
+        95,
+        100,
+        105,
+        110,
+        115,
+        120,
+        125,
+        130,
+        135,
+        140,
+        145,
+        150,
+        160,
+        170,
+        180,
+        190,
+        200,
+        210,
+        220,
+        230,
+        240,
+        250,
+        260,
+        270,
+        280,
+        290,
+        300
+      ],
       "profile": {
         "type": "Functional trainer / power rack combo: full Monster power rack with twin independent weight stacks, vertically adjustable cable trolleys, lat pulldown, and low row",
         "primary_movements": [
@@ -25,7 +71,7 @@
           "Triceps pushdown / cable curl (with attachments)",
           "Barbell squat, bench press, and overhead press in the power rack"
         ],
-        "load_specs": "Owner configuration (§2.5): 90-inch height, 43-inch depth (deepest option); upgraded 300 lb weight stacks per side. Functional trainer trolleys at 2:1 pulley ratio = 150 lb max at each handle; low row and lat pulldown internally combine the 2:1 output of both stacks = 300 lb total. Page dimensions for the 43-inch depth: length 83.8\"; width 58.7\" (no weight storage) / 75 5/8\" (with weight storage). Height options offered: 80\", 90\", 100\"; weight stack options: 250 lb or 300 lb per stack.",
+        "load_specs": "Owner configuration (confirmed): 90-inch height (not width), 43-inch depth (deepest option); upgraded 300 lb weight stacks per side. Functional trainer pulleys are 2:1 ratio, so each 300 lb stack yields 150 lb effective max per handle in 5 lb increments (5-150 lb). Low row and lat pulldown utilize both stacks simultaneously for 300 lb effective max in 10 lb increments (10-300 lb). Page dimensions for the 43-inch depth: length 83.8\"; width 58.7\" (no weight storage) / 75 5/8\" (with weight storage). Height options offered: 80\", 90\", 100\"; weight stack options: 250 lb or 300 lb per stack.",
         "distinguishing_features": [
           "Built on the RM-6 Monster Rack 2.0: 3x3\" 11-gauge steel, 1\" hardware",
           "Two independent weight sources; the two front trolleys set independently",
@@ -37,12 +83,7 @@
           "Rack must be bolted to the floor",
           "Made in USA with imported pulleys"
         ],
-        "unknown": [
-          "§2.5 calls 90 inches the 'width', but the product page lists 90\" as a rack height option (80\"/90\"/100\"); recorded as the 90-inch height configuration",
-          "Weight stack increment (lb per plate) not stated on product page",
-          "Single Handle Cable Attachment diameter on the page is 28.5 mm; not confirmed against the owner's unit",
-          "Exact configured SKU (color/shroud options) not specified by owner; base model family RF0999, variant RF0999-90-43 matches 90\" height / 43\" depth"
-        ]
+        "unknown": []
       }
     },
     {

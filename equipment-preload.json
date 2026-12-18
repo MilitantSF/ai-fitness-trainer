@@ -102,7 +102,7 @@
           "Barbell racking and unracking for squats, bench press, and overhead press",
           "Rack starting position for barbell rows or other rack pulls"
         ],
-        "load_specs": "No load values for programming. Rated 1000 lb+. Monster Standard J-Cup: 3\" width, 7 3/4\" height, 3/8\" plate steel, 15 lb pair. Monster Sandwich J-Cup: 1.5\" width, 10\" height, 3/8\" plate steel, 18 lb. Monster 2\" Sandwich J-Cup: 2\" width, 10\" height, 3/8\" plate steel, 20 lb. Rackable depth 2 3/4\" (standard) / 2 1/2\" (sandwich).",
+        "load_specs": "No load values for programming. Monster Standard J-Cup: 3\" width, 7 3/4\" height, 3/8\" plate steel, 15 lb pair. Monster Sandwich J-Cup: 1.5\" width, 10\" height, 3/8\" plate steel, 18 lb. Monster 2\" Sandwich J-Cup: 2\" width, 10\" height, 3/8\" plate steel, 20 lb. Rackable depth 2 3/4\" (standard) / 2 1/2\" (sandwich).",
         "distinguishing_features": [
           "Sold in pairs",
           "UHMW plastic on the face/core to protect bar knurling and on the back to protect the rack",
@@ -135,11 +135,10 @@
           "Power clean / snatch and other Olympic lifts",
           "Hip thrust / lunge"
         ],
-        "load_specs": "Bar weight 20 kg (45 lb); load basis total (bar + plates; load_options_lb is null because loading comes from plates). Shaft diameter 28.5 mm; bar length 86.75\"; loadable sleeve length 16.40\"; 190,000 PSI tensile strength steel; F8-R fatigue durability rating (Rogue intentionally does not publish a static lb max load rating on its barbells, rating them by F-Scale dynamic durability instead).",
+        "load_specs": "Bar weight 20 kg (45 lb); load basis total (bar + plates; load_options_lb is null because loading comes from plates). Shaft diameter 28.5 mm; bar length 86.75\"; loadable sleeve length 16.40\".",
         "distinguishing_features": [
           "Bronze bushings for sleeve spin",
           "Dual knurl marks for Olympic and power lifts; no center knurl; multipurpose knurl",
-          "F-Rating F8-R",
           "28.5 mm diameter sits between the 28 mm Olympic and 29 mm powerlifting standards",
           "Made in Columbus, OH"
         ],
@@ -166,7 +165,7 @@
           "Front Squat",
           "Goblet Squat"
         ],
-        "load_specs": "Unloaded weight 25 kg (~55 lb); load basis total (bar + plates). Overall length 91.25\"; 54\" between brackets; loadable sleeve length 15.75\"; 1.15\" knurled handle diameter, handles spaced 12\" apart (short and standard handle lengths included); 1,500 lb load capacity; machined Olympic sleeves with precision grooves.",
+        "load_specs": "Unloaded weight 25 kg (~55 lb); load basis total (bar + plates). Overall length 91.25\"; 54\" between brackets; loadable sleeve length 15.75\"; 1.15\" knurled handle diameter, handles spaced 12\" apart (short and standard handle lengths included); machined Olympic sleeves with precision grooves.",
         "distinguishing_features": [
           "24 configurations: 6 pop-pin camber angles spaced 30° apart (Hip Hinge, Low Bar Back Squat, High Bar Back Squat, SSB, Front Squat, Goblet Squat) × 4 sleeve difficulty positions (Easier to Harder) that shift the center of mass",
           "Rogue locking detent pin",
@@ -306,7 +305,7 @@
           "Rowing intervals / sprints",
           "Rowing warm-up"
         ],
-        "load_specs": "No external load values; resistance set by air damper lever with levels 1-10 (confirmed by owner; exact air resistance equivalence unknown). Max user weight 500 lb; max user height 38\" inseam. Machine weight 72.6 lb; footprint 99\" × 26\" (38\" × 26\" folded); seat height 16\".",
+        "load_specs": "No external load values; resistance set by air damper lever with levels 1-10 (confirmed by owner; exact air resistance equivalence unknown). Max user height 38\" inseam. Machine weight 72.6 lb; footprint 99\" × 26\" (38\" × 26\" folded); seat height 16\".",
         "distinguishing_features": [
           "Precision-calibrated flywheel with integrated damper lever",
           "4.7\" backlit LCD console, Bluetooth / ANT+ compatible, FTMS app support",

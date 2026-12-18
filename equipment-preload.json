@@ -119,8 +119,8 @@
       "index": 3,
       "name": "Rogue Ohio Bar, 45 lb",
       "brand": "Rogue Fitness",
-      "model_number": null,
-      "source_url": "https://www.roguefitness.com/rogue-ohio-bar",
+      "model_number": "RA2889-EBLACK-DC",
+      "source_url": "https://www.roguefitness.com/the-ohio-bar-2-0-e-coat",
       "match_confidence": "high",
       "is_cardio": false,
       "load_basis": "total",
@@ -135,7 +135,7 @@
           "Power clean / snatch and other Olympic lifts",
           "Hip thrust / lunge"
         ],
-        "load_specs": "Bar weight 20 kg (45 lb); load basis total (bar + plates). Shaft diameter 28.5 mm; bar length 86.75\"; loadable sleeve length 16.40\"; 190,000 PSI tensile strength steel.",
+        "load_specs": "Bar weight 20 kg (45 lb); load basis total (bar + plates; load_options_lb is null because loading comes from plates). Shaft diameter 28.5 mm; bar length 86.75\"; loadable sleeve length 16.40\"; 190,000 PSI tensile strength steel; F8-R fatigue durability rating (Rogue intentionally does not publish a static lb max load rating on its barbells, rating them by F-Scale dynamic durability instead).",
         "distinguishing_features": [
           "Bronze bushings for sleeve spin",
           "Dual knurl marks for Olympic and power lifts; no center knurl; multipurpose knurl",
@@ -143,9 +143,7 @@
           "28.5 mm diameter sits between the 28 mm Olympic and 29 mm powerlifting standards",
           "Made in Columbus, OH"
         ],
-        "unknown": [
-          "Maximum load rating in lb not stated on product page"
-        ]
+        "unknown": []
       }
     },
     {

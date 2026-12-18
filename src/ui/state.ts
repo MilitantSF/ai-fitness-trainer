@@ -58,6 +58,9 @@ export interface AppState {
   calibrationReturnToOnboarding: boolean;
   /** CL-04: Settings reset confirmation panel is open. */
   resetConfirmOpen: boolean;
+  /** CL-13: unsaved Profile step values preserved across a validation error. */
+  profileDraft: import("./profileForm.ts").ProfileDraft | null;
+  profileError: string | null;
 }
 
 export function escapeHtml(text: string): string {

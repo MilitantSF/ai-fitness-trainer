@@ -46,7 +46,9 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     pendingRestoreFilename: "backup.json",
     inProgressRolloverConfirm: true,
     calibrationReturnToOnboarding: false,
-    resetConfirmOpen: true
+    resetConfirmOpen: true,
+    profileDraft: null,
+    profileError: null
   };
 }
 

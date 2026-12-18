@@ -1,13 +1,20 @@
-import { BODY_AREAS, EQUIPMENT_LOAD_BASES, GOAL_TYPES, INJURY_SEVERITIES, SEX_VALUES } from "../db/enums.ts";
+import { ADDITIONAL_GOAL_TYPES, AESTHETIC_PRESETS, BODY_AREAS, EQUIPMENT_LOAD_BASES, INJURY_SEVERITIES } from "../db/enums.ts";
 import { BODY_AREA_LABELS, listInjuries } from "../injuries/injuries.ts";
 import { getActivePrimaryGoal, listActiveEquipment } from "../onboarding/service.ts";
+import {
+  ADDITIONAL_GOAL_LABELS,
+  AESTHETIC_PRESET_LABELS,
+  GOAL_LABELS,
+  normalizeGoalRecord
+} from "../onboarding/goals.ts";
+import { defaultProfileDraft, renderHeightWheel } from "./profileForm.ts";
 import { hasSecret } from "../secrets/store.ts";
 import { escapeHtml, type AppState } from "./state.ts";
 
 const STEP_TITLES: Record<number, string> = {
   1: "Welcome & Install Check",
   2: "Profile",
-  3: "Primary Goal",
+  3: "Primary Training Priorities",
   4: "xAI API Key (Optional)",
   5: "Connect Oura (Optional)",
   6: "Connect Apple Health (Optional)",
@@ -92,34 +99,48 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
     const profile = profiles[0];
     const metrics = await state.db.getAll("body_metrics");
     const latestWeight = [...metrics].sort((a, b) => Date.parse(b.measured_at) - Date.parse(a.measured_at))[0]?.weight_lb;
+    // CL-13: after a validation error, re-show exactly what the user typed.
+    const draft =
+      state.profileDraft ??
+      defaultProfileDraft({
+        name: profile?.name,
+        birth_date: profile?.birth_date,
+        height_in: profile?.height_in,
+        weight_lb: latestWeight,
+        sex: profile?.sex,
+        available_days_per_week: profile?.available_days_per_week
+      });
+    const err = state.profileError;
 
     body = `
-      <form class="card" data-form="onb-profile">
+      <form class="card" data-form="onb-profile" novalidate>
         <h2>Your Profile</h2>
-        <p>Name, birth date (age 18–100), and height (36–96 in) are required.</p>
+        <p>Tell us a little about yourself. Name, birth date (age 18–100), height, and sex are required.</p>
+        ${
+          err
+            ? `<div class="inline-error" role="alert" data-profile-error>${escapeHtml(err)}</div>`
+            : ""
+        }
         <div class="form-grid">
           <label>Name *
-            <input type="text" name="name" required value="${escapeHtml(profile?.name ?? "")}" placeholder="First name" />
+            <input type="text" name="name" required value="${escapeHtml(draft.name)}" placeholder="First name" />
           </label>
           <label>Birth date *
-            <input type="date" name="birth_date" required value="${escapeHtml(profile?.birth_date ?? "")}" />
+            <input type="date" name="birth_date" required value="${escapeHtml(draft.birth_date)}" />
           </label>
-          <label>Height (inches, 36–96) *
-            <input type="number" name="height_in" required min="36" max="96" step="0.5" value="${profile?.height_in ?? ""}" placeholder="70" />
-          </label>
+          ${renderHeightWheel(draft.height_ft, draft.height_inch)}
           <label>Current weight (lb, 50–600)
-            <input type="number" name="weight_lb" min="50" max="600" step="0.5" value="${latestWeight ?? ""}" placeholder="180" />
+            <input type="number" name="weight_lb" min="50" max="600" step="0.5" value="${escapeHtml(draft.weight_lb)}" placeholder="180" />
           </label>
-          <label>Sex
-            <select name="sex">
-              ${SEX_VALUES.map(
-                (s) =>
-                  `<option value="${s}" ${(profile?.sex ?? "unspecified") === s ? "selected" : ""}>${s}</option>`
-              ).join("")}
+          <label>Sex *
+            <select name="sex" required>
+              <option value="" disabled ${draft.sex === "" ? "selected" : ""}>Unselected</option>
+              <option value="male" ${draft.sex === "male" ? "selected" : ""}>Male</option>
+              <option value="female" ${draft.sex === "female" ? "selected" : ""}>Female</option>
             </select>
           </label>
           <label>Available training days / week (1–7)
-            <input type="number" name="available_days_per_week" min="1" max="7" step="1" value="${profile?.available_days_per_week ?? 4}" />
+            <input type="number" name="available_days_per_week" min="1" max="7" step="1" value="${escapeHtml(draft.available_days_per_week)}" />
           </label>
         </div>
         <div class="btn-row nav-actions">
@@ -130,36 +151,78 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
     `;
   } else if (step === 3) {
     const activeGoal = await getActivePrimaryGoal(state.db);
+    const goals = normalizeGoalRecord(activeGoal);
+    const descriptors: Record<string, string> = {
+      strength: "Heavier loads, lower reps, longer rest",
+      hypertrophy: "Muscle growth with moderate reps and volume",
+      endurance_general: "Higher reps and conditioning"
+    };
+    const additionalDescriptors: Record<string, string> = {
+      mobility: "Move better and feel less stiff",
+      calisthenics: "Bodyweight strength and control",
+      plyometrics: "Explosive jumps and power"
+    };
     body = `
-      <form class="card" data-form="onb-goal">
-        <h2>Primary Training Goal</h2>
-        <p>Pick one primary goal from the fixed menu.</p>
-        <div class="radio-stack">
-          ${GOAL_TYPES.map((g) => {
-            const label =
-              g === "strength"
-                ? "Strength — heavier loads, lower reps, longer rest"
-                : g === "hypertrophy"
-                  ? "Hypertrophy — muscle growth, moderate reps & volume"
-                  : "Endurance / General Fitness — higher reps, conditioning";
-            return `
-              <label class="radio-card">
-                <input type="radio" name="goal_type" value="${g}" ${
-                  (activeGoal?.goal_type ?? "strength") === g ? "checked" : ""
-                } required />
-                <span>${label}</span>
-              </label>
-            `;
-          }).join("")}
+      <form data-form="onb-goal">
+        <div class="card">
+          <h2>Primary Training Priorities</h2>
+          <ol class="priority-bricks" data-priority-list aria-label="Primary training priorities, ranked 1 to 3">
+            ${goals.priority_order
+              .map(
+                (g, i) => `
+              <li class="priority-brick" data-goal="${g}" tabindex="0" aria-label="${GOAL_LABELS[g]}, rank ${i + 1} of 3">
+                <span class="rank-badge" aria-hidden="true">${i + 1}</span>
+                <span class="brick-text">
+                  <span class="brick-name">${GOAL_LABELS[g]}</span>
+                  <span class="brick-desc">${descriptors[g]}</span>
+                </span>
+                <span class="brick-handle" aria-hidden="true">⋮⋮</span>
+              </li>`
+              )
+              .join("")}
+          </ol>
+          <input type="hidden" name="priority_order" value="${goals.priority_order.join(",")}" />
         </div>
-        <label style="display:block;margin-top:12px">Optional target description
-          <input type="text" name="target_description" value="${escapeHtml(
-            activeGoal?.target_description ?? ""
-          )}" placeholder="e.g. Build strength and lean muscle at home" />
-        </label>
-        <div class="btn-row nav-actions">
-          <button type="button" class="btn" data-action="onb-goto" data-step="2">← Back</button>
-          <button type="submit" class="btn primary">Save &amp; Continue →</button>
+
+        <div class="card">
+          <h2>Additional Training Goals</h2>
+          <div class="check-stack">
+            ${ADDITIONAL_GOAL_TYPES.map(
+              (g) => `
+              <label class="check-card">
+                <input type="checkbox" name="additional_goals" value="${g}" ${
+                  goals.additional_goals.includes(g) ? "checked" : ""
+                } />
+                <span class="check-box" aria-hidden="true"></span>
+                <span class="brick-text">
+                  <span class="check-name">${ADDITIONAL_GOAL_LABELS[g]}</span>
+                  <span class="brick-desc">${additionalDescriptors[g]}</span>
+                </span>
+              </label>`
+            ).join("")}
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Physique Goal (Optional)</h2>
+          <label class="stacked-field">Choose a physique goal
+            <select name="aesthetic_preset">
+              <option value="" ${goals.aesthetic_preset === null ? "selected" : ""}>None / select a physique goal (optional)</option>
+              ${AESTHETIC_PRESETS.map(
+                (p) =>
+                  `<option value="${p}" ${goals.aesthetic_preset === p ? "selected" : ""}>${AESTHETIC_PRESET_LABELS[p]}</option>`
+              ).join("")}
+            </select>
+          </label>
+          <label class="stacked-field">Add any custom detail (optional)
+            <input type="text" name="target_description" value="${escapeHtml(
+              goals.target_description ?? ""
+            )}" placeholder="e.g. Leaner arms and a stronger core" />
+          </label>
+          <div class="btn-row nav-actions">
+            <button type="button" class="btn" data-action="onb-goto" data-step="2">← Back</button>
+            <button type="submit" class="btn primary">Save &amp; Continue →</button>
+          </div>
         </div>
       </form>
     `;

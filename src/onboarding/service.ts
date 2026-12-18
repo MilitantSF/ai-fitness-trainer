@@ -88,6 +88,9 @@ export async function saveProfileStep(
   if (!Number.isFinite(age) || age < 18 || age > 100) {
     throw new Error(`Age must be between 18 and 100 (computed ${age}).`);
   }
+  if (input.sex !== "male" && input.sex !== "female") {
+    throw new Error("Please choose Male or Female for sex.");
+  }
   if (!Number.isFinite(input.height_in) || input.height_in < 36 || input.height_in > 96) {
     throw new Error("Height must be between 36 and 96 inches.");
   }

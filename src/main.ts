@@ -11,7 +11,8 @@ import type {
   BodyArea,
   EquipmentLoadBasis,
   FallbackSlot,
-  GoalType,
+  AdditionalGoalType,
+  AestheticPreset,
   InjurySeverity,
   InjuryStatus,
   LoadBasis,
@@ -74,6 +75,9 @@ import { renderOnboardingProgress, renderOnboardingView } from "./ui/onboardingV
 import { renderParametersView } from "./ui/parametersView.ts";
 import { renderSettingsView } from "./ui/settingsView.ts";
 import { escapeHtml, type ActiveTab, type AppState } from "./ui/state.ts";
+import { combineHeightFeetInches, type ProfileDraft } from "./ui/profileForm.ts";
+import { wireHeightWheels, wirePriorityBricks } from "./ui/profileInteractions.ts";
+import { parsePriorityOrder } from "./onboarding/goals.ts";
 import { renderWorkoutView } from "./ui/workoutView.ts";
 
 async function bootstrap(): Promise<void> {
@@ -142,7 +146,9 @@ async function bootstrap(): Promise<void> {
     pendingRestoreFilename: null,
     inProgressRolloverConfirm: false,
     calibrationReturnToOnboarding: false,
-    resetConfirmOpen: false
+    resetConfirmOpen: false,
+    profileDraft: null,
+    profileError: null
   };
 
   window.addEventListener("online", () => {
@@ -288,6 +294,8 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
   `;
 
   wireEvents(root, state);
+  wireHeightWheels(root);
+  wirePriorityBricks(root);
 }
 
 function wireEvents(root: HTMLDivElement, state: AppState): void {
@@ -341,6 +349,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       state.onboardingStep = step;
       await saveOnboardingStepNumber(state.db, step);
       state.notice = null;
+      state.profileDraft = null;
+      state.profileError = null;
       await render(root, state);
     });
   });
@@ -374,41 +384,66 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
 
   root.querySelector<HTMLFormElement>('[data-form="onb-profile"]')?.addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    const fd = new FormData(ev.currentTarget as HTMLFormElement);
+    const form = ev.currentTarget as HTMLFormElement;
+    const fd = new FormData(form);
+    // CL-13: capture everything the user entered before any re-render.
+    const draft: ProfileDraft = {
+      name: String(fd.get("name") ?? ""),
+      birth_date: String(fd.get("birth_date") ?? ""),
+      height_ft: String(fd.get("height_ft") ?? ""),
+      height_inch: String(fd.get("height_inch") ?? ""),
+      weight_lb: String(fd.get("weight_lb") ?? ""),
+      sex: String(fd.get("sex") ?? ""),
+      available_days_per_week: String(fd.get("available_days_per_week") ?? "")
+    };
     try {
-      const weightRaw = String(fd.get("weight_lb") ?? "").trim();
-      const availRaw = String(fd.get("available_days_per_week") ?? "").trim();
+      const weightRaw = draft.weight_lb.trim();
+      const availRaw = draft.available_days_per_week.trim();
+      const heightRaw = String(fd.get("height_in") ?? "").trim();
       await saveProfileStep(state.db, {
-        name: String(fd.get("name") ?? ""),
-        birth_date: String(fd.get("birth_date") ?? ""),
-        height_in: Number(fd.get("height_in")),
+        name: draft.name,
+        birth_date: draft.birth_date,
+        height_in: heightRaw ? Number(heightRaw) : combineHeightFeetInches(draft.height_ft, draft.height_inch),
         weight_lb: weightRaw ? Number(weightRaw) : null,
-        sex: String(fd.get("sex") ?? "unspecified") as SexValue,
+        sex: (draft.sex || "unspecified") as SexValue,
         available_days_per_week: availRaw ? Number(availRaw) : null
       });
       state.onboardingStep = 3;
       await saveOnboardingStepNumber(state.db, 3);
       state.notice = null;
+      state.profileDraft = null;
+      state.profileError = null;
     } catch (err) {
-      state.notice = { type: "error", text: err instanceof Error ? err.message : "Invalid profile." };
+      state.profileDraft = draft;
+      state.profileError = err instanceof Error ? err.message : "Please check your profile details.";
+      state.notice = null;
     }
     await render(root, state);
+    if (state.profileError) {
+      root.querySelector<HTMLElement>("[data-profile-error]")?.scrollIntoView({ block: "center" });
+    }
   });
 
   root.querySelector<HTMLFormElement>('[data-form="onb-goal"]')?.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const fd = new FormData(ev.currentTarget as HTMLFormElement);
     try {
-      await saveGoalStep(
-        state.db,
-        String(fd.get("goal_type")) as GoalType,
-        String(fd.get("target_description") ?? "")
-      );
+      const order = parsePriorityOrder(String(fd.get("priority_order") ?? ""));
+      if (!order) {
+        throw new Error("Please rank Strength, Hypertrophy, and Endurance.");
+      }
+      const presetRaw = String(fd.get("aesthetic_preset") ?? "");
+      await saveGoalStep(state.db, {
+        priority_order: order,
+        additional_goals: fd.getAll("additional_goals").map(String) as AdditionalGoalType[],
+        aesthetic_preset: presetRaw ? (presetRaw as AestheticPreset) : null,
+        target_description: String(fd.get("target_description") ?? "")
+      });
       state.onboardingStep = 4;
       await saveOnboardingStepNumber(state.db, 4);
       state.notice = null;
     } catch (err) {
-      state.notice = { type: "error", text: err instanceof Error ? err.message : "Could not save goal." };
+      state.notice = { type: "error", text: err instanceof Error ? err.message : "Could not save priorities." };
     }
     await render(root, state);
   });
@@ -1031,6 +1066,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         inProgressRolloverConfirm: false,
         calibrationReturnToOnboarding: false,
         resetConfirmOpen: false,
+        profileDraft: null,
+        profileError: null,
         notice: { type: "ok", text: "All app data was cleared. You can start onboarding again from the beginning." }
       } satisfies Partial<AppState>);
       if (persistence.persisted) {

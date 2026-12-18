@@ -54,7 +54,7 @@ describe("Onboarding data services (§4.1)", () => {
     await expect(
       saveProfileStep(
         conn,
-        { name: "Alex", birth_date: "1990-05-01", height_in: 20, sex: "unspecified" },
+        { name: "Alex", birth_date: "1990-05-01", height_in: 20, sex: "male" },
         now
       )
     ).rejects.toThrow(/Height must be between 36 and 96/);

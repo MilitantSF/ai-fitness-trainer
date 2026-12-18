@@ -787,3 +787,249 @@ summary {
 .hidden-file {
   display: none;
 }
+
+/* CL-10: feet + inches rolling wheel picker */
+.height-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.84rem;
+  color: var(--muted);
+  grid-column: 1 / -1;
+}
+
+.height-readout {
+  color: var(--accent);
+  font-weight: 700;
+  margin-left: 6px;
+}
+
+.height-wheels {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.wheel-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.wheel {
+  width: 100%;
+  height: 120px;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  outline: none;
+  position: relative;
+  z-index: 1;
+}
+
+.wheel::-webkit-scrollbar {
+  display: none;
+}
+
+.wheel:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+  border-radius: 8px;
+}
+
+.wheel-pad {
+  height: 40px;
+}
+
+.wheel-item {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  scroll-snap-align: center;
+  font-size: 1.15rem;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.wheel-item.selected {
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 1.35rem;
+}
+
+.wheel-caption {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.wheel-highlight {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: calc(6px + 40px);
+  height: 40px;
+  border-radius: 8px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: rgba(45, 212, 191, 0.06);
+  pointer-events: none;
+}
+
+/* CL-15 to CL-17: draggable priority bricks */
+.priority-bricks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.priority-brick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+
+.priority-brick:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.priority-brick.dragging {
+  cursor: grabbing;
+  border-color: var(--accent);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  opacity: 0.95;
+}
+
+.rank-badge {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 0.9rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.brick-text {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+}
+
+.brick-name {
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1.2rem;
+}
+
+.brick-desc {
+  color: #b6c2d1;
+  font-size: 0.86rem;
+}
+
+.brick-handle {
+  flex: 0 0 auto;
+  color: var(--muted);
+  letter-spacing: -2px;
+  font-size: 1rem;
+}
+
+/* CL-19: additional training goals checkboxes */
+.check-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.check-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.check-card input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.check-box {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 2px solid var(--border);
+  background: var(--surface-2);
+  position: relative;
+}
+
+.check-card input:checked + .check-box {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.check-card input:checked + .check-box::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 3px;
+  width: 6px;
+  height: 12px;
+  border: solid var(--accent-ink);
+  border-width: 0 3px 3px 0;
+  transform: rotate(45deg);
+}
+
+.check-card input:focus-visible + .check-box {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.check-name {
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.stacked-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}

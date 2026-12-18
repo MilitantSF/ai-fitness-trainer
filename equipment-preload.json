@@ -185,11 +185,11 @@
     },
     {
       "index": 5,
-      "name": "Rogue bumper plates",
+      "name": "Rogue Black Training LB Bumper Plates (320 lb set)",
       "brand": "Rogue Fitness",
-      "model_number": null,
-      "source_url": "https://www.roguefitness.com/weightlifting-bars-plates/bumpers/bumper-plates",
-      "match_confidence": "low",
+      "model_number": "IP0175320",
+      "source_url": "https://www.roguefitness.com/rogue-black-training-lb-color-stripe-plates?sku=IP0175-320",
+      "match_confidence": "high",
       "is_cardio": false,
       "load_basis": "total",
       "load_options_lb": [
@@ -199,22 +199,18 @@
         55
       ],
       "profile": {
-        "type": "Olympic rubber bumper plates (droppable)",
+        "type": "Olympic training rubber bumper plates (drop-rated, IWF competition standard 450 mm diameter)",
         "primary_movements": [
           "Loading for barbell squats, presses, deadlifts, and rows",
-          "Olympic lifts and drops (clean, snatch)",
+          "Olympic lifts and overhead drops (clean, snatch)",
           "Plate-loaded movements (plate raises, weighted carries) if used directly"
         ],
-        "load_specs": "Owner configuration (§2.5): 2×25, 2×35, 2×45, 2×55 lb = 320 lb total, 8 droppable plates. Standard Olympic loading: 45 lb bar + 320 lb plates = 365 lb. Rogue bumper plates share the IWF standard diameter of 450 mm / 17.72\" and stainless steel inserts. Collar opening 50.40 mm on HG 2.0; 50.6 mm ±0.2 mm on Echo Bumper V2.",
+        "load_specs": "Owner set (SKU IP0175-320 / IP0175320): 2×25, 2×35, 2×45, 2×55 lb = 320 lb total (8 drop-rated plates; 365 lb with 45 lb bar). Weight tolerance: ±15 g. Diameter: IWF competition standard 450 mm (17.72\"). Collar opening: 50.40 mm (1.98\"). Plate widths: 25 lb = 32 mm (1.25\"), 35 lb = 44 mm (1.70\"), 45 lb = 55 mm (2.15\"), 55 lb = 65 mm (2.50\").",
         "distinguishing_features": [
-          "Droppable rubber bumpers",
-          "Weight tolerance ±1% of claimed weight",
-          "Minimal bounce (HG 2.0 and Echo both list Shore A durometer 88)"
+          "Drop-rated Olympic training bumper plates (Shore A durometer 94 for dead-blow bounce)",
+          "IWF competition standard 450 mm diameter with 50.40 mm collar opening and chrome-plated steel disc inserts"
         ],
-        "unknown": [
-          "Exact Rogue bumper plate series/SKU (e.g. HG 2.0, Echo, Hi-Temp, Competition) is not specified by owner, so model_number is null and match confidence is low",
-          "Plate widths and collar opening vary by series and are not confirmed for the owner's plates"
-        ]
+        "unknown": []
       }
     },
     {

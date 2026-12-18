@@ -88,7 +88,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
 
     body = `
       <div class="card">
-        <h2>Welcome to AI Fitness Trainer</h2>
+        <h2>Welcome to Fitness AI</h2>
         <p>Your personal trainer, right on your phone. Everything you enter stays on your device.</p>
         ${installBlock}
         <div style="margin-top:12px">${gateBlock}</div>

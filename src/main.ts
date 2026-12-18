@@ -276,7 +276,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
     <div class="app-shell">
       <header class="topbar">
         <div class="brand">
-          <h1>AI Fitness Trainer</h1>
+          <h1>Fitness AI</h1>
           <span class="subtitle">Your personal trainer, right on your phone</span>
         </div>
         <div class="status-pills" aria-label="App status">
@@ -1195,7 +1195,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       const logs = await listDebugLogs(state.db);
       const mode = await shareOrDownloadBackup(
         JSON.stringify(logs, null, 2),
-        "ai-fitness-trainer-debug-log.json"
+        "fitness-ai-debug-log.json"
       );
       state.notice = { type: "ok", text: `Debug log ${mode} (${logs.length} entries).` };
     } catch (err) {

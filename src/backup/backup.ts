@@ -85,7 +85,7 @@ export async function exportBackupJson(
     await db.add("backup_snapshots", snapshot);
   }
 
-  const filename = `ai-fitness-trainer-backup-${formatTrainingDate(now)}.json`;
+  const filename = `fitness-ai-backup-${formatTrainingDate(now)}.json`;
   return { json, payload, filename };
 }
 
@@ -104,7 +104,7 @@ export async function shareOrDownloadBackup(
       const file = new File([blob], filename, { type: "application/json" });
       if (typeof navigator.canShare !== "function" || navigator.canShare({ files: [file] })) {
         await navigator.share({
-          title: "AI Fitness Trainer Backup",
+          title: "Fitness AI Backup",
           files: [file]
         });
         return "shared";

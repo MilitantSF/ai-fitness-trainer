@@ -1,7 +1,7 @@
 {
-  "name": "AI Fitness Trainer",
+  "name": "Fitness AI",
   "short_name": "Fitness AI",
-  "description": "Phone-only Personalized AI Fitness Trainer PWA",
+  "description": "Fitness AI — your personal trainer, right on your phone",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

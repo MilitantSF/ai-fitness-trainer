@@ -1,0 +1,92 @@
+import type {
+  CardioEffort,
+  CoverageGroup,
+  DayKind,
+  FallbackSlot,
+  GoalType,
+  LoadBasis,
+  SessionType,
+  SetType,
+  TodayTarget
+} from "../db/enums.ts";
+
+export interface PlannedSet {
+  set_number: number;
+  set_type: SetType;
+  rep_min: number;
+  rep_max: number;
+  load: number;
+  load_basis: LoadBasis;
+  rest_sec: number;
+  rpe_target: number;
+}
+
+export interface PlannedExercise {
+  movement_name: string;
+  movement_key: string;
+  exercise_order: number;
+  category: "main" | "accessory";
+  movement_pattern: string;
+  equipment_used: string[];
+  load_basis: LoadBasis;
+  primary_groups: CoverageGroup[];
+  secondary_groups: CoverageGroup[];
+  unilateral: boolean;
+  note: string | null;
+  sets: PlannedSet[];
+}
+
+export interface PlannedCardio {
+  equipment_name: string;
+  minutes: number;
+  effort: CardioEffort;
+  timing: "after_resistance" | "before_resistance" | "own_session";
+}
+
+export interface PlannedWarmup {
+  equipment_name: string;
+  minutes: number;
+}
+
+export interface WeeklySkeletonDay {
+  weekday: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+  date: string;
+  day_label: string;
+  day_kind: DayKind;
+  today_target: TodayTarget | null;
+  fallback_slot: FallbackSlot;
+  hard_groups: CoverageGroup[];
+}
+
+export interface WorkoutPlanPayload {
+  source: "fixture" | "fallback" | "calibration";
+  fallback_tier?:
+    | "history_menu"
+    | "widened_history"
+    | "safe_standard"
+    | "mobility_recovery"
+    | "cardio_only"
+    | "rest_day";
+  day: string;
+  goal_type: GoalType;
+  session_type: SessionType;
+  day_label: string;
+  day_kind: DayKind;
+  today_target: TodayTarget | null;
+  fallback_slot: FallbackSlot;
+  hard_groups: CoverageGroup[];
+  est_minutes: number;
+  warmup: PlannedWarmup | null;
+  cardio_session: PlannedCardio | null;
+  exercises: PlannedExercise[];
+  grok_summary: string;
+  weekly_skeleton?: WeeklySkeletonDay[];
+}
+
+export interface FallbackCandidate {
+  id: string;
+  label: string;
+  subtitle: string;
+  tier: NonNullable<WorkoutPlanPayload["fallback_tier"]>;
+  plan: WorkoutPlanPayload;
+}

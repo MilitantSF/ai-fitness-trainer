@@ -1,0 +1,615 @@
+import { normalizeMovementKey } from "../catalog/catalog.ts";
+import { FitnessDb } from "../db/client.ts";
+import type {
+  CoverageGroup,
+  FallbackSlot,
+  GoalType,
+  LoadBasis,
+  TodayTarget
+} from "../db/enums.ts";
+import type {
+  CalibrationResultRecord,
+  EquipmentRecord,
+  ProgressionStateRecord,
+  WorkoutPlanRecord
+} from "../db/schema.ts";
+import { getEffectiveParameters } from "../parameters/engine.ts";
+import type {
+  PlannedExercise,
+  PlannedWarmup,
+  WeeklySkeletonDay,
+  WorkoutPlanPayload
+} from "./types.ts";
+
+export interface EquipmentCapabilities {
+  active: EquipmentRecord[];
+  barbell: EquipmentRecord | null;
+  dumbbells: EquipmentRecord | null;
+  cable: EquipmentRecord | null;
+  pullup: EquipmentRecord | null;
+  bench: EquipmentRecord | null;
+  rower: EquipmentRecord | null;
+  cardio: EquipmentRecord | null;
+}
+
+export function getActiveEquipment(all: readonly EquipmentRecord[]): EquipmentRecord[] {
+  return all.filter((e) => e.removed_at === null);
+}
+
+/**
+ * Verifies that every item in equipmentUsed is either "bodyweight" or matches an
+ * active owned equipment entry (case-insensitive normalized name, V05).
+ */
+export function isEquipmentOwned(
+  equipmentUsed: readonly string[],
+  activeEquipment: readonly EquipmentRecord[]
+): boolean {
+  const owned = new Set(activeEquipment.map((e) => normalizeMovementKey(e.name)));
+  return equipmentUsed.every((item) => {
+    const norm = normalizeMovementKey(item);
+    return norm === "bodyweight" || owned.has(norm);
+  });
+}
+
+export function detectEquipmentCapabilities(
+  allEquipment: readonly EquipmentRecord[]
+): EquipmentCapabilities {
+  const active = getActiveEquipment(allEquipment);
+  const find = (re: RegExp) => active.find((e) => re.test(e.name)) ?? null;
+
+  const rower = active.find((e) => e.is_cardio && /row/i.test(e.name)) ?? find(/rower|rowing/i);
+  const cardio = rower ?? active.find((e) => e.is_cardio) ?? null;
+
+  return {
+    active,
+    barbell: find(/barbell|ohio bar|transformer bar|squat bar/i),
+    dumbbells: find(/dumbbell|db/i),
+    cable: find(/cable|functional trainer|fm-6|pulldown|stack/i),
+    pullup: find(/pull-?up|crossmember|xm-43|chin-?up/i),
+    bench: find(/bench/i),
+    rower,
+    cardio
+  };
+}
+
+export function pickMovementForPattern(
+  pattern: string,
+  caps: EquipmentCapabilities,
+  progressionMap: ReadonlyMap<string, ProgressionStateRecord>,
+  calibrationMap: ReadonlyMap<string, CalibrationResultRecord>,
+  opts: {
+    setsCount: number;
+    repMin: number;
+    repMax: number;
+    rpeTarget: number;
+    restSec: number;
+    order: number;
+  }
+): PlannedExercise {
+  let name: string;
+  let equipmentUsed: string[];
+  let loadBasis: LoadBasis;
+  let category: "main" | "accessory" = "main";
+  let primary: CoverageGroup[];
+  let secondary: CoverageGroup[] = [];
+  let unilateral = false;
+  let defaultLoad = 0;
+
+  switch (pattern) {
+    case "horizontal_push":
+      if (caps.dumbbells) {
+        name = caps.bench ? "Dumbbell Bench Press" : "Dumbbell Floor Press";
+        equipmentUsed = caps.bench ? [caps.dumbbells.name, caps.bench.name] : [caps.dumbbells.name];
+        loadBasis = "per_hand";
+        defaultLoad = caps.dumbbells.load_options_lb?.[1] ?? 20;
+      } else if (caps.barbell) {
+        name = caps.bench ? "Barbell Bench Press" : "Barbell Floor Press";
+        equipmentUsed = caps.bench ? [caps.barbell.name, caps.bench.name] : [caps.barbell.name];
+        loadBasis = "total";
+        defaultLoad = 65;
+      } else {
+        name = "Push-Up";
+        equipmentUsed = ["bodyweight"];
+        loadBasis = "bodyweight";
+      }
+      primary = ["chest"];
+      secondary = ["triceps", "shoulders"];
+      break;
+
+    case "vertical_push":
+      if (caps.dumbbells) {
+        name = "Dumbbell Overhead Press";
+        equipmentUsed = [caps.dumbbells.name];
+        loadBasis = "per_hand";
+        defaultLoad = caps.dumbbells.load_options_lb?.[0] ?? 15;
+      } else if (caps.barbell) {
+        name = "Barbell Overhead Press";
+        equipmentUsed = [caps.barbell.name];
+        loadBasis = "total";
+        defaultLoad = 45;
+      } else {
+        name = "Pike Push-Up";
+        equipmentUsed = ["bodyweight"];
+        loadBasis = "bodyweight";
+      }
+      primary = ["shoulders"];
+      secondary = ["triceps"];
+      break;
+
+    case "triceps":
+      category = "accessory";
+      if (caps.cable) {
+        name = "Cable Triceps Pushdown";
+        equipmentUsed = [caps.cable.name];
+        loadBasis = "total";
+        defaultLoad = 30;
+      } else if (caps.dumbbells) {
+        name = "Dumbbell Overhead Triceps Extension";
+        equipmentUsed = [caps.dumbbells.name];
+        loadBasis = "per_hand";
+        defaultLoad = caps.dumbbells.load_options_lb?.[0] ?? 15;
+      } else {
+        name = "Close-Grip Push-Up";
+        equipmentUsed = ["bodyweight"];
+        loadBasis = "bodyweight";
+      }
+      primary = ["triceps"];
+      secondary = ["chest"];
+      break;
+
+    case "horizontal_pull":
+      if (caps.dumbbells) {
+        name = "One-Arm Dumbbell Row";
+        equipmentUsed = [caps.dumbbells.name];
+        loadBasis = "per_hand";
+        unilateral = true;
+        defaultLoad = caps.dumbbells.load_options_lb?.[2] ?? 25;
+      } else if (caps.cable) {
+        name = "Seated Cable Row";
+        equipmentUsed = [caps.cable.name];
+        loadBasis = "total";
+        defaultLoad = 50;
+      } else if (caps.barbell) {
+        name = "Barbell Bent-Over Row";
+        equipmentUsed = [caps.barbell.name];
+        loadBasis = "total";
+        defaultLoad = 65;
+      } else {
+        name = "Inverted Bodyweight Row";
+        equipmentUsed = ["bodyweight"];
+        loadBasis = "bodyweight";
+      }
+      primary = ["upper_back_lats"];
+      secondary = ["biceps"];
+      break;
+
+    case "vertical_pull":
+      if (caps.cable) {
+        name = "Cable Lat Pulldown";
+        equipmentUsed = [caps.cable.name];
+        loadBasis = "total";
+        defaultLoad = 60;
+      } else if (caps.pullup) {
+        name = "Pull-Up";
+        equipmentUsed = [caps.pullup.name];
+        loadBasis = "bodyweight";
+      } else {
+        name = "Bodyweight Superman Pull";
+        equipmentUsed = ["bodyweight"];
+        loadBasis = "bodyweight";
+      }
+      primary = ["upper_back_lats"];
+      secondary = ["biceps"];
+      break;
+
+    case "biceps":
+      category = "accessory";
+      if (caps.dumbbells) {
+        name = "Dumbbell Biceps Curl";
+        equipmentUsed = [caps.dumbbells.name];
+        loadBasis = "per_hand";
+        defaultLoad = caps.dumbbells.load_options_lb?.[1] ?? 15;
+      } else if (caps.cable) {
+        name = "Cable Biceps Curl";
+        equipmentUsed = [caps.cable.name];
+        loadBasis = "total";
+        defaultLoad = 25;
+      } else {
+        name = "Isometric Towel Curl";
+        equipmentUsed = ["bodyweight"];
+        loadBasis = "bodyweight";
+      }
+      primary = ["biceps"];
+      break;
+
+    case "squat":
+      if (caps.dumbbells) {
+        name = "Dumbbell Goblet Squat";
+        equipmentUsed = [caps.dumbbells.name];
+        loadBasis = "total";
+        defaultLoad = caps.dumbbells.load_options_lb?.[2] ?? 30;
+      } else if (caps.barbell) {
+        name = "Barbell Back Squat";
+        equipmentUsed = [caps.barbell.name];
+        loadBasis = "total";
+        defaultLoad = 95;
+      } else {
+        name = "Bodyweight Squat";
+        equipmentUsed = ["bodyweight"];
+        loadBasis = "bodyweight";
+      }
+      primary = ["quads", "glutes"];
+      secondary = ["core"];
+      break;
+
+    case "hinge":
+      if (caps.dumbbells) {
+        name = "Dumbbell Romanian Deadlift";
+        equipmentUsed = [caps.dumbbells.name];
+        loadBasis = "per_hand";
+        defaultLoad = caps.dumbbells.load_options_lb?.[2] ?? 25;
+      } else if (caps.barbell) {
+        name = "Barbell Romanian Deadlift";
+        equipmentUsed = [caps.barbell.name];
+        loadBasis = "total";
+        defaultLoad = 95;
+      } else {
+        name = "Single-Leg Glute Bridge";
+        equipmentUsed = ["bodyweight"];
+        loadBasis = "bodyweight";
+        unilateral = true;
+      }
+      primary = ["hamstrings", "glutes"];
+      secondary = ["core"];
+      break;
+
+    case "lunge":
+      category = "accessory";
+      if (caps.dumbbells) {
+        name = "Dumbbell Split Squat";
+        equipmentUsed = [caps.dumbbells.name];
+        loadBasis = "per_hand";
+        unilateral = true;
+        defaultLoad = caps.dumbbells.load_options_lb?.[1] ?? 15;
+      } else {
+        name = "Bodyweight Split Squat";
+        equipmentUsed = ["bodyweight"];
+        loadBasis = "bodyweight";
+        unilateral = true;
+      }
+      primary = ["quads", "glutes"];
+      secondary = ["calves"];
+      break;
+
+    case "calves":
+      category = "accessory";
+      if (caps.dumbbells) {
+        name = "Standing Dumbbell Calf Raise";
+        equipmentUsed = [caps.dumbbells.name];
+        loadBasis = "per_hand";
+        defaultLoad = caps.dumbbells.load_options_lb?.[2] ?? 25;
+      } else {
+        name = "Standing Bodyweight Calf Raise";
+        equipmentUsed = ["bodyweight"];
+        loadBasis = "bodyweight";
+      }
+      primary = ["calves"];
+      break;
+
+    case "core":
+    default:
+      category = "accessory";
+      name = "Dead Bug";
+      equipmentUsed = ["bodyweight"];
+      loadBasis = "bodyweight";
+      primary = ["core"];
+      break;
+  }
+
+  const key = normalizeMovementKey(name);
+  const prog = progressionMap.get(key);
+  const cal = calibrationMap.get(key);
+  const resolvedLoad =
+    loadBasis === "bodyweight"
+      ? 0
+      : prog?.next_suggested_load ?? prog?.last_load ?? cal?.load ?? defaultLoad;
+
+  const sets = Array.from({ length: opts.setsCount }, (_, i) => ({
+    set_number: i + 1,
+    set_type: "working" as const,
+    rep_min: opts.repMin,
+    rep_max: opts.repMax,
+    load: resolvedLoad,
+    load_basis: loadBasis,
+    rest_sec: opts.restSec,
+    rpe_target: opts.rpeTarget
+  }));
+
+  return {
+    movement_name: name,
+    movement_key: key,
+    exercise_order: opts.order,
+    category,
+    movement_pattern: pattern,
+    equipment_used: equipmentUsed,
+    load_basis: loadBasis,
+    primary_groups: primary,
+    secondary_groups: secondary,
+    unilateral,
+    note: null,
+    sets
+  };
+}
+
+/**
+ * Builds the dedicated one-time Calibration Workout (§4.2):
+ * 6 light submaximal compound movements chosen from user's typed equipment covering
+ * push, pull, hinge, squat, and core, with an RPE 6–7 cap.
+ */
+export async function buildCalibrationWorkout(
+  db: FitnessDb,
+  day: string
+): Promise<WorkoutPlanPayload> {
+  const [equipment, goals] = await Promise.all([db.getAll("equipment"), db.getAll("goals")]);
+  const caps = detectEquipmentCapabilities(equipment);
+  const emptyProg = new Map<string, ProgressionStateRecord>();
+  const emptyCal = new Map<string, CalibrationResultRecord>();
+
+  const patterns = [
+    "squat",
+    "horizontal_push",
+    "horizontal_pull",
+    "hinge",
+    "vertical_push",
+    "vertical_pull",
+    "core"
+  ];
+
+  const exercises = patterns.map((pattern, idx) =>
+    pickMovementForPattern(pattern, caps, emptyProg, emptyCal, {
+      setsCount: 2,
+      repMin: 8,
+      repMax: 10,
+      rpeTarget: 6.5, // RPE 6-7 cap (§4.2)
+      restSec: 90,
+      order: idx + 1
+    })
+  );
+
+  const primaryGoal: GoalType = goals.find((g) => g.is_primary && g.active)?.goal_type ?? "strength";
+
+  return {
+    source: "calibration",
+    day,
+    goal_type: primaryGoal,
+    session_type: "full_body",
+    day_label: "Calibration Session",
+    day_kind: "training",
+    today_target: null,
+    fallback_slot: "full body",
+    hard_groups: ["quads", "hamstrings", "glutes", "chest", "upper_back_lats", "shoulders", "core"],
+    est_minutes: 30,
+    warmup: null,
+    cardio_session: null,
+    exercises,
+    grok_summary:
+      "Light submaximal calibration (RPE 6–7 cap) across push, pull, hinge, squat, and core to establish your starting loads."
+  };
+}
+
+function getMondayOfWeek(dateStr: string): Date {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(y!, (m ?? 1) - 1, d ?? 1);
+  const dayOfWeek = dt.getDay(); // 0=Sun..6=Sat
+  const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  dt.setDate(dt.getDate() + diffToMon);
+  return dt;
+}
+
+function formatYmd(dt: Date): string {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function buildWeeklyFixtureSkeleton(trainingDay: string): WeeklySkeletonDay[] {
+  const mon = getMondayOfWeek(trainingDay);
+  const template: Array<{
+    weekday: WeeklySkeletonDay["weekday"];
+    day_label: string;
+    day_kind: WeeklySkeletonDay["day_kind"];
+    today_target: TodayTarget | null;
+    fallback_slot: FallbackSlot;
+    hard_groups: CoverageGroup[];
+  }> = [
+    {
+      weekday: "mon",
+      day_label: "Push (Chest, Shoulders, Triceps)",
+      day_kind: "training",
+      today_target: "push",
+      fallback_slot: "push",
+      hard_groups: ["chest", "shoulders", "triceps"]
+    },
+    {
+      weekday: "tue",
+      day_label: "Pull (Back & Biceps)",
+      day_kind: "training",
+      today_target: "pull",
+      fallback_slot: "pull",
+      hard_groups: ["upper_back_lats", "biceps"]
+    },
+    {
+      weekday: "wed",
+      day_label: "Rest / Active Recovery",
+      day_kind: "rest",
+      today_target: "stretching",
+      fallback_slot: "full body",
+      hard_groups: []
+    },
+    {
+      weekday: "thu",
+      day_label: "Legs & Core",
+      day_kind: "training",
+      today_target: "legs",
+      fallback_slot: "legs",
+      hard_groups: ["quads", "hamstrings", "glutes", "calves", "core"]
+    },
+    {
+      weekday: "fri",
+      day_label: "Upper Body",
+      day_kind: "training",
+      today_target: "push",
+      fallback_slot: "upper",
+      hard_groups: ["chest", "upper_back_lats", "shoulders"]
+    },
+    {
+      weekday: "sat",
+      day_label: "Full Body",
+      day_kind: "training",
+      today_target: null,
+      fallback_slot: "full body",
+      hard_groups: ["quads", "hamstrings", "chest", "upper_back_lats", "core"]
+    },
+    {
+      weekday: "sun",
+      day_label: "Rest Day",
+      day_kind: "rest",
+      today_target: "stretching",
+      fallback_slot: "full body",
+      hard_groups: []
+    }
+  ];
+
+  return template.map((entry, idx) => {
+    const dt = new Date(mon);
+    dt.setDate(mon.getDate() + idx);
+    return {
+      ...entry,
+      date: formatYmd(dt)
+    };
+  });
+}
+
+const SLOT_PATTERNS: Record<FallbackSlot, string[]> = {
+  push: ["horizontal_push", "vertical_push", "triceps", "core"],
+  pull: ["horizontal_pull", "vertical_pull", "biceps", "core"],
+  legs: ["squat", "hinge", "lunge", "calves"],
+  upper: ["horizontal_push", "horizontal_pull", "vertical_push", "vertical_pull"],
+  lower: ["squat", "hinge", "lunge", "core"],
+  "full body": ["squat", "hinge", "horizontal_push", "horizontal_pull", "core"]
+};
+
+/**
+ * Generates and persists (or returns existing active) Phase 1 fixture plan for the open
+ * training day (§1.2, §5.5). Uses only owned equipment or bodyweight and reads live
+ * parameters and progression state.
+ */
+export async function getOrCreateDailyFixturePlan(
+  db: FitnessDb,
+  day: string
+): Promise<{ planRecord: WorkoutPlanRecord; payload: WorkoutPlanPayload }> {
+  const existingForDay = await db.getByIndex("workout_plans", "date", day);
+  const activeExisting = existingForDay.find(
+    (p) => p.state !== "rejected" && p.state !== "skipped"
+  );
+  if (activeExisting && activeExisting.plan_json) {
+    return {
+      planRecord: activeExisting,
+      payload: activeExisting.plan_json as WorkoutPlanPayload
+    };
+  }
+
+  const [equipment, goals, params, progressions, calibrations, profiles] = await Promise.all([
+    db.getAll("equipment"),
+    db.getAll("goals"),
+    getEffectiveParameters(db),
+    db.getAll("progression_state"),
+    db.getAll("calibration_results"),
+    db.getAll("profile")
+  ]);
+
+  const caps = detectEquipmentCapabilities(equipment);
+  const progMap = new Map(progressions.map((p) => [p.movement_key, p]));
+  const calMap = new Map(calibrations.map((c) => [c.movement_key, c]));
+  const paramMap = new Map(params.map((p) => [p.definition.key, p]));
+
+  const rpeMax = paramMap.get("rpe_max")?.value ?? 9;
+  const maxSets = paramMap.get("max_sets_per_exercise")?.value ?? 6;
+  const maxWarmupMin = paramMap.get("max_warmup_minutes")?.value ?? 10;
+
+  const primaryGoal: GoalType = goals.find((g) => g.is_primary && g.active)?.goal_type ?? "strength";
+  const skeleton = buildWeeklyFixtureSkeleton(day);
+  const todaySkeleton = skeleton.find((d) => d.date === day) ?? skeleton[0]!;
+
+  // In fixture mode, even if today lands on a rest day in the weekly template, offer a light
+  // full-body / mobility fixture so the user can always tap Start immediately.
+  const isRest = todaySkeleton.day_kind === "rest";
+  const slot: FallbackSlot = isRest ? "full body" : todaySkeleton.fallback_slot;
+  const patterns = SLOT_PATTERNS[slot];
+  const setsCount = Math.min(isRest ? 2 : 3, maxSets);
+  const rpeTarget = Math.min(isRest ? 6.5 : 7.5, rpeMax);
+
+  const repRange =
+    primaryGoal === "strength"
+      ? { min: 5, max: 6, rest: 150 }
+      : primaryGoal === "hypertrophy"
+        ? { min: 8, max: 12, rest: 90 }
+        : { min: 10, max: 15, rest: 60 };
+
+  const exercises = patterns.map((pattern, idx) =>
+    pickMovementForPattern(pattern, caps, progMap, calMap, {
+      setsCount,
+      repMin: repRange.min,
+      repMax: repRange.max,
+      rpeTarget,
+      restSec: repRange.rest,
+      order: idx + 1
+    })
+  );
+
+  const warmup: PlannedWarmup | null = caps.cardio
+    ? { equipment_name: caps.cardio.name, minutes: Math.min(5, maxWarmupMin) }
+    : null;
+
+  const payload: WorkoutPlanPayload = {
+    source: "fixture",
+    day,
+    goal_type: primaryGoal,
+    session_type: primaryGoal,
+    day_label: isRest ? "Light Full Body (Fixture)" : `${todaySkeleton.day_label} (Fixture)`,
+    day_kind: "training",
+    today_target: todaySkeleton.today_target,
+    fallback_slot: slot,
+    hard_groups: todaySkeleton.hard_groups.length > 0 ? todaySkeleton.hard_groups : ["quads", "chest", "upper_back_lats"],
+    est_minutes: Math.max(20, exercises.length * 9 + (warmup ? warmup.minutes : 0)),
+    warmup,
+    cardio_session: null,
+    exercises,
+    grok_summary:
+      "Fixture mode plan built from your typed home equipment and progression history. Live Grok calls activate in Phase 3.",
+    weekly_skeleton: skeleton
+  };
+
+  const parametersVersion = profiles[0]?.parameters_version ?? 1;
+  const planRecord: WorkoutPlanRecord = {
+    date: day,
+    state: "validated",
+    attempt_no: 1,
+    goal_type: primaryGoal,
+    session_type: primaryGoal,
+    day_label: payload.day_label,
+    day_kind: payload.day_kind,
+    est_minutes: payload.est_minutes,
+    plan_json: payload,
+    used_default_plan: true,
+    fallback_kind: null,
+    parameters_version: parametersVersion,
+    grok_summary: payload.grok_summary
+  };
+
+  const id = await db.add("workout_plans", planRecord);
+  planRecord.id = Number(id);
+
+  return { planRecord, payload };
+}

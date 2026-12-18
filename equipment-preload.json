@@ -1,0 +1,363 @@
+{
+  "schema_version": "equipment-profile-1",
+  "generated_at": "2026-12-18",
+  "notes": "Standalone pre-researched equipment profiles for the 10 typed home-gym items in master spec §2.5. Not wired into the app, not imported by any code, and not preloaded into IndexedDB. Profile fields follow the fixed schema: type, primary_movements, load_specs, distinguishing_features, unknown. Price, reviews, and marketing copy are excluded. Specs come from official manufacturer product pages; owner-specified configuration details from §2.5 are included and labeled as such.",
+  "items": [
+    {
+      "index": 1,
+      "name": "Rogue FM-6 Twin Stack Functional Trainer",
+      "brand": "Rogue Fitness",
+      "model_number": "RF0999 (variant RF0999-90-43 for 90\" height / 43\" depth)",
+      "source_url": "https://www.roguefitness.com/rogue-fm-6-twin-functional-trainer",
+      "match_confidence": "high",
+      "is_cardio": false,
+      "load_basis": "total",
+      "load_options_lb": null,
+      "profile": {
+        "type": "Functional trainer / power rack combo: full Monster power rack with twin independent weight stacks, vertically adjustable cable trolleys, lat pulldown, and low row",
+        "primary_movements": [
+          "Cable fly / cable crossover",
+          "Cable chest press",
+          "Cable row (single or double arm)",
+          "Cable chop / lift",
+          "Lat pulldown",
+          "Low row",
+          "Triceps pushdown / cable curl (with attachments)",
+          "Barbell squat, bench press, and overhead press in the power rack"
+        ],
+        "load_specs": "Owner configuration (§2.5): 90-inch height, 43-inch depth (deepest option); upgraded 300 lb weight stacks per side. Functional trainer trolleys at 2:1 pulley ratio = 150 lb max at each handle; low row and lat pulldown internally combine the 2:1 output of both stacks = 300 lb total. Page dimensions for the 43-inch depth: length 83.8\"; width 58.7\" (no weight storage) / 75 5/8\" (with weight storage). Height options offered: 80\", 90\", 100\"; weight stack options: 250 lb or 300 lb per stack.",
+        "distinguishing_features": [
+          "Built on the RM-6 Monster Rack 2.0: 3x3\" 11-gauge steel, 1\" hardware",
+          "Two independent weight sources; the two front trolleys set independently",
+          "Patent-pending pulley configuration; no reconfiguration or carabiner needed to switch between trolleys, pulldown, and low row",
+          "3/16\" US-made mil-spec aircraft cable; stainless steel clevises",
+          "Swiveling pulleys; trolleys adjust vertically on four machined rollers",
+          "Factory standard attachments (owner configuration): Grip Triangle (low row), stainless steel Lat Bar (pulldowns), Single Handle Cable Attachment pair",
+          "Upgraded front pull-up bar: Rogue XM-43M Monster Multi-Grip Crossmember (item 10), replacing the standard XM-431",
+          "Rack must be bolted to the floor",
+          "Made in USA with imported pulleys"
+        ],
+        "unknown": [
+          "§2.5 calls 90 inches the 'width', but the product page lists 90\" as a rack height option (80\"/90\"/100\"); recorded as the 90-inch height configuration",
+          "Weight stack increment (lb per plate) not stated on product page",
+          "Single Handle Cable Attachment diameter on the page is 28.5 mm; not confirmed against the owner's unit",
+          "Exact configured SKU (color/shroud options) not specified by owner; base model family RF0999, variant RF0999-90-43 matches 90\" height / 43\" depth"
+        ]
+      }
+    },
+    {
+      "index": 2,
+      "name": "Rogue Monster 2.0 J-Cups",
+      "brand": "Rogue Fitness",
+      "model_number": null,
+      "source_url": "https://www.roguefitness.com/monster-j-cup-pairs",
+      "match_confidence": "medium",
+      "is_cardio": false,
+      "load_basis": "none",
+      "load_options_lb": null,
+      "profile": {
+        "type": "Barbell J-cup holders (pair) for 3x3\" Monster Series racks; bar holders, no load values",
+        "primary_movements": [
+          "Barbell racking and unracking for squats, bench press, and overhead press",
+          "Rack starting position for barbell rows or other rack pulls"
+        ],
+        "load_specs": "No load values for programming. Rated 1000 lb+. Monster Standard J-Cup: 3\" width, 7 3/4\" height, 3/8\" plate steel, 15 lb pair. Monster Sandwich J-Cup: 1.5\" width, 10\" height, 3/8\" plate steel, 18 lb. Monster 2\" Sandwich J-Cup: 2\" width, 10\" height, 3/8\" plate steel, 20 lb. Rackable depth 2 3/4\" (standard) / 2 1/2\" (sandwich).",
+        "distinguishing_features": [
+          "Sold in pairs",
+          "UHMW plastic on the face/core to protect bar knurling and on the back to protect the rack",
+          "Designed only for 3x3\" Monster racks (FM-6 is built on the RM-6 Monster Rack 2.0)",
+          "Made in USA"
+        ],
+        "unknown": [
+          "No Rogue product is named exactly 'Monster 2.0 J-Cups'; the closest official page is 'Monster J-Cup Pairs' (group SKU RA1638). 'Monster 2.0' most likely refers to the Monster Rack 2.0 compatibility",
+          "Which J-cup type the owner has (Standard, 1\" Sandwich, or 2\" Sandwich) is not specified; the FM-6 default option is the Monster Standard J-Cup Pair (SKU RA1469)"
+        ]
+      }
+    },
+    {
+      "index": 3,
+      "name": "Rogue Ohio Bar, 45 lb",
+      "brand": "Rogue Fitness",
+      "model_number": null,
+      "source_url": "https://www.roguefitness.com/rogue-ohio-bar",
+      "match_confidence": "high",
+      "is_cardio": false,
+      "load_basis": "total",
+      "load_options_lb": null,
+      "profile": {
+        "type": "Men's 20 kg (45 lb) multipurpose Olympic barbell",
+        "primary_movements": [
+          "Back squat / front squat",
+          "Bench press / overhead press",
+          "Deadlift / Romanian deadlift",
+          "Barbell row",
+          "Power clean / snatch and other Olympic lifts",
+          "Hip thrust / lunge"
+        ],
+        "load_specs": "Bar weight 20 kg (45 lb); load basis total (bar + plates). Shaft diameter 28.5 mm; bar length 86.75\"; loadable sleeve length 16.40\"; 190,000 PSI tensile strength steel.",
+        "distinguishing_features": [
+          "Bronze bushings for sleeve spin",
+          "Dual knurl marks for Olympic and power lifts; no center knurl; multipurpose knurl",
+          "F-Rating F8-R",
+          "28.5 mm diameter sits between the 28 mm Olympic and 29 mm powerlifting standards",
+          "Made in Columbus, OH"
+        ],
+        "unknown": [
+          "Bar finish not specified by owner (Black Oxide, Black Zinc, E-Coat, Cerakote offered); Black Oxide page SKU is RA2889-BLOX, so model_number left null",
+          "Maximum load rating in lb not stated on product page"
+        ]
+      }
+    },
+    {
+      "index": 4,
+      "name": "Kabuki Transformer Bar",
+      "brand": "Kabuki Strength (sold by Rogue Fitness)",
+      "model_number": "RA2639-IL",
+      "source_url": "https://www.roguefitness.com/rogue-kabuki-transformer-bar",
+      "match_confidence": "high",
+      "is_cardio": false,
+      "load_basis": "total",
+      "load_options_lb": null,
+      "profile": {
+        "type": "Adjustable safety squat bar (specialty barbell)",
+        "primary_movements": [
+          "Hip Hinge (Good Mornings)",
+          "Low Bar Back Squat",
+          "High Bar Back Squat",
+          "Safety Squat Bar (SSB) Squat",
+          "Front Squat",
+          "Goblet Squat"
+        ],
+        "load_specs": "Unloaded weight 25 kg (~55 lb); load basis total (bar + plates). Overall length 91.25\"; 54\" between brackets; loadable sleeve length 15.75\"; 1.15\" knurled handle diameter, handles spaced 12\" apart (short and standard handle lengths included); 1,500 lb load capacity; machined Olympic sleeves with precision grooves and Proprietary Matte Black finish.",
+        "distinguishing_features": [
+          "24 configurations: 6 pop-pin camber angles spaced 30° apart (Hip Hinge, Low Bar Back Squat, High Bar Back Squat, SSB, Front Squat, Goblet Squat) × 4 sleeve difficulty positions (Easier to Harder) that shift the center of mass",
+          "Rogue locking detent pin",
+          "Laser-etched sleeve and pin markings",
+          "High-density foam pads (imported foam)",
+          "Black powder-coated center bar",
+          "Made in USA by Rogue in Columbus, OH"
+        ],
+        "unknown": [
+          "Sleeve rotation (fixed vs. bushing/bearing) not stated on official product page"
+        ]
+      }
+    },
+    {
+      "index": 5,
+      "name": "Rogue bumper plates",
+      "brand": "Rogue Fitness",
+      "model_number": null,
+      "source_url": "https://www.roguefitness.com/weightlifting-bars-plates/bumpers/bumper-plates",
+      "match_confidence": "low",
+      "is_cardio": false,
+      "load_basis": "total",
+      "load_options_lb": [
+        25,
+        35,
+        45,
+        55
+      ],
+      "profile": {
+        "type": "Olympic rubber bumper plates (droppable)",
+        "primary_movements": [
+          "Loading for barbell squats, presses, deadlifts, and rows",
+          "Olympic lifts and drops (clean, snatch)",
+          "Plate-loaded movements (plate raises, weighted carries) if used directly"
+        ],
+        "load_specs": "Owner configuration (§2.5): 2×25, 2×35, 2×45, 2×55 lb = 320 lb total, 8 droppable plates. Standard Olympic loading: 45 lb bar + 320 lb plates = 365 lb. Rogue bumper plates share the IWF standard diameter of 450 mm / 17.72\" and stainless steel inserts. Collar opening 50.40 mm on HG 2.0; 50.6 mm ±0.2 mm on Echo Bumper V2.",
+        "distinguishing_features": [
+          "Droppable rubber bumpers",
+          "Weight tolerance ±1% of claimed weight",
+          "Minimal bounce (HG 2.0 and Echo both list Shore A durometer 88)"
+        ],
+        "unknown": [
+          "Exact Rogue bumper plate series/SKU (e.g. HG 2.0, Echo, Hi-Temp, Competition) is not specified by owner, so model_number is null and match confidence is low",
+          "Plate widths and collar opening vary by series and are not confirmed for the owner's plates"
+        ]
+      }
+    },
+    {
+      "index": 6,
+      "name": "Rogue Adjustable Bench 4.0",
+      "brand": "Rogue Fitness",
+      "model_number": "RF1105",
+      "source_url": "https://www.roguefitness.com/rogue-adjustable-bench-4-0",
+      "match_confidence": "high",
+      "is_cardio": false,
+      "load_basis": "none",
+      "load_options_lb": null,
+      "profile": {
+        "type": "Adjustable flat / incline / decline weight bench with optional removable foot catch",
+        "primary_movements": [
+          "Flat, incline, and decline bench press (barbell or dumbbell)",
+          "Incline / seated dumbbell shoulder press",
+          "Seated or incline dumbbell curls, flyes, and other supported dumbbell work",
+          "Chest-supported row",
+          "Decline sit-ups / decline core work (with foot catch)",
+          "Bulgarian split squats, step-ups, hip thrusts (bench as support)"
+        ],
+        "load_specs": "No load values. Owner configuration (§2.5): decline to −15°, incline 0–85°, includes foot catch (decline anchor + sit-up brace). Page: 10 back positions (0, 15, 30, 37.5, 45, 52.5, 60, 67.5, 75, 85°); 4 seat positions (−15, 0, 15, 30°). Pad height 17.5\" flat, 55.75\" at 85°; pad width 12\"; overall pad length 52\"; footprint 24.75\" rear foot width × 56.25\" length; unit weight 130 lb.",
+        "distinguishing_features": [
+          "3x3\" 11-gauge steel frame",
+          "Removable foot catch (optional on the page; owner has it) attaches via integrated receiver on the back pad",
+          "12\" USA-made textured foam pad; 1\" gap between seat and back pad",
+          "Knurled aluminum adjustment and transport handles; bearing wheels",
+          "Built-in vertical storage stand",
+          "Made in USA"
+        ],
+        "unknown": [
+          "Bench weight capacity not stated on product page",
+          "Adjustment rail version (TXT Black or Stainless Steel) and color not specified; model family RF1105, foot-catch variants carry the -FC suffix"
+        ]
+      }
+    },
+    {
+      "index": 7,
+      "name": "REP x PÉPIN FAST Series Adjustable Dumbbells",
+      "brand": "REP Fitness x PÉPIN",
+      "model_number": "DBS-7000-085",
+      "source_url": "https://repfitness.com/products/rep-x-pepin-fast-series-adjustable-dumbbell",
+      "match_confidence": "high",
+      "is_cardio": false,
+      "load_basis": "per_hand",
+      "load_options_lb": [
+        10,
+        15,
+        20,
+        25,
+        30,
+        35,
+        40,
+        45,
+        50,
+        55,
+        60,
+        65,
+        70,
+        75,
+        80,
+        85
+      ],
+      "profile": {
+        "type": "Adjustable dumbbell pair with steel plates and magnetic pop-pins",
+        "primary_movements": [
+          "Dumbbell bench press / incline press / shoulder press",
+          "Dumbbell row",
+          "Dumbbell Romanian deadlift / goblet squat / lunges",
+          "Biceps curl / triceps extension",
+          "Lateral raise / fly",
+          "Farmer carry"
+        ],
+        "load_specs": "Owner configuration (§2.5): 85 lb pair; load basis per_hand. Range 10–85 lb per dumbbell; 10 lb jumps via pop-pins with 2.5 lb micro-adjustment plates giving 5 lb steps (10, 15, 20 … 85). Expandable cradle supports upgrades up to 125 lb. 85 lb dumbbell length 14.5\"; cradle length 18.9\"; usable handle length 4.9\"; handle diameter 34 mm; plate diameter 7.0\".",
+        "distinguishing_features": [
+          "All-steel, CNC-cut plates with black powder coating; all-metal dumbbells and cradles with UHMW liners",
+          "Magnetic pop-pin weight changes, inside or outside the cradle",
+          "Included 2.5 lb micro-plates for 2.5/5 lb adjustments",
+          "Nickel-plated handles with volcano-style knurling",
+          "Laser-etched weight markings; flat-bottom pro-style heads",
+          "Expandable steel cradles",
+          "Designed for flat storage and operation on level surfaces"
+        ],
+        "unknown": [
+          "Exact weight of each dumbbell at its minimum 10 lb setting not stated on product page"
+        ]
+      }
+    },
+    {
+      "index": 8,
+      "name": "Rogue Echo Rower",
+      "brand": "Rogue Fitness",
+      "model_number": "IP0917",
+      "source_url": "https://www.roguefitness.com/rogue-echo-rower",
+      "match_confidence": "high",
+      "is_cardio": true,
+      "load_basis": "none",
+      "load_options_lb": null,
+      "profile": {
+        "type": "Air-resistance indoor rowing machine (cardio)",
+        "primary_movements": [
+          "Rowing (steady-state cardio)",
+          "Rowing intervals / sprints",
+          "Rowing warm-up"
+        ],
+        "load_specs": "No external load values; resistance set by air damper lever. Max user weight 500 lb; max user height 38\" inseam. Machine weight 72.6 lb; footprint 99\" × 26\" (38\" × 26\" folded); seat height 16\".",
+        "distinguishing_features": [
+          "Precision-calibrated flywheel with integrated damper lever",
+          "4.7\" backlit LCD console, Bluetooth / ANT+ compatible, FTMS app support",
+          "Self-generating console power with 2 D-cell battery backup",
+          "Quick-release foot straps",
+          "Folds for storage; turf tires for moving",
+          "Heavy-duty aluminum frame and slide rail; nickel-plated chain",
+          "Rogue App connectivity and OTA updates"
+        ],
+        "unknown": [
+          "Damper/resistance level range not stated on product page"
+        ]
+      }
+    },
+    {
+      "index": 9,
+      "name": "Rogue Rotating V-Grip Cable Attachment",
+      "brand": "Rogue Fitness",
+      "model_number": "RA3456",
+      "source_url": "https://www.roguefitness.com/rogue-rotating-v-grip-cable-attachment",
+      "match_confidence": "high",
+      "is_cardio": false,
+      "load_basis": "none",
+      "load_options_lb": null,
+      "profile": {
+        "type": "Rotating V-grip cable attachment (dual-handle cable accessory)",
+        "primary_movements": [
+          "Triceps pushdown",
+          "Overhead triceps extension",
+          "Cable curl",
+          "Lat pulldown",
+          "Low / seated cable row"
+        ],
+        "load_specs": "Attachment weight 3.5 lb; no separate load values (loaded by the cable stack). Width 14.4\"; height 5.8\"; handle length 5\"; handle diameter 32 mm.",
+        "distinguishing_features": [
+          "32 mm anodized aluminum H-5 handles with flanged rests",
+          "360° swivel on bronze bushings",
+          "3/8\" thick stainless steel clevis plate; 1/4\" and 5/16\" steel side plates",
+          "Standard 90° center hub, with optional 70° conversion kit",
+          "Low-profile clevis for high or low mounting; compatible with most cable machines",
+          "Made in USA"
+        ],
+        "unknown": [
+          "Whether the owner has the optional 70° conversion kit is not specified"
+        ]
+      }
+    },
+    {
+      "index": 10,
+      "name": "Rogue XM-43M Monster Multi-Grip Crossmember",
+      "brand": "Rogue Fitness",
+      "model_number": "RF0366",
+      "source_url": "https://www.roguefitness.com/xm-43m-monster-multi-grip-crossmember",
+      "match_confidence": "high",
+      "is_cardio": false,
+      "load_basis": "bodyweight",
+      "load_options_lb": null,
+      "profile": {
+        "type": "Multi-grip pull-up bar crossmember for 3x3\" Monster racks; installed on the FM-6 as the pull-up bar upgrade replacing the standard XM-431",
+        "primary_movements": [
+          "Pull-ups (wide, narrow, extra-wide on angled ends)",
+          "Chin-ups",
+          "Neutral-grip pull-ups",
+          "Hanging knee / leg raises",
+          "Dead hang"
+        ],
+        "load_specs": "Load basis bodyweight (added weight possible with a belt). Length 43\"; width 17\"; height 6 1/2\"; bar diameter 1 1/4\"; product weight 27 lb; 1\" Schedule 40 bent pipe; hole spacing 14\" on center.",
+        "distinguishing_features": [
+          "Grip width spacing 8\", 16\", or 24\"",
+          "Angled ends for extra-wide grip pull-ups",
+          "Monster compatible (not compatible with 2x3\" Infinity or 2x2\" Econ lines)",
+          "Made in USA"
+        ],
+        "unknown": [
+          "Maximum load rating not stated on product page"
+        ]
+      }
+    }
+  ]
+}

@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "fake-indexeddb": "^6.2.5",
     "typescript": "^5.8.2",
     "vite": "^6.2.0",

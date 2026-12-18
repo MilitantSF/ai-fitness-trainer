@@ -24,6 +24,11 @@ export interface RestTimerState {
   running: boolean;
   totalSec: number;
   intervalId: number | null;
+  /** CL-25: workout log and movement the timer is currently pre-loaded for. */
+  logId: number | null;
+  movementId: number | null;
+  /** CL-24: prescribed rest for the current movement (Reset returns to this). */
+  prescribedSec: number;
 }
 
 export interface AppState {

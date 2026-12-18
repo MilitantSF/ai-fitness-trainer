@@ -297,6 +297,11 @@ export interface LoggedMovementRecord {
   substituted_for_key: string | null;
   pain_flag_area: string | null;
   pain_rating: number | null;
+  /**
+   * CL-24: prescribed rest (seconds) copied from the plan when the session starts,
+   * so calibration / fallback / unplanned sessions (plan_id null) keep it too.
+   */
+  prescribed_rest_sec?: number | null;
 }
 
 export interface LoggedSetRecord {

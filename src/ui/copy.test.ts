@@ -13,6 +13,7 @@ import { renderParametersView } from "./parametersView.ts";
 import { renderSettingsView } from "./settingsView.ts";
 import { renderWorkoutView } from "./workoutView.ts";
 import type { AppState } from "./state.ts";
+import { createRestTimerState } from "./restTimer.ts";
 
 async function makeState(db: FitnessDb): Promise<AppState> {
   const profile = (await db.getAll("profile"))[0]!;
@@ -40,7 +41,7 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     fallbackCandidates: [],
     expandedHistoryLogId: null,
     showStopEarlyForm: true,
-    restTimer: { remainingSec: 90, running: false, totalSec: 90, intervalId: null },
+    restTimer: createRestTimerState(),
     notice: null,
     pendingRestoreJson: "{}",
     pendingRestoreFilename: "backup.json",

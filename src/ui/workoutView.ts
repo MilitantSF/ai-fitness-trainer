@@ -17,24 +17,6 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
     `;
   }
 
-  const timerHtml = `
-    <div class="card timer-card">
-      <div class="row-between">
-        <div>
-          <span class="param-key">Rest Timer</span>
-          <div class="timer-display">${formatRestTime(state.restTimer.remainingSec)}</div>
-        </div>
-        <div class="btn-row" style="margin-top:0">
-          <button class="btn small primary" data-action="timer-toggle">${
-            state.restTimer.running ? "Pause" : "Start"
-          }</button>
-          <button class="btn small" data-action="timer-reset" data-sec="90">1:30</button>
-          <button class="btn small" data-action="timer-reset" data-sec="150">2:30</button>
-        </div>
-      </div>
-    </div>
-  `;
-
   const movementCards: string[] = [];
   for (const item of session.movements) {
     const { movement, sets, prescribed } = item;
@@ -87,7 +69,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
       .join("");
 
     movementCards.push(`
-      <article class="card ${movement.skipped ? "skipped-card" : ""}">
+      <article class="card ${movement.skipped ? "skipped-card" : ""}" data-movement-card="${movement.id}">
         <div class="row-between">
           <div>
             <h3>${movement.exercise_order}. ${escapeHtml(movement.movement_name)}</h3>
@@ -222,9 +204,35 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
         </div>
       </div>
     </div>
-    ${timerHtml}
     ${movementCards.join("")}
     ${addMovementForm}
     ${finishCard}
+  `;
+}
+
+/** CL-24 / CL-25: compact rest timer rendered inside the sticky app header. */
+export function renderRestTimerBar(state: AppState): string {
+  const t = state.restTimer;
+  const session = state.activeSession;
+  const current = session?.movements.find((m) => m.movement.id === t.movementId);
+  const label = current ? escapeHtml(current.movement.movement_name) : "Rest";
+  return `
+    <div class="rest-timer-bar" data-rest-timer>
+      <div class="rest-timer-main">
+        <div class="rest-timer-label">
+          <span class="param-key">Rest Timer</span>
+          <span class="rest-timer-movement">${label}</span>
+        </div>
+        <div class="timer-display">${formatRestTime(t.remainingSec)}</div>
+      </div>
+      <div class="rest-timer-controls">
+        <button class="btn small primary" data-action="timer-toggle">${t.running ? "Pause" : "Start"}</button>
+        <button class="btn small" data-action="timer-adjust" data-delta="-15" aria-label="Subtract 15 seconds">−15s</button>
+        <button class="btn small" data-action="timer-adjust" data-delta="15" aria-label="Add 15 seconds">+15s</button>
+        <button class="btn small" data-action="timer-reset" title="Reset to prescribed rest">Reset ${formatRestTime(
+          t.prescribedSec
+        )}</button>
+      </div>
+    </div>
   `;
 }

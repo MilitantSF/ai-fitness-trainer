@@ -74,11 +74,17 @@ import { renderInjuriesView } from "./ui/injuriesView.ts";
 import { renderOnboardingProgress, renderOnboardingView } from "./ui/onboardingView.ts";
 import { renderParametersView } from "./ui/parametersView.ts";
 import { renderSettingsView } from "./ui/settingsView.ts";
-import { escapeHtml, type ActiveTab, type AppState } from "./ui/state.ts";
+import { escapeHtml, formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
 import { combineHeightFeetInches, type ProfileDraft } from "./ui/profileForm.ts";
 import { wireHeightWheels, wirePriorityBricks } from "./ui/profileInteractions.ts";
 import { parsePriorityOrder } from "./onboarding/goals.ts";
-import { renderWorkoutView } from "./ui/workoutView.ts";
+import { renderRestTimerBar, renderWorkoutView } from "./ui/workoutView.ts";
+import {
+  REST_ADJUST_STEP_SEC,
+  adjustRestTimer,
+  createRestTimerState,
+  syncRestTimerToSession
+} from "./ui/restTimer.ts";
 
 async function bootstrap(): Promise<void> {
   const root = document.querySelector<HTMLDivElement>("#app");
@@ -140,7 +146,7 @@ async function bootstrap(): Promise<void> {
     fallbackCandidates: [],
     expandedHistoryLogId: null,
     showStopEarlyForm: false,
-    restTimer: { remainingSec: 90, running: false, totalSec: 90, intervalId: null },
+    restTimer: createRestTimerState(),
     notice: null,
     pendingRestoreJson: null,
     pendingRestoreFilename: null,
@@ -222,6 +228,10 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
     `
     : "";
 
+  if (state.tab === "workout") {
+    syncRestTimerToSession(state.restTimer, state.activeSession);
+  }
+
   let contentHtml = "";
   switch (state.tab) {
     case "onboarding":
@@ -279,7 +289,8 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
         ${state.tab === "onboarding" ? renderOnboardingProgress(state) : ""}
         ${
           state.tab === "workout" && state.activeSession
-            ? '<div class="header-actions"><button class="btn small" data-nav="home">Home</button></div>'
+            ? `<div class="header-actions"><button class="btn small" data-nav="home">Home</button></div>
+        ${renderRestTimerBar(state)}`
             : ""
         }
       </header>
@@ -296,6 +307,71 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
   wireEvents(root, state);
   wireHeightWheels(root);
   wirePriorityBricks(root);
+  wireWorkoutMovementFocus(root, state);
+}
+
+/**
+ * CL-25: when the user focuses, taps, or types inside a movement card, or scrolls a
+ * card to the top of the viewport, swap the sticky rest timer to that movement's
+ * prescribed rest (never interrupting a running countdown).
+ */
+function refreshRestTimerBar(root: HTMLDivElement, state: AppState): void {
+  const bar = root.querySelector<HTMLElement>("[data-rest-timer]");
+  if (!bar) return;
+  const t = state.restTimer;
+  const disp = bar.querySelector<HTMLElement>(".timer-display");
+  if (disp) disp.textContent = formatRestTime(t.remainingSec);
+  const label = bar.querySelector<HTMLElement>(".rest-timer-movement");
+  const current = state.activeSession?.movements.find((m) => m.movement.id === t.movementId);
+  if (label) label.textContent = current?.movement.movement_name ?? "Rest";
+  const reset = bar.querySelector<HTMLElement>('[data-action="timer-reset"]');
+  if (reset) reset.textContent = "Reset " + formatRestTime(t.prescribedSec);
+  const toggle = bar.querySelector<HTMLElement>('[data-action="timer-toggle"]');
+  if (toggle) toggle.textContent = t.running ? "Pause" : "Start";
+}
+
+let workoutScrollHandler: (() => void) | null = null;
+function wireWorkoutMovementFocus(root: HTMLDivElement, state: AppState): void {
+  if (workoutScrollHandler) {
+    window.removeEventListener("scroll", workoutScrollHandler);
+    workoutScrollHandler = null;
+  }
+  if (state.tab !== "workout" || !state.activeSession) return;
+
+  const focusMovement = (target: EventTarget | null) => {
+    const card = (target as HTMLElement | null)?.closest<HTMLElement>("[data-movement-card]");
+    if (!card || !state.activeSession) return;
+    const id = Number(card.dataset.movementCard);
+    if (id === state.restTimer.movementId) return;
+    if (syncRestTimerToSession(state.restTimer, state.activeSession, { movementId: id })) {
+      // Update the sticky timer in place: a full re-render here would replace the
+      // tapped button between pointerdown and click and swallow the tap.
+      refreshRestTimerBar(root, state);
+    }
+  };
+  root.querySelectorAll<HTMLElement>("[data-movement-card]").forEach((card) => {
+    card.addEventListener("focusin", (ev) => focusMovement(ev.target));
+    card.addEventListener("pointerdown", (ev) => focusMovement(ev.target));
+  });
+
+  let scrollTimer: number | null = null;
+  workoutScrollHandler = () => {
+    if (scrollTimer !== null) window.clearTimeout(scrollTimer);
+    scrollTimer = window.setTimeout(() => {
+      if (state.tab !== "workout" || !state.activeSession || state.restTimer.running) return;
+      const header = root.querySelector<HTMLElement>(".topbar");
+      const line = (header?.getBoundingClientRect().bottom ?? 0) + 8;
+      let best: HTMLElement | null = null;
+      root.querySelectorAll<HTMLElement>("[data-movement-card]").forEach((card) => {
+        const rect = card.getBoundingClientRect();
+        if (rect.bottom > line && rect.top <= line + window.innerHeight * 0.5) {
+          if (!best) best = card;
+        }
+      });
+      if (best) focusMovement(best);
+    }, 150);
+  };
+  window.addEventListener("scroll", workoutScrollHandler, { passive: true });
 }
 
 function wireEvents(root: HTMLDivElement, state: AppState): void {
@@ -650,9 +726,19 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
   root.querySelectorAll<HTMLButtonElement>('[data-action="timer-reset"]').forEach((btn) => {
     btn.addEventListener("click", () => {
       stopTimer(state);
-      const sec = Number(btn.dataset.sec ?? "90");
-      state.restTimer.totalSec = sec;
-      state.restTimer.remainingSec = sec;
+      // CL-24: reset returns to the prescribed rest for the current movement.
+      syncRestTimerToSession(state.restTimer, state.activeSession, { explicit: true });
+      if (!state.activeSession) {
+        state.restTimer.remainingSec = state.restTimer.totalSec;
+      }
+      void render(root, state);
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="timer-adjust"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const delta = Number(btn.dataset.delta ?? REST_ADJUST_STEP_SEC);
+      adjustRestTimer(state.restTimer, delta);
       void render(root, state);
     });
   });

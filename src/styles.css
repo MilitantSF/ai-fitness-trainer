@@ -1033,3 +1033,46 @@ summary {
   font-size: 0.84rem;
   color: var(--muted);
 }
+
+/* CL-25: sticky rest timer inside the sticky header */
+.rest-timer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid #1f4e52;
+  background: var(--surface);
+}
+
+.rest-timer-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.rest-timer-label {
+  display: flex;
+  flex-direction: column;
+  max-width: 150px;
+}
+
+.rest-timer-movement {
+  font-size: 0.8rem;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rest-timer-bar .timer-display {
+  font-size: 1.6rem;
+}
+
+.rest-timer-controls {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}

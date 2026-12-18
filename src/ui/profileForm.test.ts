@@ -12,6 +12,7 @@ import { DB_NAME } from "../db/schema.ts";
 import { getEffectiveParameters, seedParametersAndProfile } from "../parameters/engine.ts";
 import { renderOnboardingView } from "./onboardingView.ts";
 import type { AppState } from "./state.ts";
+import { createRestTimerState } from "./restTimer.ts";
 
 describe("Profile step helpers (CL-10, CL-11, CL-12)", () => {
   it("converts between total inches and feet/inches", () => {
@@ -70,7 +71,7 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     fallbackCandidates: [],
     expandedHistoryLogId: null,
     showStopEarlyForm: false,
-    restTimer: { remainingSec: 90, running: false, totalSec: 90, intervalId: null },
+    restTimer: createRestTimerState(),
     notice: null,
     pendingRestoreJson: null,
     pendingRestoreFilename: null,

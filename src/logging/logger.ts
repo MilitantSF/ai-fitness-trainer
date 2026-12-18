@@ -24,6 +24,8 @@ export interface FullWorkoutSession {
     sets: LoggedSetRecord[];
     prescribed: PrescribedSummary | null;
     equipment_used: string[];
+    /** CL-24: prescribed rest for this movement in seconds, or null if none. */
+    prescribedRestSec: number | null;
   }>;
 }
 
@@ -91,7 +93,8 @@ export async function startWorkoutSession(
         skipped: false,
         substituted_for_key: null,
         pain_flag_area: null,
-        pain_rating: null
+        pain_rating: null,
+        prescribed_rest_sec: ex.sets[0]?.rest_sec ?? null
       };
       const movId = Number(await db.add("logged_movements", movRec));
       for (const s of ex.sets) {
@@ -362,11 +365,21 @@ export async function loadWorkoutSession(
         }
       : null;
 
+    const storedRest = mov.prescribed_rest_sec;
+    const plannedRest = firstPlannedSet?.rest_sec;
+    const restCandidate =
+      typeof storedRest === "number" && storedRest > 0
+        ? storedRest
+        : typeof plannedRest === "number" && plannedRest > 0
+          ? plannedRest
+          : null;
+
     movements.push({
       movement: mov,
       sets,
       prescribed,
-      equipment_used: planned?.equipment_used ?? ["bodyweight"]
+      equipment_used: planned?.equipment_used ?? ["bodyweight"],
+      prescribedRestSec: restCandidate
     });
   }
 

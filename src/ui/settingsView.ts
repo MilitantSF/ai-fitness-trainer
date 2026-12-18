@@ -3,6 +3,12 @@ import { SECRET_NAMES } from "../db/enums.ts";
 import { listDebugLogs } from "../debug-log/logger.ts";
 import { getDayBoundaryStatus } from "../logging/dayBoundary.ts";
 import { getActivePrimaryGoal, listActiveEquipment } from "../onboarding/service.ts";
+import {
+  ADDITIONAL_GOAL_LABELS,
+  AESTHETIC_PRESET_LABELS,
+  GOAL_LABELS,
+  normalizeGoalRecord
+} from "../onboarding/goals.ts";
 import { listSecretNames } from "../secrets/store.ts";
 import { escapeHtml, type AppState } from "./state.ts";
 
@@ -67,8 +73,34 @@ export async function renderSettingsView(state: AppState): Promise<string> {
       <dl class="kv-grid">
         <dt>Profile</dt>
         <dd>${escapeHtml(profile?.name || "Not set")}</dd>
-        <dt>Primary Goal</dt>
-        <dd>${escapeHtml(goal?.goal_type ?? "Not set")}</dd>
+        <dt>Training Priorities</dt>
+        <dd>${
+          goal
+            ? escapeHtml(
+                normalizeGoalRecord(goal)
+                  .priority_order.map((g, i) => i + 1 + ". " + GOAL_LABELS[g])
+                  .join(" · ")
+              )
+            : "Not set"
+        }</dd>
+        <dt>Additional Goals</dt>
+        <dd>${
+          goal && normalizeGoalRecord(goal).additional_goals.length > 0
+            ? escapeHtml(
+                normalizeGoalRecord(goal)
+                  .additional_goals.map((g) => ADDITIONAL_GOAL_LABELS[g])
+                  .join(", ")
+              )
+            : "None"
+        }</dd>
+        <dt>Physique Goal</dt>
+        <dd>${
+          goal && normalizeGoalRecord(goal).aesthetic_preset
+            ? escapeHtml(AESTHETIC_PRESET_LABELS[normalizeGoalRecord(goal).aesthetic_preset!])
+            : "None"
+        }${
+          goal?.target_description ? " — " + escapeHtml(goal.target_description) : ""
+        }</dd>
         <dt>Owned Equipment</dt>
         <dd>${equipment.length} item${equipment.length === 1 ? "" : "s"}</dd>
         <dt>Open Training Day</dt>
@@ -142,6 +174,33 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <dt>Storage Persisted</dt>
         <dd>${state.persistence.persisted ? "true" : "false (" + state.persistence.status + ")"}</dd>
       </dl>
+    </div>
+
+    <div class="card">
+      <h2>Reset / Clear All App Data</h2>
+      <p>
+        Erases everything saved on this phone — profile, goals, equipment, injuries, workouts,
+        history, settings, saved keys, and local backups — and returns you to the start of onboarding.
+        Export a backup first if you want to keep a copy.
+      </p>
+      ${
+        state.resetConfirmOpen
+          ? `
+        <div class="banner danger" role="alertdialog" aria-label="Confirm reset">
+          <strong>Are you sure? This cannot be undone.</strong>
+          <p>All on-device data, including saved API keys, will be permanently deleted.</p>
+          <div class="btn-row">
+            <button class="btn danger" data-action="confirm-reset">Yes, Clear All App Data</button>
+            <button class="btn" data-action="cancel-reset">Cancel</button>
+          </div>
+        </div>
+      `
+          : `
+        <div class="btn-row">
+          <button class="btn danger" data-action="open-reset-confirm">Reset / Clear All App Data</button>
+        </div>
+      `
+      }
     </div>
   `;
 }

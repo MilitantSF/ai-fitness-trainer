@@ -1,5 +1,6 @@
 import {
   assertEnumValue,
+  isEnumValue,
   assertPainRating,
   BACKUP_SNAPSHOT_KINDS,
   BODY_AREAS,
@@ -12,6 +13,8 @@ import {
   DAY_OVERRIDE_KINDS,
   EQUIPMENT_LOAD_BASES,
   GOAL_TYPES,
+  ADDITIONAL_GOAL_TYPES,
+  AESTHETIC_PRESETS,
   HUME_FAT_INDICATORS,
   HUME_LEAN_INDICATORS,
   HUME_SEGMENTS,
@@ -49,6 +52,8 @@ import {
   type DayOverrideKind,
   type EquipmentLoadBasis,
   type GoalType,
+  type AdditionalGoalType,
+  type AestheticPreset,
   type HumeFatIndicator,
   type HumeLeanIndicator,
   type HumeSegment,
@@ -99,10 +104,17 @@ export interface ProfileRecord {
 
 export interface GoalRecord {
   id?: number;
+  /** Kept in sync with priority_order[0] for backward compatibility. */
   goal_type: GoalType;
   target_description: string | null;
   is_primary: boolean;
   active: boolean;
+  /** CL-15/CL-20: ranked primary priorities (permutation of the 3 core goals). Optional on legacy records. */
+  priority_order?: GoalType[];
+  /** CL-19/CL-20: unranked additional training goals. Optional on legacy records. */
+  additional_goals?: AdditionalGoalType[];
+  /** CL-21/CL-20: physique preset, or null when none chosen. Optional on legacy records. */
+  aesthetic_preset?: AestheticPreset | null;
 }
 
 export interface OnboardingResponseRecord {
@@ -788,6 +800,44 @@ export function validateRecordForWrite<S extends StoreName>(
     case "goals": {
       const r = record as GoalRecord;
       assertEnumValue("goals.goal_type", GOAL_TYPES, r.goal_type);
+      if (r.priority_order !== undefined) {
+        const order = r.priority_order;
+        if (
+          !Array.isArray(order) ||
+          order.length !== GOAL_TYPES.length ||
+          new Set(order).size !== GOAL_TYPES.length ||
+          !order.every((g) => isEnumValue(GOAL_TYPES, g))
+        ) {
+          throw new Error(
+            "Invalid goals.priority_order: expected each of strength, hypertrophy, endurance_general exactly once."
+          );
+        }
+        if (order[0] !== r.goal_type) {
+          throw new Error("Invalid goals.goal_type: must equal priority_order[0].");
+        }
+      }
+      if (r.additional_goals !== undefined) {
+        const extra = r.additional_goals;
+        if (
+          !Array.isArray(extra) ||
+          new Set(extra).size !== extra.length ||
+          !extra.every((g) => isEnumValue(ADDITIONAL_GOAL_TYPES, g))
+        ) {
+          throw new Error(
+            "Invalid goals.additional_goals: expected unique values from mobility, calisthenics, plyometrics."
+          );
+        }
+      }
+      if (r.aesthetic_preset !== undefined && r.aesthetic_preset !== null) {
+        assertEnumValue("goals.aesthetic_preset", AESTHETIC_PRESETS, r.aesthetic_preset);
+      }
+      if (
+        r.target_description !== undefined &&
+        r.target_description !== null &&
+        typeof r.target_description !== "string"
+      ) {
+        throw new Error("Invalid goals.target_description: expected string or null.");
+      }
       break;
     }
     case "equipment": {

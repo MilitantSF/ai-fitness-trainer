@@ -56,6 +56,8 @@ export interface AppState {
   pendingRestoreFilename: string | null;
   inProgressRolloverConfirm: boolean;
   calibrationReturnToOnboarding: boolean;
+  /** CL-04: Settings reset confirmation panel is open. */
+  resetConfirmOpen: boolean;
 }
 
 export function escapeHtml(text: string): string {

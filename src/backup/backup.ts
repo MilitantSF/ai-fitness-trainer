@@ -5,6 +5,9 @@ import {
   type BackupSnapshotRecord,
   type StoreName
 } from "../db/schema.ts";
+import type { GoalRecord } from "../db/schema.ts";
+import { normalizeGoalRecord } from "../onboarding/goals.ts";
+import { validateRecordForWrite } from "../db/schema.ts";
 
 export const BACKUP_FORMAT_VERSION = "backup-1";
 export const DAILY_SNAPSHOT_RETENTION = 14;
@@ -46,6 +49,12 @@ export async function buildBackupPayload(
   for (const storeName of EXPORTABLE_STORE_NAMES) {
     stores[storeName] = await db.getAll(storeName);
   }
+  // CL-20: export goals with the full normalized priorities shape so legacy
+  // records (saved before priority_order existed) round-trip with every field.
+  stores.goals = ((stores.goals ?? []) as GoalRecord[]).map((g) => ({
+    ...g,
+    ...normalizeGoalRecord(g)
+  }));
 
   return {
     format_version: BACKUP_FORMAT_VERSION,
@@ -171,6 +180,20 @@ export function parseAndValidateBackup(rawJson: string): BackupPayload {
     }
     if (!Array.isArray(storesObj[requiredStore])) {
       throw new BackupValidationError(`Store "${requiredStore}" in backup must be an array.`);
+    }
+  }
+
+  // Validate goal records (including the CL-20 priorities fields) before any restore writes.
+  for (const record of storesObj.goals as unknown[]) {
+    if (typeof record !== "object" || record === null) {
+      throw new BackupValidationError('Store "goals" in backup contains a non-object record.');
+    }
+    try {
+      validateRecordForWrite("goals", record as GoalRecord);
+    } catch (err) {
+      throw new BackupValidationError(
+        "Backup contains an invalid goals record: " + (err instanceof Error ? err.message : String(err))
+      );
     }
   }
 

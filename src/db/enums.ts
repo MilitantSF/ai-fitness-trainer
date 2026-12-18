@@ -37,6 +37,19 @@ export type CoverageGroup = (typeof COVERAGE_GROUPS)[number];
 export const GOAL_TYPES = ["strength", "hypertrophy", "endurance_general"] as const;
 export type GoalType = (typeof GOAL_TYPES)[number];
 
+/** CL-19: binary a la carte additional training goals (no ranking). */
+export const ADDITIONAL_GOAL_TYPES = ["mobility", "calisthenics", "plyometrics"] as const;
+export type AdditionalGoalType = (typeof ADDITIONAL_GOAL_TYPES)[number];
+
+/** CL-21: aesthetic / physique goal presets, in display order. */
+export const AESTHETIC_PRESETS = [
+  "instagram_body",
+  "beach_shred",
+  "athletic_toned",
+  "body_recomposition"
+] as const;
+export type AestheticPreset = (typeof AESTHETIC_PRESETS)[number];
+
 export const TODAY_TARGETS = ["push", "pull", "legs", "core", "stretching"] as const;
 export type TodayTarget = (typeof TODAY_TARGETS)[number];
 

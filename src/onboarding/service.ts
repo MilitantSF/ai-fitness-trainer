@@ -1,6 +1,20 @@
 import { FitnessDb } from "../db/client.ts";
 import { formatIsoWithOffset, isValidTrainingDate } from "../db/dates.ts";
-import type { EquipmentLoadBasis, GoalType, SexValue } from "../db/enums.ts";
+import {
+  ADDITIONAL_GOAL_TYPES,
+  AESTHETIC_PRESETS,
+  isEnumValue,
+  type AdditionalGoalType,
+  type AestheticPreset,
+  type EquipmentLoadBasis,
+  type GoalType,
+  type SexValue
+} from "../db/enums.ts";
+import {
+  isValidPriorityOrder,
+  normalizeAdditionalGoals,
+  priorityOrderFromPrimary
+} from "./goals.ts";
 import type { EquipmentRecord, GoalRecord, ProfileRecord } from "../db/schema.ts";
 
 export const ONBOARDING_STEP_KEY = "onboarding_current_step";
@@ -16,6 +30,9 @@ export interface ProfileStepInput {
   available_days_per_week?: number | null;
   experience?: string | null;
 }
+
+/** CL-12: default available training days per week (matches min_training_days = 3). */
+export const DEFAULT_AVAILABLE_DAYS_PER_WEEK = 3;
 
 export interface AddEquipmentInput {
   name: string;
@@ -138,15 +155,60 @@ export async function saveProfileStep(
   return updated;
 }
 
+export interface GoalStepInput {
+  /** Legacy single-goal input; used only when priority_order is omitted. */
+  goal_type?: GoalType;
+  priority_order?: GoalType[];
+  additional_goals?: AdditionalGoalType[];
+  aesthetic_preset?: AestheticPreset | null;
+  target_description?: string | null;
+}
+
 /**
- * Saves Onboarding Step 3 (Primary Goal) (§4.1).
+ * Saves Onboarding Step 3 (Primary Training Priorities): ranked priority_order,
+ * binary additional_goals, aesthetic_preset, and optional free-text detail.
+ * goal_type is always stored as priority_order[0].
+ * Accepts the legacy (db, goalType, targetDescription) call form.
  */
 export async function saveGoalStep(
   db: FitnessDb,
-  goalType: GoalType,
+  goal: GoalType | GoalStepInput,
   targetDescription: string | null = null,
   now: Date = new Date()
 ): Promise<GoalRecord> {
+  const input: GoalStepInput =
+    typeof goal === "string" ? { goal_type: goal, target_description: targetDescription } : goal;
+
+  let order: GoalType[];
+  if (input.priority_order !== undefined) {
+    if (!isValidPriorityOrder(input.priority_order)) {
+      throw new Error("Please rank Strength, Hypertrophy, and Endurance, each exactly once.");
+    }
+    order = [...input.priority_order];
+  } else if (input.goal_type !== undefined) {
+    if (!isEnumValue(["strength", "hypertrophy", "endurance_general"] as const, input.goal_type)) {
+      throw new Error("Please choose a valid primary training goal.");
+    }
+    order = priorityOrderFromPrimary(input.goal_type);
+  } else {
+    throw new Error("Please rank your primary training priorities.");
+  }
+
+  const additional = input.additional_goals ?? [];
+  if (
+    !Array.isArray(additional) ||
+    !additional.every((g) => isEnumValue(ADDITIONAL_GOAL_TYPES, g))
+  ) {
+    throw new Error("Additional training goals must be Mobility, Calisthenics, or Plyometrics.");
+  }
+
+  const preset = input.aesthetic_preset ?? null;
+  if (preset !== null && !isEnumValue(AESTHETIC_PRESETS, preset)) {
+    throw new Error("Please choose a physique goal from the list, or leave it blank.");
+  }
+
+  const target = input.target_description?.trim() ? input.target_description.trim() : null;
+
   const existing = await db.getAll("goals");
   for (const g of existing) {
     if (g.active) {
@@ -155,8 +217,11 @@ export async function saveGoalStep(
   }
 
   const record: GoalRecord = {
-    goal_type: goalType,
-    target_description: targetDescription?.trim() ? targetDescription.trim() : null,
+    goal_type: order[0]!,
+    priority_order: order,
+    additional_goals: normalizeAdditionalGoals(additional),
+    aesthetic_preset: preset,
+    target_description: target,
     is_primary: true,
     active: true
   };
@@ -165,7 +230,13 @@ export async function saveGoalStep(
 
   await db.put("onboarding_responses", {
     question_key: "step_3_goal",
-    answer: { goal_type: goalType, target_description: record.target_description },
+    answer: {
+      goal_type: record.goal_type,
+      priority_order: record.priority_order,
+      additional_goals: record.additional_goals,
+      aesthetic_preset: record.aesthetic_preset,
+      target_description: record.target_description
+    },
     answered_at: formatIsoWithOffset(now)
   });
 

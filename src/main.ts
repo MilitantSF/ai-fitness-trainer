@@ -66,6 +66,7 @@ import {
   getSecret,
   setSecret
 } from "./secrets/store.ts";
+import { resetAllAppData } from "./backup/reset.ts";
 import { renderHistoryView } from "./ui/historyView.ts";
 import { renderHomeView } from "./ui/homeView.ts";
 import { renderInjuriesView } from "./ui/injuriesView.ts";
@@ -140,7 +141,8 @@ async function bootstrap(): Promise<void> {
     pendingRestoreJson: null,
     pendingRestoreFilename: null,
     inProgressRolloverConfirm: false,
-    calibrationReturnToOnboarding: false
+    calibrationReturnToOnboarding: false,
+    resetConfirmOpen: false
   };
 
   window.addEventListener("online", () => {
@@ -984,6 +986,58 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       };
     } catch (err) {
       state.notice = { type: "error", text: err instanceof Error ? err.message : "WebCrypto self-test failed." };
+    }
+    await render(root, state);
+  });
+
+  // CL-04: confirmed Reset / Clear All App Data
+  root.querySelector<HTMLButtonElement>('[data-action="open-reset-confirm"]')?.addEventListener("click", async () => {
+    state.resetConfirmOpen = true;
+    state.notice = null;
+    await render(root, state);
+  });
+  root.querySelector<HTMLButtonElement>('[data-action="cancel-reset"]')?.addEventListener("click", async () => {
+    state.resetConfirmOpen = false;
+    await render(root, state);
+  });
+  root.querySelector<HTMLButtonElement>('[data-action="confirm-reset"]')?.addEventListener("click", async () => {
+    stopTimer(state);
+    try {
+      await resetAllAppData(state.db);
+      const persistence = await checkStoragePersistence();
+      Object.assign(state, {
+        tab: "onboarding",
+        persistence,
+        welcomeGatePassed: persistence.persisted,
+        firstRunExportDone: false,
+        onboardingCompleted: false,
+        onboardingStep: 1,
+        pendingWorkoutExport: false,
+        selectedParamGroup: "ALL",
+        paramMessages: {},
+        activeSession: null,
+        fallbackMenuOpen: false,
+        fallbackCandidates: [],
+        expandedHistoryLogId: null,
+        showStopEarlyForm: false,
+        pendingRestoreJson: null,
+        pendingRestoreFilename: null,
+        inProgressRolloverConfirm: false,
+        calibrationReturnToOnboarding: false,
+        resetConfirmOpen: false,
+        notice: { type: "ok", text: "All app data was cleared. You can start onboarding again from the beginning." }
+      } satisfies Partial<AppState>);
+      if (persistence.persisted) {
+        await state.db.put("onboarding_responses", {
+          question_key: "phase0_welcome_passed",
+          answer: true,
+          answered_at: formatIsoWithOffset()
+        });
+      }
+      await refreshParameters(state);
+    } catch (err) {
+      state.resetConfirmOpen = false;
+      state.notice = { type: "error", text: err instanceof Error ? err.message : "Reset failed." };
     }
     await render(root, state);
   });

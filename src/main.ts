@@ -86,6 +86,7 @@ import {
   syncRestTimerToSession
 } from "./ui/restTimer.ts";
 import { dismissLaunchSplash } from "./pwa/splash.ts";
+import { loadHomeGymPreset } from "./equipment/homeGymPreset.ts";
 
 async function bootstrap(): Promise<void> {
   const root = document.querySelector<HTMLDivElement>("#app");
@@ -155,7 +156,8 @@ async function bootstrap(): Promise<void> {
     calibrationReturnToOnboarding: false,
     resetConfirmOpen: false,
     profileDraft: null,
-    profileError: null
+    profileError: null,
+    equipmentPresetMessage: null
   };
 
   window.addEventListener("online", () => {
@@ -551,15 +553,34 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         load_options_lb: parseLoadOptions(String(fd.get("load_options") ?? ""))
       });
       state.notice = null;
+      state.equipmentPresetMessage = null;
     } catch (err) {
       state.notice = { type: "error", text: err instanceof Error ? err.message : "Could not add equipment." };
     }
     await render(root, state);
   });
 
+  // CL-22: one-tap home gym preset (Equipment onboarding step and Settings). Never auto-loaded.
+  root.querySelectorAll<HTMLButtonElement>('[data-action="load-home-gym-preset"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const result = await loadHomeGymPreset(state.db);
+        state.equipmentPresetMessage = result.message;
+      } catch (err) {
+        state.equipmentPresetMessage = null;
+        state.notice = {
+          type: "error",
+          text: err instanceof Error ? err.message : "Could not load the home gym preset."
+        };
+      }
+      await render(root, state);
+    });
+  });
+
   root.querySelectorAll<HTMLButtonElement>('[data-action="onb-remove-equip"]').forEach((btn) => {
     btn.addEventListener("click", async () => {
       await softRemoveEquipment(state.db, Number(btn.dataset.id));
+      state.equipmentPresetMessage = null;
       await render(root, state);
     });
   });
@@ -1157,6 +1178,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         resetConfirmOpen: false,
         profileDraft: null,
         profileError: null,
+        equipmentPresetMessage: null,
         notice: { type: "ok", text: "All app data was cleared. You can start onboarding again from the beginning." }
       } satisfies Partial<AppState>);
       if (persistence.persisted) {

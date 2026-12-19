@@ -6,6 +6,7 @@
  * fades it out once the minimum display time has elapsed, then removes it from the DOM.
  */
 
+export const SPLASH_SESSION_KEY = "fitness-ai-splash-shown";
 export const SPLASH_MIN_VISIBLE_MS = 700;
 export const SPLASH_FADE_MS = 320;
 
@@ -26,8 +27,18 @@ export function splashRemainingMs(
 }
 
 export function dismissLaunchSplash(doc: Document = document, win: Window = window): void {
+  const markShown = () => {
+    try {
+      win.sessionStorage.setItem(SPLASH_SESSION_KEY, "1");
+    } catch {
+      // sessionStorage unavailable: splash simply shows again next open.
+    }
+  };
   const splash = doc.getElementById("launch-splash");
-  if (!splash) return;
+  if (!splash) {
+    markShown();
+    return;
+  }
 
   const startedAt = typeof win.__fitnessAiSplashStart === "number" ? win.__fitnessAiSplashStart : Date.now();
   const wait = splashRemainingMs(startedAt, Date.now());
@@ -35,9 +46,13 @@ export function dismissLaunchSplash(doc: Document = document, win: Window = wind
     typeof win.matchMedia === "function" && win.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   win.setTimeout(() => {
+    markShown();
     splash.classList.add("is-hiding");
     splash.style.pointerEvents = "none";
-    const remove = () => splash.remove();
+    const remove = () => {
+      splash.remove();
+      markShown();
+    };
     if (reducedMotion) {
       remove();
     } else {

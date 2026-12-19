@@ -123,6 +123,15 @@ export interface OnboardingResponseRecord {
   answered_at: string;
 }
 
+/** Structured equipment profile (CL-22), mirroring equipment-preload.json profile fields. */
+export interface EquipmentProfile {
+  type: string;
+  primary_movements: string[];
+  load_specs: string;
+  distinguishing_features: string[];
+  unknown: string[];
+}
+
 export interface EquipmentRecord {
   id?: number;
   name: string;
@@ -134,6 +143,12 @@ export interface EquipmentRecord {
   added_at: string;
   removed_at: string | null;
   notes: string | null;
+  // CL-22: optional structured preset metadata. Absent on manually typed and legacy
+  // records, which stay fully valid (backward-compatible).
+  preset_id?: string | null;
+  brand?: string | null;
+  model_number?: string | null;
+  profile?: EquipmentProfile | null;
 }
 
 export interface InjuryRatingEntry {
@@ -792,6 +807,33 @@ export const STORE_SPECS: readonly StoreSpec[] = [
 
 export const ALL_STORE_NAMES: readonly StoreName[] = STORE_SPECS.map((s) => s.name);
 
+function isStringArray(value: unknown): boolean {
+  return Array.isArray(value) && value.every((v) => typeof v === "string");
+}
+
+/** CL-22: optional structured equipment fields must be well-typed when present. */
+export function validateOptionalEquipmentProfile(r: EquipmentRecord): void {
+  for (const key of ["preset_id", "brand", "model_number"] as const) {
+    const v = r[key];
+    if (v !== undefined && v !== null && typeof v !== "string") {
+      throw new Error("Invalid equipment." + key + ": expected string or null.");
+    }
+  }
+  const p = r.profile;
+  if (p === undefined || p === null) return;
+  if (typeof p !== "object" || Array.isArray(p)) {
+    throw new Error("Invalid equipment.profile: expected object or null.");
+  }
+  if (typeof p.type !== "string" || typeof p.load_specs !== "string") {
+    throw new Error("Invalid equipment.profile: type and load_specs must be strings.");
+  }
+  for (const key of ["primary_movements", "distinguishing_features", "unknown"] as const) {
+    if (!isStringArray(p[key])) {
+      throw new Error("Invalid equipment.profile." + key + ": expected an array of strings.");
+    }
+  }
+}
+
 export function validateRecordForWrite<S extends StoreName>(
   store: S,
   record: StoreRecordMap[S]
@@ -848,6 +890,7 @@ export function validateRecordForWrite<S extends StoreName>(
     case "equipment": {
       const r = record as EquipmentRecord;
       assertEnumValue("equipment.load_basis", EQUIPMENT_LOAD_BASES, r.load_basis);
+      validateOptionalEquipmentProfile(r);
       break;
     }
     case "injuries": {

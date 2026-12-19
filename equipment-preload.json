@@ -1,7 +1,7 @@
 {
   "schema_version": "equipment-profile-1",
   "generated_at": "2026-12-18",
-  "notes": "Standalone pre-researched equipment profiles for the 10 typed home-gym items in master spec §2.5. Not wired into the app, not imported by any code, and not preloaded into IndexedDB. Profile fields follow the fixed schema: type, primary_movements, load_specs, distinguishing_features, unknown. Price, reviews, and marketing copy are excluded. Specs come from official manufacturer product pages; owner-specified configuration details from §2.5 are included and labeled as such.",
+  "notes": "Pre-researched equipment profiles for the 9 home-gym items used by the one-tap \"Load Home Gym Preset\" button (Equipment onboarding step and Settings). This file is the single source of truth for that preset and is imported by src/equipment/homeGymPreset.ts. Items are loaded into IndexedDB only when the user taps the button, never automatically. Profile fields follow the fixed schema: type, primary_movements, load_specs, distinguishing_features, unknown. Price, reviews, and marketing copy are excluded. Specs come from official manufacturer product pages; owner-specified configuration details are included and labeled as such.",
   "items": [
     {
       "index": 1,
@@ -79,7 +79,7 @@
           "3/16\" US-made mil-spec aircraft cable; stainless steel clevises",
           "Swiveling pulleys; trolleys adjust vertically on four machined rollers",
           "Factory standard attachments (owner configuration): Grip Triangle (low row), stainless steel Lat Bar (pulldowns), Single Handle Cable Attachment pair",
-          "Upgraded front pull-up bar: Rogue XM-43M Monster Multi-Grip Crossmember (item 10), replacing the standard XM-431",
+          "Upgraded front pull-up bar: Rogue XM-43M Monster Multi-Grip Crossmember (item 9), replacing the standard XM-431",
           "Rack must be bolted to the floor",
           "Made in USA with imported pulleys"
         ],
@@ -88,35 +88,6 @@
     },
     {
       "index": 2,
-      "name": "Rogue Monster 2.0 J-Cups",
-      "brand": "Rogue Fitness",
-      "model_number": null,
-      "source_url": "https://www.roguefitness.com/monster-j-cup-pairs",
-      "match_confidence": "medium",
-      "is_cardio": false,
-      "load_basis": "none",
-      "load_options_lb": null,
-      "profile": {
-        "type": "Barbell J-cup holders (pair) for 3x3\" Monster Series racks; bar holders, no load values",
-        "primary_movements": [
-          "Barbell racking and unracking for squats, bench press, and overhead press",
-          "Rack starting position for barbell rows or other rack pulls"
-        ],
-        "load_specs": "No load values for programming. Monster Standard J-Cup: 3\" width, 7 3/4\" height, 3/8\" plate steel, 15 lb pair. Monster Sandwich J-Cup: 1.5\" width, 10\" height, 3/8\" plate steel, 18 lb. Monster 2\" Sandwich J-Cup: 2\" width, 10\" height, 3/8\" plate steel, 20 lb. Rackable depth 2 3/4\" (standard) / 2 1/2\" (sandwich).",
-        "distinguishing_features": [
-          "Sold in pairs",
-          "UHMW plastic on the face/core to protect bar knurling and on the back to protect the rack",
-          "Designed only for 3x3\" Monster racks (FM-6 is built on the RM-6 Monster Rack 2.0)",
-          "Made in USA"
-        ],
-        "unknown": [
-          "No Rogue product is named exactly 'Monster 2.0 J-Cups'; the closest official page is 'Monster J-Cup Pairs' (group SKU RA1638). 'Monster 2.0' most likely refers to the Monster Rack 2.0 compatibility",
-          "Which J-cup type the owner has (Standard, 1\" Sandwich, or 2\" Sandwich) is not specified; the FM-6 default option is the Monster Standard J-Cup Pair (SKU RA1469)"
-        ]
-      }
-    },
-    {
-      "index": 3,
       "name": "Rogue Ohio Bar, 45 lb",
       "brand": "Rogue Fitness",
       "model_number": "RA2889-EBLACK-DC",
@@ -146,7 +117,7 @@
       }
     },
     {
-      "index": 4,
+      "index": 3,
       "name": "Kabuki Transformer Bar",
       "brand": "Kabuki Strength (sold by Rogue Fitness)",
       "model_number": "RA2639-IL",
@@ -177,7 +148,7 @@
       }
     },
     {
-      "index": 5,
+      "index": 4,
       "name": "Rogue Black Training LB Bumper Plates (320 lb set)",
       "brand": "Rogue Fitness",
       "model_number": "IP0175320",
@@ -207,7 +178,7 @@
       }
     },
     {
-      "index": 6,
+      "index": 5,
       "name": "Rogue Adjustable Bench 4.0",
       "brand": "Rogue Fitness",
       "model_number": "RF1105",
@@ -239,7 +210,7 @@
       }
     },
     {
-      "index": 7,
+      "index": 6,
       "name": "REP x PÉPIN FAST Series Adjustable Dumbbells",
       "brand": "REP Fitness x PÉPIN",
       "model_number": "DBS-7000-085",
@@ -289,7 +260,7 @@
       }
     },
     {
-      "index": 8,
+      "index": 7,
       "name": "Rogue Echo Rower",
       "brand": "Rogue Fitness",
       "model_number": "IP0917",
@@ -319,7 +290,7 @@
       }
     },
     {
-      "index": 9,
+      "index": 8,
       "name": "Rogue Rotating V-Grip Cable Attachment",
       "brand": "Rogue Fitness",
       "model_number": "RA3456",
@@ -350,7 +321,7 @@
       }
     },
     {
-      "index": 10,
+      "index": 9,
       "name": "Rogue XM-43M Monster Multi-Grip Crossmember",
       "brand": "Rogue Fitness",
       "model_number": "RF0366",

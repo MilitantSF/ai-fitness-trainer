@@ -49,7 +49,8 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     calibrationReturnToOnboarding: false,
     resetConfirmOpen: true,
     profileDraft: null,
-    profileError: null
+    profileError: null,
+    equipmentPresetMessage: null
   };
 }
 

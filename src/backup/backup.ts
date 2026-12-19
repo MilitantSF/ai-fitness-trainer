@@ -5,7 +5,7 @@ import {
   type BackupSnapshotRecord,
   type StoreName
 } from "../db/schema.ts";
-import type { GoalRecord } from "../db/schema.ts";
+import type { EquipmentRecord, GoalRecord } from "../db/schema.ts";
 import { normalizeGoalRecord } from "../onboarding/goals.ts";
 import { validateRecordForWrite } from "../db/schema.ts";
 
@@ -193,6 +193,21 @@ export function parseAndValidateBackup(rawJson: string): BackupPayload {
     } catch (err) {
       throw new BackupValidationError(
         "Backup contains an invalid goals record: " + (err instanceof Error ? err.message : String(err))
+      );
+    }
+  }
+
+  // CL-22: validate equipment records, including optional structured preset profile
+  // fields, before any restore writes.
+  for (const record of storesObj.equipment as unknown[]) {
+    if (typeof record !== "object" || record === null) {
+      throw new BackupValidationError('Store "equipment" in backup contains a non-object record.');
+    }
+    try {
+      validateRecordForWrite("equipment", record as EquipmentRecord);
+    } catch (err) {
+      throw new BackupValidationError(
+        "Backup contains an invalid equipment record: " + (err instanceof Error ? err.message : String(err))
       );
     }
   }

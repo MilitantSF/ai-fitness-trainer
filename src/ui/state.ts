@@ -66,6 +66,8 @@ export interface AppState {
   /** CL-13: unsaved Profile step values preserved across a validation error. */
   profileDraft: import("./profileForm.ts").ProfileDraft | null;
   profileError: string | null;
+  /** CL-22: inline confirmation shown after tapping "Load Home Gym Preset". */
+  equipmentPresetMessage: string | null;
 }
 
 export function escapeHtml(text: string): string {

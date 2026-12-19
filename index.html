@@ -61,8 +61,10 @@
       (function () {
         var shown = false;
         try {
+          // "showing" survives the one-time reload when the service worker first takes
+          // control, so the splash is not cut short; it becomes "1" once dismissed.
           shown = sessionStorage.getItem("fitness-ai-splash-shown") === "1";
-          sessionStorage.setItem("fitness-ai-splash-shown", "1");
+          if (!shown) sessionStorage.setItem("fitness-ai-splash-shown", "showing");
         } catch (e) {
           shown = false;
         }
@@ -86,6 +88,7 @@
         setTimeout(function () {
           var el = document.getElementById("launch-splash");
           if (el) el.remove();
+          try { sessionStorage.setItem("fitness-ai-splash-shown", "1"); } catch (e) {}
         }, 6000);
       }
     </script>

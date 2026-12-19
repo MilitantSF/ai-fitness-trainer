@@ -10,6 +10,7 @@ import {
 import { defaultProfileDraft, renderHeightWheel } from "./profileForm.ts";
 import { hasSecret } from "../secrets/store.ts";
 import { escapeHtml, type AppState } from "./state.ts";
+import { renderHomeGymPresetControls } from "./equipmentPresetControls.ts";
 
 const STEP_TITLES: Record<number, string> = {
   1: "Welcome & Install Check",
@@ -293,7 +294,9 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
                 <div>
                   <strong>${escapeHtml(eq.name)}</strong>
                   <div class="param-key">
-                    ${eq.is_cardio ? "Cardio · " : ""}basis: ${eq.load_basis}
+                    ${eq.is_cardio ? "Cardio · " : ""}basis: ${eq.load_basis}${
+                      eq.brand ? " · " + escapeHtml(eq.brand) : ""
+                    }
                     ${eq.load_options_lb ? ` · loads: ${eq.load_options_lb.join(", ")} lb` : ""}
                   </div>
                 </div>
@@ -307,6 +310,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
       <div class="card">
         <h2>Home Equipment</h2>
         <p>Add the equipment you own, including any rowing machine or other cardio equipment. Start with an empty list and add only what you have.</p>
+        ${renderHomeGymPresetControls(state)}
         <form data-form="onb-add-equip" class="form-grid" style="margin-bottom:14px">
           <label>Equipment name *
             <input type="text" name="name" required placeholder="e.g. Adjustable Dumbbells" />

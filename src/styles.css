@@ -1081,3 +1081,19 @@ summary {
 #launch-splash {
   background: #0b0f14;
 }
+
+/* CL-22: Load Home Gym Preset control */
+.preset-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 4px 0 14px;
+}
+.preset-controls .btn {
+  min-height: 44px;
+}
+.equipment-summary {
+  margin: 6px 0 10px;
+  padding-left: 18px;
+}

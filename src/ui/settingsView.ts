@@ -11,6 +11,7 @@ import {
 } from "../onboarding/goals.ts";
 import { listSecretNames } from "../secrets/store.ts";
 import { escapeHtml, type AppState } from "./state.ts";
+import { renderHomeGymPresetControls } from "./equipmentPresetControls.ts";
 
 export async function renderSettingsView(state: AppState): Promise<string> {
   const [snapshots, storedSecrets, debugLogs, profiles, goal, equipment, dayStatus] =
@@ -106,6 +107,19 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <dt>Open Training Day</dt>
         <dd>${escapeHtml(dayStatus.currentTrainingDay)} (${dayStatus.hoursElapsed}h)</dd>
       </dl>
+      ${
+        equipment.length > 0
+          ? '<ul class="plain-list equipment-summary">' + equipment
+              .map(
+                (eq) =>
+                  "<li>" + escapeHtml(eq.name) +
+                    (eq.profile?.type ? ' <span class="param-key">· ' + escapeHtml(eq.profile.type) + "</span>" : "") +
+                  "</li>"
+              )
+              .join("") + "</ul>"
+          : ""
+      }
+      ${renderHomeGymPresetControls(state)}
       <div class="btn-row">
         <button class="btn small" data-action="revisit-onb" data-step="2">Edit Profile</button>
         <button class="btn small" data-action="revisit-onb" data-step="3">Edit Priorities</button>

@@ -65,7 +65,8 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     profileDraft: null,
     profileError: null,
     equipmentPresetMessage: null,
-    workoutAccordion: createWorkoutAccordionState()
+    workoutAccordion: createWorkoutAccordionState(),
+    settingsSubmenu: "menu"
   } as unknown as AppState;
 }
 
@@ -230,6 +231,7 @@ describe("FM-6 per-station load modes", () => {
     await loadHomeGymPreset(d);
     const state = await makeState(d);
     const onboarding = await renderOnboardingView(state);
+    state.settingsSubmenu = "equipment";
     const settings = await renderSettingsView(state);
     for (const html of [onboarding, settings]) {
       expect(html).toContain("Functional Trainer Pulleys (2:1): 5\u2013150 lb (5 lb steps)");

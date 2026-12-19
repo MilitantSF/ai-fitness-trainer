@@ -86,7 +86,8 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     profileDraft: null,
     profileError: null,
     equipmentPresetMessage: null,
-    workoutAccordion: createWorkoutAccordionState()
+    workoutAccordion: createWorkoutAccordionState(),
+    settingsSubmenu: "menu"
   };
 }
 
@@ -187,7 +188,12 @@ describe("Onboarding batch CL-36, CL-38, CL-39, CL-40, CL-42, CL-43, CL-44, CL-4
     }
 
     // CL-40: Settings and History <h2> headings have no parenthetical tags
-    for (const view of [await renderSettingsView(state), await renderHistoryView(state)]) {
+    const settingsViews: string[] = [];
+    for (const sub of ["menu", "profile", "equipment", "parameters", "integrations", "data"] as const) {
+      state.settingsSubmenu = sub;
+      settingsViews.push(await renderSettingsView(state));
+    }
+    for (const view of [...settingsViews, await renderHistoryView(state)]) {
       const h2s = Array.from(view.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)).map((m) => m[1] ?? "");
       for (const h2 of h2s) {
         expect(h2).not.toMatch(/\([^)]+\)/);
@@ -232,7 +238,10 @@ describe("Onboarding batch CL-36, CL-38, CL-39, CL-40, CL-42, CL-43, CL-44, CL-4
     await addTypedEquipment(db, { brand: "Rogue", name: "Ohio Bar", model_number: "RA2889" });
     state.onboardingStep = 7;
     const step7 = await renderOnboardingView(state);
-    const settings = await renderSettingsView(state);
+    state.settingsSubmenu = "equipment";
+    const settingsEquip = await renderSettingsView(state);
+    state.settingsSubmenu = "profile";
+    const settings = settingsEquip + (await renderSettingsView(state));
     for (const html of [step7, settings]) {
       expect(html).toContain('name="brand"');
       expect(html).toContain('name="name"');

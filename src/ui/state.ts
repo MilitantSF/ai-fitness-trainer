@@ -71,7 +71,11 @@ export interface AppState {
   equipmentPresetMessage: string | null;
   /** CL-23: which live-workout movement accordion is expanded. */
   workoutAccordion: WorkoutAccordionState;
+  /** CL-48: active Settings submenu ("menu" = Settings root list). */
+  settingsSubmenu: SettingsSubmenu;
 }
+
+export type SettingsSubmenu = "menu" | "profile" | "equipment" | "parameters" | "integrations" | "data";
 
 export function escapeHtml(text: string): string {
   return text

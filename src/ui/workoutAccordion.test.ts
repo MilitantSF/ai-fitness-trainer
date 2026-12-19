@@ -43,6 +43,7 @@ describe("Live workout movement accordions (CL-23)", () => {
       db: db!,
       activeSession: session,
       workoutAccordion: createWorkoutAccordionState(),
+      settingsSubmenu: "menu",
       restTimer: createRestTimerState(),
       showStopEarlyForm: false
     } as unknown as AppState;

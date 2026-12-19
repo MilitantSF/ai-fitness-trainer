@@ -4,8 +4,7 @@ import type {
   CoverageGroup,
   FallbackSlot,
   GoalType,
-  LoadBasis,
-  TodayTarget
+  LoadBasis
 } from "../db/enums.ts";
 import type {
   CalibrationResultRecord,
@@ -413,82 +412,159 @@ function formatYmd(dt: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-export function buildWeeklyFixtureSkeleton(trainingDay: string): WeeklySkeletonDay[] {
-  const mon = getMondayOfWeek(trainingDay);
-  const template: Array<{
-    weekday: WeeklySkeletonDay["weekday"];
-    day_label: string;
-    day_kind: WeeklySkeletonDay["day_kind"];
-    today_target: TodayTarget | null;
-    fallback_slot: FallbackSlot;
-    hard_groups: CoverageGroup[];
-  }> = [
-    {
-      weekday: "mon",
-      day_label: "Push (Chest, Shoulders, Triceps)",
-      day_kind: "training",
-      today_target: "push",
-      fallback_slot: "push",
-      hard_groups: ["chest", "shoulders", "triceps"]
-    },
-    {
-      weekday: "tue",
-      day_label: "Pull (Back & Biceps)",
-      day_kind: "training",
-      today_target: "pull",
-      fallback_slot: "pull",
-      hard_groups: ["upper_back_lats", "biceps"]
-    },
-    {
-      weekday: "wed",
-      day_label: "Rest / Active Recovery",
-      day_kind: "rest",
-      today_target: "stretching",
-      fallback_slot: "full body",
-      hard_groups: []
-    },
-    {
-      weekday: "thu",
-      day_label: "Legs & Core",
-      day_kind: "training",
-      today_target: "legs",
-      fallback_slot: "legs",
-      hard_groups: ["quads", "hamstrings", "glutes", "calves", "core"]
-    },
-    {
-      weekday: "fri",
-      day_label: "Upper Body",
-      day_kind: "training",
-      today_target: "push",
-      fallback_slot: "upper",
-      hard_groups: ["chest", "upper_back_lats", "shoulders"]
-    },
-    {
-      weekday: "sat",
-      day_label: "Full Body",
-      day_kind: "training",
-      today_target: null,
-      fallback_slot: "full body",
-      hard_groups: ["quads", "hamstrings", "chest", "upper_back_lats", "core"]
-    },
-    {
-      weekday: "sun",
-      day_label: "Rest Day",
-      day_kind: "rest",
-      today_target: "stretching",
-      fallback_slot: "full body",
-      hard_groups: []
-    }
-  ];
+type SkeletonTemplateEntry = Omit<WeeklySkeletonDay, "date">;
 
-  return template.map((entry, idx) => {
+const REST_ENTRY: Omit<SkeletonTemplateEntry, "weekday"> = {
+  day_label: "Rest Day",
+  day_kind: "rest",
+  today_target: "stretching",
+  fallback_slot: "full body",
+  hard_groups: []
+};
+
+const PUSH: Omit<SkeletonTemplateEntry, "weekday"> = {
+  day_label: "Push (Chest, Shoulders, Triceps)",
+  day_kind: "training",
+  today_target: "push",
+  fallback_slot: "push",
+  hard_groups: ["chest", "shoulders", "triceps"]
+};
+const PULL: Omit<SkeletonTemplateEntry, "weekday"> = {
+  day_label: "Pull (Back & Biceps)",
+  day_kind: "training",
+  today_target: "pull",
+  fallback_slot: "pull",
+  hard_groups: ["upper_back_lats", "biceps"]
+};
+const LEGS: Omit<SkeletonTemplateEntry, "weekday"> = {
+  day_label: "Legs & Core",
+  day_kind: "training",
+  today_target: "legs",
+  fallback_slot: "legs",
+  hard_groups: ["quads", "hamstrings", "glutes", "calves", "core"]
+};
+const UPPER: Omit<SkeletonTemplateEntry, "weekday"> = {
+  day_label: "Upper Body",
+  day_kind: "training",
+  today_target: "push",
+  fallback_slot: "upper",
+  hard_groups: ["chest", "upper_back_lats", "shoulders"]
+};
+const LOWER: Omit<SkeletonTemplateEntry, "weekday"> = {
+  day_label: "Lower Body & Core",
+  day_kind: "training",
+  today_target: "legs",
+  fallback_slot: "lower",
+  hard_groups: ["quads", "hamstrings", "glutes", "calves", "core"]
+};
+const FULL_BODY: Omit<SkeletonTemplateEntry, "weekday"> = {
+  day_label: "Full Body",
+  day_kind: "training",
+  today_target: null,
+  fallback_slot: "full body",
+  hard_groups: ["quads", "hamstrings", "chest", "upper_back_lats", "core"]
+};
+const FULL_BODY_B: Omit<SkeletonTemplateEntry, "weekday"> = {
+  ...FULL_BODY,
+  day_label: "Full Body B",
+  hard_groups: ["hamstrings", "glutes", "shoulders", "upper_back_lats", "core"]
+};
+const FULL_BODY_C: Omit<SkeletonTemplateEntry, "weekday"> = {
+  ...FULL_BODY,
+  day_label: "Full Body C",
+  hard_groups: ["quads", "glutes", "chest", "shoulders", "core"]
+};
+
+const WEEKDAYS: WeeklySkeletonDay["weekday"][] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+/**
+ * CL-47: offline weekly splits keyed by the profile's available training days per week.
+ * 3 days: Mon/Wed/Fri full body · 4 days: Upper/Lower · 5 days: Mon/Tue/Wed/Fri/Sat ·
+ * 6 days: Push/Pull/Legs × 2.
+ */
+const WEEKLY_SPLITS: Record<3 | 4 | 5 | 6, Array<Omit<SkeletonTemplateEntry, "weekday">>> = {
+  3: [FULL_BODY, REST_ENTRY, FULL_BODY_B, REST_ENTRY, FULL_BODY_C, REST_ENTRY, REST_ENTRY],
+  4: [UPPER, LOWER, REST_ENTRY, UPPER, LOWER, REST_ENTRY, REST_ENTRY],
+  5: [PUSH, PULL, LEGS, REST_ENTRY, UPPER, FULL_BODY, REST_ENTRY],
+  6: [PUSH, PULL, LEGS, PUSH, PULL, LEGS, REST_ENTRY]
+};
+
+export const DEFAULT_FIXTURE_DAYS_PER_WEEK = 3;
+
+/** CL-47: clamp profile available_days_per_week to 3..6, falling back to 3 when unset. */
+export function normalizeAvailableDaysPerWeek(value: number | null | undefined): 3 | 4 | 5 | 6 {
+  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_FIXTURE_DAYS_PER_WEEK;
+  const rounded = Math.round(value);
+  if (rounded <= 3) return 3;
+  if (rounded >= 6) return 6;
+  return rounded as 4 | 5;
+}
+
+export function buildWeeklyFixtureSkeleton(
+  trainingDay: string,
+  availableDaysPerWeek?: number | null
+): WeeklySkeletonDay[] {
+  const mon = getMondayOfWeek(trainingDay);
+  const split = WEEKLY_SPLITS[normalizeAvailableDaysPerWeek(availableDaysPerWeek)];
+
+  return split.map((entry, idx) => {
     const dt = new Date(mon);
     dt.setDate(mon.getDate() + idx);
     return {
       ...entry,
+      weekday: WEEKDAYS[idx]!,
       date: formatYmd(dt)
     };
   });
+}
+
+function sameSkeleton(a: WeeklySkeletonDay[] | undefined, b: WeeklySkeletonDay[]): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b);
+}
+
+/**
+ * CL-47: keep a cached fixture plan's weekly skeleton in sync with the profile's current
+ * available_days_per_week, so the Home calendar strip reflects Profile/Settings changes
+ * made after the plan was generated.
+ */
+async function syncFixtureSkeletonToProfile(
+  db: FitnessDb,
+  planRecord: WorkoutPlanRecord,
+  payload: WorkoutPlanPayload,
+  day: string,
+  availableDaysPerWeek: number | null | undefined
+): Promise<void> {
+  if (payload.source !== "fixture") return;
+  const skeleton = buildWeeklyFixtureSkeleton(day, availableDaysPerWeek);
+  if (sameSkeleton(payload.weekly_skeleton, skeleton)) return;
+  payload.weekly_skeleton = skeleton;
+  const today = skeleton.find((d) => d.date === day);
+  if (today) {
+    const isRest = today.day_kind === "rest";
+    const label = isRest ? "Light Full Body (Fixture)" : `${today.day_label} (Fixture)`;
+    payload.day_label = label;
+    planRecord.day_label = label;
+  }
+  planRecord.plan_json = payload;
+  await db.put("workout_plans", planRecord);
+}
+
+/**
+ * CL-47: re-sync every cached fixture plan's weekly skeleton after the profile's
+ * available training days change (called when the Profile step is saved).
+ */
+export async function syncCachedFixtureSkeletonsToProfile(db: FitnessDb): Promise<number> {
+  const [plans, profiles] = await Promise.all([db.getAll("workout_plans"), db.getAll("profile")]);
+  const days = profiles[0]?.available_days_per_week;
+  let updated = 0;
+  for (const plan of plans) {
+    const payload = plan.plan_json as WorkoutPlanPayload | null;
+    if (!payload || payload.source !== "fixture") continue;
+    const before = JSON.stringify(payload.weekly_skeleton ?? null);
+    await syncFixtureSkeletonToProfile(db, plan, payload, plan.date, days);
+    if (JSON.stringify(payload.weekly_skeleton ?? null) !== before) updated++;
+  }
+  return updated;
 }
 
 const SLOT_PATTERNS: Record<FallbackSlot, string[]> = {
@@ -514,9 +590,18 @@ export async function getOrCreateDailyFixturePlan(
     (p) => p.state !== "rejected" && p.state !== "skipped"
   );
   if (activeExisting && activeExisting.plan_json) {
+    const cachedPayload = activeExisting.plan_json as WorkoutPlanPayload;
+    const cachedProfiles = await db.getAll("profile");
+    await syncFixtureSkeletonToProfile(
+      db,
+      activeExisting,
+      cachedPayload,
+      day,
+      cachedProfiles[0]?.available_days_per_week
+    );
     return {
       planRecord: activeExisting,
-      payload: activeExisting.plan_json as WorkoutPlanPayload
+      payload: cachedPayload
     };
   }
 
@@ -539,7 +624,7 @@ export async function getOrCreateDailyFixturePlan(
   const maxWarmupMin = paramMap.get("max_warmup_minutes")?.value ?? 10;
 
   const primaryGoal: GoalType = goals.find((g) => g.is_primary && g.active)?.goal_type ?? "strength";
-  const skeleton = buildWeeklyFixtureSkeleton(day);
+  const skeleton = buildWeeklyFixtureSkeleton(day, profiles[0]?.available_days_per_week);
   const todaySkeleton = skeleton.find((d) => d.date === day) ?? skeleton[0]!;
 
   // In fixture mode, even if today lands on a rest day in the weekly template, offer a light

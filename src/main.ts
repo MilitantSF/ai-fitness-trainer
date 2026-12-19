@@ -51,7 +51,10 @@ import {
   updateParameter
 } from "./parameters/engine.ts";
 import { assembleFallbackMenu } from "./plans/fallback.ts";
-import { buildCalibrationWorkout } from "./plans/fixtures.ts";
+import {
+  buildCalibrationWorkout,
+  syncCachedFixtureSkeletonsToProfile
+} from "./plans/fixtures.ts";
 import type { WorkoutPlanPayload } from "./plans/types.ts";
 import {
   checkStoragePersistence,
@@ -71,7 +74,6 @@ import { renderHistoryView } from "./ui/historyView.ts";
 import { renderHomeView } from "./ui/homeView.ts";
 import { renderInjuriesView } from "./ui/injuriesView.ts";
 import { renderOnboardingProgress, renderOnboardingView } from "./ui/onboardingView.ts";
-import { renderParametersView } from "./ui/parametersView.ts";
 import { renderSettingsView } from "./ui/settingsView.ts";
 import { escapeHtml, formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
 import { combineHeightFeetInches, type ProfileDraft } from "./ui/profileForm.ts";
@@ -163,7 +165,8 @@ async function bootstrap(): Promise<void> {
     profileDraft: null,
     profileError: null,
     equipmentPresetMessage: null,
-    workoutAccordion: createWorkoutAccordionState()
+    workoutAccordion: createWorkoutAccordionState(),
+    settingsSubmenu: "menu"
   };
 
   window.addEventListener("online", () => {
@@ -267,7 +270,10 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
       contentHtml = await renderInjuriesView(state);
       break;
     case "parameters":
-      contentHtml = await renderParametersView(state);
+      // CL-48: Parameters moved into Settings → Training Parameters.
+      state.tab = "settings";
+      state.settingsSubmenu = "parameters";
+      contentHtml = await renderSettingsView(state);
       break;
     case "settings":
       contentHtml = await renderSettingsView(state);
@@ -283,7 +289,6 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
         }">${state.activeSession ? "Workout" : "Home"}</button>
         <button class="nav-btn ${state.tab === "history" ? "active" : ""}" data-nav="history">History</button>
         <button class="nav-btn ${state.tab === "injuries" ? "active" : ""}" data-nav="injuries">Injuries</button>
-        <button class="nav-btn ${state.tab === "parameters" ? "active" : ""}" data-nav="parameters">Params</button>
         <button class="nav-btn ${state.tab === "settings" ? "active" : ""}" data-nav="settings">Settings</button>
       </nav>
     `
@@ -401,9 +406,30 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       const target = btn.dataset.nav as ActiveTab;
       if (!state.welcomeGatePassed && target !== "onboarding") return;
       state.tab = target;
+      // CL-48: tapping the Settings tab always opens the Settings root menu.
+      if (target === "settings") state.settingsSubmenu = "menu";
       state.notice = null;
       void render(root, state);
     });
+  });
+
+  // CL-48: Settings submenus
+  root.querySelectorAll<HTMLButtonElement>('[data-action="open-settings-submenu"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sub = btn.dataset.submenu as AppState["settingsSubmenu"] | undefined;
+      state.settingsSubmenu = sub ?? "menu";
+      state.notice = null;
+      state.resetConfirmOpen = false;
+      window.scrollTo(0, 0);
+      void render(root, state);
+    });
+  });
+  root.querySelector<HTMLButtonElement>('[data-action="settings-back"]')?.addEventListener("click", () => {
+    state.settingsSubmenu = "menu";
+    state.notice = null;
+    state.resetConfirmOpen = false;
+    window.scrollTo(0, 0);
+    void render(root, state);
   });
 
   root.querySelector<HTMLButtonElement>('[data-action="dismiss-notice"]')?.addEventListener("click", () => {
@@ -506,6 +532,9 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       });
       state.onboardingStep = 3;
       await saveOnboardingStepNumber(state.db, 3);
+      // CL-47: refresh cached fixture weekly skeletons so the Home calendar strip
+      // matches the newly saved available training days per week.
+      await syncCachedFixtureSkeletonsToProfile(state.db);
       state.notice = null;
       state.profileDraft = null;
       state.profileError = null;
@@ -1249,6 +1278,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         inProgressRolloverConfirm: false,
         calibrationReturnToOnboarding: false,
         resetConfirmOpen: false,
+        settingsSubmenu: "menu",
         profileDraft: null,
         profileError: null,
         equipmentPresetMessage: null,

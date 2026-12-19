@@ -11,8 +11,50 @@ import {
   normalizeGoalRecord
 } from "../onboarding/goals.ts";
 import { listSecretNames } from "../secrets/store.ts";
-import { escapeHtml, type AppState } from "./state.ts";
+import { escapeHtml, type AppState, type SettingsSubmenu } from "./state.ts";
+import { formatHeightFeetInches } from "./profileForm.ts";
+import { renderParametersView } from "./parametersView.ts";
 import { renderAddEquipmentForm, renderEquipmentList } from "./equipmentPresetControls.ts";
+
+interface SettingsMenuEntry {
+  id: Exclude<SettingsSubmenu, "menu">;
+  title: string;
+  subtitle: string;
+  badge: string;
+}
+
+function renderSubmenuHeader(title: string): string {
+  return `
+    <div class="settings-submenu-head">
+      <button type="button" class="btn small settings-back" data-action="settings-back" aria-label="Back to Settings">← Settings</button>
+      <h2 class="settings-submenu-title">${escapeHtml(title)}</h2>
+    </div>
+  `;
+}
+
+function renderSettingsMenu(entries: SettingsMenuEntry[]): string {
+  return `
+    <div class="card settings-menu-card">
+      <h2>Settings</h2>
+      <nav class="settings-menu" aria-label="Settings sections">
+        ${entries
+          .map(
+            (e) => `
+          <button type="button" class="settings-menu-row" data-action="open-settings-submenu" data-submenu="${e.id}">
+            <span class="settings-menu-text">
+              <span class="settings-menu-title">${escapeHtml(e.title)}</span>
+              <span class="settings-menu-sub">${escapeHtml(e.subtitle)}</span>
+            </span>
+            <span class="settings-menu-badge">${escapeHtml(e.badge)}</span>
+            <span class="settings-menu-chevron" aria-hidden="true">›</span>
+          </button>
+        `
+          )
+          .join("")}
+      </nav>
+    </div>
+  `;
+}
 
 export async function renderSettingsView(state: AppState): Promise<string> {
   const [snapshots, storedSecrets, debugLogs, profiles, goal, equipment, dayStatus] =
@@ -63,7 +105,7 @@ export async function renderSettingsView(state: AppState): Promise<string> {
           Existing on-device secrets remain intact on this phone.
         </p>
         <div class="btn-row">
-          <button class="btn danger" data-action="confirm-restore">Replace Data &amp; Restore</button>
+          <button class="btn danger" data-action="confirm-restore">Replace Data & Restore</button>
           <button class="btn" data-action="cancel-restore">Cancel</button>
         </div>
       </div>
@@ -76,12 +118,65 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     "No equipment added yet. Add your gear below, or choose a set from Load Preset."
   );
 
-  return `
+
+  const metrics = await state.db.getAll("body_metrics");
+  const latestWeight = [...metrics].sort(
+    (a, b) => Date.parse(b.measured_at) - Date.parse(a.measured_at)
+  )[0]?.weight_lb;
+
+  const submenu: SettingsSubmenu = state.settingsSubmenu ?? "menu";
+
+  if (submenu === "menu") {
+    const days = profile?.available_days_per_week;
+    return renderSettingsMenu([
+      {
+        id: "profile",
+        title: "Profile & Goals",
+        subtitle: "Height, weight, sex, training days, priorities, physique goal & target muscles",
+        badge: days ? `${days} days/week` : "Not set"
+      },
+      {
+        id: "equipment",
+        title: "Home Equipment",
+        subtitle: "Brand, item name & model number, Load Preset, your equipment list",
+        badge: `${equipment.length} item${equipment.length === 1 ? "" : "s"}`
+      },
+      {
+        id: "parameters",
+        title: "Training Parameters",
+        subtitle: "Training preferences, group filter, edits, resets & change history",
+        badge: `v${state.parametersVersion}`
+      },
+      {
+        id: "integrations",
+        title: "Integrations & Private Keys",
+        subtitle: "xAI API key, Oura Ring & Apple Health",
+        badge: secretSet.has("xai_api_key") ? "Key saved" : "No key"
+      },
+      {
+        id: "data",
+        title: "Backup, Export & Data",
+        subtitle: "Export & restore backups, debug log export, reset app data",
+        badge: `${snapshots.length} snapshot${snapshots.length === 1 ? "" : "s"}`
+      }
+    ]);
+  }
+
+  switch (submenu) {
+    case "profile":
+      return renderSubmenuHeader("Profile & Goals") + `
     <div class="card">
-      <h2>Profile &amp; Goals</h2>
       <dl class="kv-grid">
         <dt>Profile</dt>
         <dd>${escapeHtml(profile?.name || "Not set")}</dd>
+        <dt>Height</dt>
+        <dd>${profile?.height_in ? escapeHtml(formatHeightFeetInches(profile.height_in)) : "Not set"}</dd>
+        <dt>Weight</dt>
+        <dd>${latestWeight ? `${latestWeight} lb` : "Not set"}</dd>
+        <dt>Sex</dt>
+        <dd>${profile?.sex === "male" ? "Male" : profile?.sex === "female" ? "Female" : "Not set"}</dd>
+        <dt>Training Days per Week</dt>
+        <dd>${profile?.available_days_per_week ?? "Not set"}</dd>
         <dt>Training Priorities</dt>
         <dd>${
           normalizedGoal
@@ -118,9 +213,7 @@ export async function renderSettingsView(state: AppState): Promise<string> {
               )
             : "None"
         }</dd>
-        <dt>Owned Equipment</dt>
-        <dd>${equipment.length} item${equipment.length === 1 ? "" : "s"}</dd>
-        <dt>Open Training Day</dt>
+                <dt>Open Training Day</dt>
         <dd>${escapeHtml(dayStatus.currentTrainingDay)} (${dayStatus.hoursElapsed}h)</dd>
       </dl>
       <div class="btn-row">
@@ -131,16 +224,21 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <button class="btn small" data-action="rollover-day" data-confirm="0">Start New Day</button>
       </div>
     </div>
-
+  `;
+    case "equipment":
+      return renderSubmenuHeader("Home Equipment") + `
     <div class="card">
-      <h2>Home Equipment</h2>
       <p>Add your home gym gear by brand, item name, and model number, or load a preconfigured set from the Load Preset menu.</p>
       ${renderAddEquipmentForm(state, "settings-add-equip")}
       ${equipmentListHtml}
     </div>
-
+  `;
+    case "parameters":
+      return renderSubmenuHeader("Training Parameters") + (await renderParametersView(state));
+    case "integrations":
+      return renderSubmenuHeader("Integrations & Private Keys") + `
     <div class="card">
-      <h2>Private Keys</h2>
+      <h2>xAI API Key</h2>
       <p>Your keys are stored encrypted on this phone. They are never shown on screen or included in backups.</p>
       <dl class="kv-grid">${secretRows}</dl>
       <form data-form="settings-xai-key" class="btn-row" style="margin-top:10px">
@@ -156,9 +254,20 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <button class="btn small" data-action="selftest-crypto">Check Key Security</button>
       </div>
     </div>
-
     <div class="card">
-      <h2>Backup Export &amp; Restore</h2>
+      <h2>Wearables</h2>
+      <dl class="kv-grid">
+        <dt>Oura Ring</dt>
+        <dd>Coming in a later phase</dd>
+        <dt>Apple Health</dt>
+        <dd>Coming in a later phase</dd>
+      </dl>
+    </div>
+  `;
+    case "data":
+      return renderSubmenuHeader("Backup, Export & Data") + `
+    <div class="card">
+      <h2>Backup Export & Restore</h2>
       <p>Saves all of your data, except private keys, as one backup file you can keep in Files or share.</p>
       <div class="btn-row">
         <button class="btn primary" data-action="export-backup">Export Backup JSON</button>
@@ -171,7 +280,6 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <div class="mono-list">${escapeHtml(snapshotLines)}</div>
       </details>
     </div>
-
     <div class="card">
       <h2>Activity Log</h2>
       <p>Last 30 days · ${debugLogs.length} entries. Keeps a short record of app activity to help troubleshoot problems. Private keys are never recorded.</p>
@@ -185,9 +293,8 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <div class="mono-list">${escapeHtml(logLines)}</div>
       </details>
     </div>
-
     <div class="card">
-      <h2>App &amp; Offline Status</h2>
+      <h2>App & Offline Status</h2>
       <dl class="kv-grid">
         <dt>Service Worker</dt>
         <dd>${escapeHtml(state.swStatus.state)}</dd>
@@ -199,7 +306,6 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <dd>${state.persistence.persisted ? "true" : "false (" + state.persistence.status + ")"}</dd>
       </dl>
     </div>
-
     <div class="card">
       <h2>Reset / Clear All App Data</h2>
       <p>
@@ -226,5 +332,7 @@ export async function renderSettingsView(state: AppState): Promise<string> {
       `
       }
     </div>
+  
   `;
+  }
 }

@@ -24,7 +24,13 @@ export async function renderHomeView(state: AppState): Promise<string> {
   ]);
 
   const completedDates = new Set(completedLogs.map((l) => l.date));
-  const skeleton = payload.weekly_skeleton ?? buildWeeklyFixtureSkeleton(dayStatus.currentTrainingDay);
+  // CL-47: the strip always reflects the profile's current available training days
+  // (getOrCreateDailyFixturePlan also re-syncs any cached fixture skeleton).
+  const profile = (await state.db.getAll("profile"))[0];
+  const skeleton =
+    payload.source === "fixture" || !payload.weekly_skeleton
+      ? buildWeeklyFixtureSkeleton(dayStatus.currentTrainingDay, profile?.available_days_per_week)
+      : payload.weekly_skeleton;
 
   // Pending end-of-workout export banner (§4.5, §5.4)
   const pendingExportBanner = state.pendingWorkoutExport

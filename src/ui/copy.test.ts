@@ -52,7 +52,8 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     profileDraft: null,
     profileError: null,
     equipmentPresetMessage: null,
-    workoutAccordion: createWorkoutAccordionState()
+    workoutAccordion: createWorkoutAccordionState(),
+    settingsSubmenu: "menu"
   };
 }
 
@@ -79,7 +80,10 @@ describe("User-facing copy (CL-26, CL-27, CL-29, CL-30)", () => {
     html.push(await renderHistoryView(state));
     html.push(await renderInjuriesView(state));
     html.push(await renderParametersView(state));
-    html.push(await renderSettingsView(state));
+    for (const sub of ["menu", "profile", "equipment", "parameters", "integrations", "data"] as const) {
+      state.settingsSubmenu = sub;
+      html.push(await renderSettingsView(state));
+    }
 
     state.activeSession = await startWorkoutSession(db, {
       plan_id: null,

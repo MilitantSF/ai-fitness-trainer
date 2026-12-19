@@ -11,6 +11,11 @@ import {
   normalizeGoalRecord
 } from "../onboarding/goals.ts";
 import { listSecretNames } from "../secrets/store.ts";
+import { getOuraRedirectUri } from "../data/oura.ts";
+import { loadIntegrationSettings } from "../data/settingsStore.ts";
+import { getDataQualityStatus } from "../data/trends.ts";
+import { getLatestHumeEntry } from "../data/hume.ts";
+import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
 import { escapeHtml, type AppState, type SettingsSubmenu } from "./state.ts";
 import { formatHeightFeetInches } from "./profileForm.ts";
 import { renderParametersView } from "./parametersView.ts";
@@ -57,7 +62,7 @@ function renderSettingsMenu(entries: SettingsMenuEntry[]): string {
 }
 
 export async function renderSettingsView(state: AppState): Promise<string> {
-  const [snapshots, storedSecrets, debugLogs, profiles, goal, equipment, dayStatus] =
+  const [snapshots, storedSecrets, debugLogs, profiles, goal, equipment, dayStatus, integrations, dataQuality, latestHume] =
     await Promise.all([
       listBackupSnapshots(state.db),
       listSecretNames(state.db),
@@ -65,7 +70,10 @@ export async function renderSettingsView(state: AppState): Promise<string> {
       state.db.getAll("profile"),
       getActivePrimaryGoal(state.db),
       listActiveEquipment(state.db),
-      getDayBoundaryStatus(state.db)
+      getDayBoundaryStatus(state.db),
+      loadIntegrationSettings(state.db),
+      getDataQualityStatus(state.db),
+      getLatestHumeEntry(state.db)
     ]);
 
   const profile = profiles[0];
@@ -255,14 +263,69 @@ export async function renderSettingsView(state: AppState): Promise<string> {
       </div>
     </div>
     <div class="card">
-      <h2>Wearables</h2>
-      <dl class="kv-grid">
-        <dt>Oura Ring</dt>
-        <dd>Coming in a later phase</dd>
-        <dt>Apple Health</dt>
-        <dd>Coming in a later phase</dd>
+      <div class="row-between">
+        <h2>Oura Ring</h2>
+        <span class="badge ${integrations.oura_status === "connected" ? "soft" : integrations.oura_status === "needs_reauth" || integrations.oura_status === "permission_error" ? "rigid" : ""}">${escapeHtml(integrations.oura_status)}</span>
+      </div>
+      <p>Direct OAuth2 PKCE connection from this phone for readiness, sleep stages, HRV, lowest HR, and temperature deviation.</p>
+      ${integrations.oura_last_error ? `<div class="banner warn" style="margin-top:8px">${escapeHtml(integrations.oura_last_error)}</div>` : ""}
+      ${
+        dataQuality.suspect_night.is_suspect
+          ? `<div class="banner warn" style="margin-top:8px"><strong>Suspect night (${escapeHtml(dataQuality.suspect_night.day ?? "")}):</strong> ${escapeHtml(dataQuality.suspect_night.reasons.join("; "))}</div>`
+          : ""
+      }
+      <dl class="kv-grid" style="margin-top:8px">
+        <dt>Last Sync</dt>
+        <dd>${integrations.oura_last_sync_at ? escapeHtml(integrations.oura_last_sync_at.slice(0, 16).replace("T", " ")) : "Never"}</dd>
+        <dt>Data Quality</dt>
+        <dd>${dataQuality.oura_stale ? "Stale / missing" : "Fresh"}</dd>
+        <dt>Redirect URI</dt>
+        <dd style="word-break:break-all"><code>${escapeHtml(getOuraRedirectUri())}</code></dd>
       </dl>
+      <form data-form="oura-connect" style="margin-top:10px">
+        <label style="display:block">Oura Client ID
+          <input type="text" name="oura_client_id" value="${escapeHtml(integrations.oura_client_id)}" placeholder="Oura developer app Client ID" autocomplete="off" />
+        </label>
+        <div class="btn-row" style="margin-top:8px">
+          <button type="submit" class="btn small primary">${secretSet.has("oura_access_token") ? "Reconnect Oura" : "Connect Oura Ring"}</button>
+          ${
+            secretSet.has("oura_access_token")
+              ? `<button type="button" class="btn small" data-action="sync-oura" ${state.ouraSyncing ? "disabled" : ""}>${state.ouraSyncing ? "Syncing…" : "Refresh Now"}</button>
+                 <button type="button" class="btn small danger" data-action="disconnect-oura">Disconnect Oura</button>`
+              : ""
+          }
+        </div>
+      </form>
     </div>
+    <div class="card">
+      <div class="row-between">
+        <h2>Apple Health</h2>
+        <span class="badge ${dataQuality.healthkit_stale ? "rigid" : "soft"}">${dataQuality.healthkit_stale ? "Stale / missing" : "Fresh"}</span>
+      </div>
+      <p>Import Health Auto Export JSON files to sync weight, sleep, HRV, resting HR, and workouts.</p>
+      <dl class="kv-grid" style="margin-top:8px">
+        <dt>Last Import</dt>
+        <dd>${integrations.hae_last_import ? escapeHtml(integrations.hae_last_import.imported_at.slice(0, 16).replace("T", " ")) : "Never"}</dd>
+        <dt>Summary</dt>
+        <dd>${
+          integrations.hae_last_import
+            ? `${integrations.hae_last_import.metrics_added} metrics, ${integrations.hae_last_import.workouts_added} workouts (${integrations.hae_last_import.metrics_skipped + integrations.hae_last_import.workouts_skipped} dupes skipped)`
+            : "No file imported yet"
+        }</dd>
+      </dl>
+      <div class="btn-row" style="margin-top:10px">
+        <label class="btn small primary" for="settings-hae-file-input">Import Health Auto Export JSON…</label>
+        <input id="settings-hae-file-input" class="hidden-file" type="file" accept="application/json,.json" data-hae-input="1" />
+      </div>
+    </div>
+    <div class="card">
+      <div class="row-between">
+        <h2>Hume Pod Body Composition</h2>
+        <button type="button" class="btn small" data-action="open-hume-editor">${latestHume ? "Log New Entry" : "Log First Entry"}</button>
+      </div>
+      ${latestHume ? renderHumeSummaryMetrics(latestHume) : "<p>No Hume Pod entry saved yet.</p>"}
+    </div>
+    ${state.humeEditorOpen ? renderHumeEntryForm(null) : ""}
   `;
     case "data":
       return renderSubmenuHeader("Backup, Export & Data") + `

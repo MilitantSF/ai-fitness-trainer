@@ -17,6 +17,8 @@ import {
 } from "../onboarding/goals.ts";
 import { defaultProfileDraft, renderHeightWheel } from "./profileForm.ts";
 import { hasSecret } from "../secrets/store.ts";
+import { getOuraRedirectUri } from "../data/oura.ts";
+import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { escapeHtml, type AppState } from "./state.ts";
 import { renderAddEquipmentForm, renderEquipmentList } from "./equipmentPresetControls.ts";
 
@@ -297,30 +299,56 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
       </form>
     `;
   } else if (step === 5) {
+    const integrations = await loadIntegrationSettings(state.db);
+    const hasOura = await hasSecret(state.db, "oura_access_token");
+    const redirectUri = getOuraRedirectUri();
     body = `
-      <div class="card">
+      <form class="card" data-form="oura-connect">
         <h2>Connect Oura Ring</h2>
         <p>
-          Connecting your Oura Ring is coming in a later update. You can skip this step and
-          connect later from Settings.
+          Connect your Oura Ring directly from this phone using OAuth2 PKCE for daily readiness,
+          sleep stages, HRV, lowest heart rate, and temperature deviation.
         </p>
-        <div class="btn-row nav-actions">
-          <button class="btn" data-action="onb-goto" data-step="4">← Back</button>
-          <button class="btn primary" data-action="onb-goto" data-step="6">Skip</button>
+        ${hasOura ? '<div class="inline-ok">Oura Ring is connected on this device.</div>' : ""}
+        ${integrations.oura_last_error ? `<div class="banner warn" style="margin-top:8px">${escapeHtml(integrations.oura_last_error)}</div>` : ""}
+        <label style="display:block;margin-top:10px">Oura Developer Client ID
+          <input type="text" name="oura_client_id" value="${escapeHtml(integrations.oura_client_id)}" placeholder="Paste your Oura Client ID" autocomplete="off" />
+        </label>
+        <div class="param-key" style="margin-top:6px;word-break:break-all">
+          Redirect URI (register exactly in Oura): <code>${escapeHtml(redirectUri)}</code>
         </div>
-      </div>
+        <div class="btn-row" style="margin-top:10px">
+          <button type="submit" class="btn small primary">${hasOura ? "Reconnect Oura Ring" : "Connect Oura Ring"}</button>
+          ${hasOura ? '<button type="button" class="btn small" data-action="sync-oura">Sync Now</button>' : ""}
+        </div>
+        <div class="btn-row nav-actions" style="margin-top:14px">
+          <button type="button" class="btn" data-action="onb-goto" data-step="4">← Back</button>
+          <button type="button" class="btn primary" data-action="onb-goto" data-step="6">${hasOura ? "Continue →" : "Skip"}</button>
+        </div>
+      </form>
     `;
   } else if (step === 6) {
+    const integrations = await loadIntegrationSettings(state.db);
+    const lastHae = integrations.hae_last_import;
     body = `
       <div class="card">
         <h2>Connect Apple HealthKit</h2>
         <p>
-          Connecting Apple Health is coming in a later update. You can skip this step and set it
-          up later from Settings.
+          Import your Apple Health metrics and workouts from a Health Auto Export JSON file.
+          Records are converted to canonical units and de-duplicated automatically.
         </p>
-        <div class="btn-row nav-actions">
-          <button class="btn" data-action="onb-goto" data-step="5">← Back</button>
-          <button class="btn primary" data-action="onb-goto" data-step="7">Skip</button>
+        ${
+          lastHae
+            ? `<div class="inline-ok">Imported ${lastHae.metrics_added} metrics and ${lastHae.workouts_added} workouts from ${escapeHtml(lastHae.filename)}.</div>`
+            : ""
+        }
+        <div class="btn-row" style="margin-top:10px">
+          <label class="btn primary" for="onb-hae-file-input">Import Health Auto Export JSON…</label>
+          <input id="onb-hae-file-input" class="hidden-file" type="file" accept="application/json,.json" data-hae-input="1" />
+        </div>
+        <div class="btn-row nav-actions" style="margin-top:14px">
+          <button type="button" class="btn" data-action="onb-goto" data-step="5">← Back</button>
+          <button type="button" class="btn primary" data-action="onb-goto" data-step="7">${lastHae ? "Continue →" : "Skip"}</button>
         </div>
       </div>
     `;

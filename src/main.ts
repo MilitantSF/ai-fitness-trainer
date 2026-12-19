@@ -75,6 +75,10 @@ import { renderHomeView } from "./ui/homeView.ts";
 import { renderInjuriesView } from "./ui/injuriesView.ts";
 import { renderOnboardingProgress, renderOnboardingView } from "./ui/onboardingView.ts";
 import { renderSettingsView } from "./ui/settingsView.ts";
+import { buildOuraAuthUrl, disconnectOura, handleOuraOAuthCallback, syncOuraData } from "./data/oura.ts";
+import { importHealthAutoExportJson } from "./data/healthAutoExport.ts";
+import { saveHumeEntry, updateHumeEntry } from "./data/hume.ts";
+import { parseHumeFormData } from "./ui/humeView.ts";
 import { escapeHtml, formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
 import { combineHeightFeetInches, type ProfileDraft } from "./ui/profileForm.ts";
 import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/profileInteractions.ts";
@@ -187,6 +191,22 @@ async function bootstrap(): Promise<void> {
     };
     void render(root, state);
   });
+
+  // Phase 2: handle Oura OAuth2 PKCE callback if returning from Oura authorize
+  if (window.location.search.includes("code=") || window.location.search.includes("error=")) {
+    const cb = await handleOuraOAuthCallback(db, window.location.search);
+    if (cb.handled) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+      if (cb.ok) {
+        const synced = await syncOuraData(db);
+        state.notice = synced.ok
+          ? { type: "ok", text: `Oura Ring connected and synced (${synced.daysSynced} days).` }
+          : { type: "warn", text: `Oura Ring connected, but initial sync failed: ${synced.error ?? "unknown error"}` };
+      } else {
+        state.notice = { type: "error", text: cb.error ?? "Oura OAuth callback failed." };
+      }
+    }
+  }
 
   await render(root, state);
   // CL-02: fade out the launch splash once the first render is on screen.
@@ -1331,6 +1351,132 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       if (!(err instanceof DOMException && err.name === "AbortError")) {
         state.notice = { type: "error", text: err instanceof Error ? err.message : "Export failed." };
       }
+    }
+    await render(root, state);
+  });
+
+  // Phase 2: Oura Ring connect / sync / disconnect
+  root.querySelectorAll<HTMLFormElement>('[data-form="oura-connect"]').forEach((form) => {
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(form);
+      const clientId = String(fd.get("oura_client_id") ?? "").trim();
+      try {
+        const { url } = await buildOuraAuthUrl(clientId);
+        window.location.assign(url);
+      } catch (err) {
+        state.notice = { type: "error", text: err instanceof Error ? err.message : "Could not start Oura OAuth." };
+        await render(root, state);
+      }
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="sync-oura"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      state.ouraSyncing = true;
+      await render(root, state);
+      try {
+        const res = await syncOuraData(state.db);
+        state.notice = res.ok
+          ? { type: "ok", text: `Oura synced (${res.daysSynced} days updated).` }
+          : { type: "warn", text: res.error ?? "Oura sync failed." };
+      } catch (err) {
+        state.notice = { type: "error", text: err instanceof Error ? err.message : "Oura sync failed." };
+      } finally {
+        state.ouraSyncing = false;
+      }
+      await render(root, state);
+    });
+  });
+
+  root.querySelector<HTMLButtonElement>('[data-action="disconnect-oura"]')?.addEventListener("click", async () => {
+    await disconnectOura(state.db);
+    state.notice = { type: "ok", text: "Oura Ring disconnected and tokens removed from this device." };
+    await render(root, state);
+  });
+
+  // Phase 2: Health Auto Export JSON file import
+  root.querySelectorAll<HTMLInputElement>('[data-hae-input="1"]').forEach((input) => {
+    input.addEventListener("change", async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      try {
+        const raw = await file.text();
+        const res = await importHealthAutoExportJson(state.db, raw, file.name);
+        state.notice = {
+          type: "ok",
+          text: `Imported ${res.summary.metrics_added} metrics and ${res.summary.workouts_added} workouts (${res.summary.metrics_skipped + res.summary.workouts_skipped} duplicates skipped).`
+        };
+      } catch (err) {
+        state.notice = { type: "error", text: err instanceof Error ? err.message : "Health Auto Export import failed." };
+      }
+      await render(root, state);
+    });
+  });
+
+  // Phase 2: Missing-data banner shortcut to Settings -> Integrations
+  root.querySelectorAll<HTMLButtonElement>('[data-action="open-integrations-from-home"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.tab = "settings";
+      state.settingsSubmenu = "integrations";
+      state.notice = null;
+      window.scrollTo(0, 0);
+      void render(root, state);
+    });
+  });
+
+  // Phase 2: Weekly Hume Pod prompt & entry form
+  root.querySelectorAll<HTMLButtonElement>('[data-action="open-hume-editor"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.humeEditorOpen = true;
+      state.humeEditId = null;
+      void render(root, state);
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="edit-hume-entry"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.humeEditorOpen = true;
+      state.humeEditId = Number(btn.dataset.id);
+      void render(root, state);
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="close-hume-editor"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.humeEditorOpen = false;
+      state.humeEditId = null;
+      void render(root, state);
+    });
+  });
+
+  root.querySelector<HTMLButtonElement>('[data-action="dismiss-hume-prompt"]')?.addEventListener("click", () => {
+    state.humePromptDismissedThisOpen = true;
+    void render(root, state);
+  });
+
+  root.querySelector<HTMLFormElement>('[data-form="hume-entry"]')?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const form = ev.currentTarget as HTMLFormElement;
+    const editIdRaw = form.dataset.editId;
+    try {
+      const parsed = parseHumeFormData(new FormData(form));
+      if (editIdRaw) {
+        await updateHumeEntry(state.db, Number(editIdRaw), parsed);
+        state.notice = { type: "ok", text: "Hume Pod entry updated." };
+      } else {
+        const saved = await saveHumeEntry(state.db, parsed);
+        state.notice = {
+          type: "ok",
+          text: saved.entry.is_partial
+            ? "Hume Pod entry saved (5 main metrics)."
+            : "Hume Pod entry saved (5 main metrics + 5 segments)."
+        };
+      }
+      state.humeEditorOpen = false;
+      state.humeEditId = null;
+    } catch (err) {
+      state.notice = { type: "error", text: err instanceof Error ? err.message : "Could not save Hume entry." };
     }
     await render(root, state);
   });

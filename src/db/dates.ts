@@ -63,3 +63,13 @@ export function isValidIsoTimestamp(value: string): boolean {
   }
   return !Number.isNaN(Date.parse(value));
 }
+
+export function toLocalIsoDate(date: Date = new Date()): string {
+  return formatTrainingDate(date);
+}
+
+export function addDaysIso(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(y ?? 2026, (m ?? 1) - 1, (d ?? 1) + deltaDays));
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}

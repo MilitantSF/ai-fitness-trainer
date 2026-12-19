@@ -73,6 +73,17 @@ export interface AppState {
   workoutAccordion: WorkoutAccordionState;
   /** CL-48: active Settings submenu ("menu" = Settings root list). */
   settingsSubmenu: SettingsSubmenu;
+  /** Phase 2: weekly Hume Pod prompt dismissed for current app open only. */
+  humePromptDismissedThisOpen?: boolean;
+  /** Phase 2: Hume Pod entry/edit drawer open state. */
+  humeEditorOpen?: boolean;
+  humeEditId?: number | null;
+  /** Phase 2: Oura sync in-flight indicator. */
+  ouraSyncing?: boolean;
+  /** Phase 3: live Grok plan generation / test connection in-flight indicator. */
+  grokBusy?: boolean;
+  /** Phase 3: day override drawer open on Home. */
+  dayOverrideFormOpen?: boolean;
 }
 
 export type SettingsSubmenu = "menu" | "profile" | "equipment" | "parameters" | "integrations" | "data";

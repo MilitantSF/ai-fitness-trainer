@@ -1,14 +1,51 @@
 import { listCompletedWorkouts, loadWorkoutSession } from "../logging/logger.ts";
+import { listHumeEntriesWithSegments } from "../data/hume.ts";
+import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
 import { escapeHtml, type AppState } from "./state.ts";
 
 export async function renderHistoryView(state: AppState): Promise<string> {
-  const logs = await listCompletedWorkouts(state.db);
+  const [logs, humeEntries] = await Promise.all([
+    listCompletedWorkouts(state.db),
+    listHumeEntriesWithSegments(state.db)
+  ]);
+  const editingHume =
+    state.humeEditorOpen && state.humeEditId
+      ? humeEntries.find((h) => h.entry.id === state.humeEditId) ?? null
+      : null;
+  const humeSection = `
+    <div class="card">
+      <div class="row-between">
+        <h2>Hume Pod Body Composition</h2>
+        <button type="button" class="btn small" data-action="open-hume-editor">Log Entry</button>
+      </div>
+      ${
+        humeEntries.length === 0
+          ? "<p>No Hume Pod entries recorded yet.</p>"
+          : humeEntries
+              .slice(0, 6)
+              .map(
+                (h) => `
+              <div class="history-mov" style="margin-top:8px">
+                <div class="row-between">
+                  <strong>${escapeHtml(h.entry.measured_at.slice(0, 10))}</strong>
+                  <button type="button" class="btn small" data-action="edit-hume-entry" data-id="${h.entry.id}">Edit</button>
+                </div>
+                ${renderHumeSummaryMetrics(h)}
+              </div>
+            `
+              )
+              .join("")
+      }
+    </div>
+    ${state.humeEditorOpen ? renderHumeEntryForm(editingHume) : ""}
+  `;
   if (logs.length === 0) {
     return `
       <div class="card">
         <h2>Workout History</h2>
         <p>No completed workouts yet. Complete your calibration or today's workout to start building your workout history.</p>
       </div>
+      ${humeSection}
     `;
   }
 
@@ -81,5 +118,6 @@ export async function renderHistoryView(state: AppState): Promise<string> {
       <p>Tap any workout to inspect sets, overrides, and pain flags. Edits update your workout history, and pain flags stay until you rate the area as feeling good again.</p>
     </div>
     ${cards.join("")}
+    ${humeSection}
   `;
 }

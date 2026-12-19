@@ -25,6 +25,7 @@ import type { GrokResponsePayload } from "./config.ts";
 import { renderPromptP2 } from "./prompt.ts";
 import { buildGrokRequestPayload, type GrokRequestPayload } from "./requestBuilder.ts";
 import { validateGrokResponse, type ValidationResult } from "./validators.ts";
+import { normalizeLiveResponseOrder } from "./normalize.ts";
 
 export interface DailyPlanResolution {
   planRecord: WorkoutPlanRecord;
@@ -254,7 +255,10 @@ export async function generateLiveDailyPlan(
     basePlanRecord.state = "generated";
     await db.put("workout_plans", basePlanRecord);
 
-    let validation = validateGrokResponse(callRes.parsed, reqPayload);
+    // CL-57: fix harmless main/accessory ordering slips before validation.
+    const preNorm = normalizeLiveResponseOrder(callRes.parsed);
+    let validation = validateGrokResponse(preNorm.value, reqPayload);
+    if (preNorm.normalizations.length > 0) validation.normalizations.unshift(...preNorm.normalizations);
     const runRec: GrokRunRecord = {
       idempotency_key: reqPayload.idempotency_key,
       attempt_no: currentAttempt,
@@ -309,7 +313,11 @@ export async function generateLiveDailyPlan(
       if (repairRes.zdrConfirmed !== null) lastZdrConfirmed = repairRes.zdrConfirmed;
       let repairValidation: ValidationResult | null = null;
       if (repairRes.ok && repairRes.parsed) {
-        repairValidation = validateGrokResponse(repairRes.parsed, reqPayload);
+        const repairPreNorm = normalizeLiveResponseOrder(repairRes.parsed);
+        repairValidation = validateGrokResponse(repairPreNorm.value, reqPayload);
+        if (repairPreNorm.normalizations.length > 0) {
+          repairValidation.normalizations.unshift(...repairPreNorm.normalizations);
+        }
       }
       await db.add("grok_runs", {
         idempotency_key: repairInput.idempotency_key,

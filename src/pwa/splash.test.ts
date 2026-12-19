@@ -8,7 +8,7 @@ describe("Launch splash (CL-02)", () => {
     expect(splashRemainingMs(1000, 1300)).toBe(SPLASH_MIN_VISIBLE_MS - 300);
     expect(splashRemainingMs(1000, 5000)).toBe(0);
     expect(SPLASH_MIN_VISIBLE_MS).toBeGreaterThanOrEqual(600);
-    expect(SPLASH_MIN_VISIBLE_MS).toBeLessThanOrEqual(800);
+    expect(SPLASH_MIN_VISIBLE_MS).toBeLessThanOrEqual(1000);
   });
 
   it("ships the branded splash, session guard, and iOS startup image in index.html", () => {

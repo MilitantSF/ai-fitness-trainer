@@ -7,7 +7,7 @@
  */
 
 export const SPLASH_SESSION_KEY = "fitness-ai-splash-shown";
-export const SPLASH_MIN_VISIBLE_MS = 700;
+export const SPLASH_MIN_VISIBLE_MS = 950;
 export const SPLASH_FADE_MS = 320;
 
 declare global {

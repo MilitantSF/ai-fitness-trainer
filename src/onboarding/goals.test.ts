@@ -198,4 +198,64 @@ describe("Step 3 priorities schema (CL-15, CL-19, CL-20, CL-21)", () => {
     expect(reseeded[0]?.onboarding_completed_at).toBeNull();
     expect(await conn.count("parameter_definitions")).toBeGreaterThan(0);
   });
+
+  it("persists target_muscle_groups (max 2), includes them in prompt payload, and round-trips through backup (CL-39)", async () => {
+    const conn = await openFresh();
+    const saved = await saveGoalStep(conn, {
+      priority_order: ["hypertrophy", "strength", "endurance_general"],
+      additional_goals: ["mobility"],
+      aesthetic_preset: "athletic_toned",
+      target_muscle_groups: ["shoulders", "chest"]
+    });
+    expect(saved.target_muscle_groups).toEqual(["chest", "shoulders"]);
+
+    const active = await getActivePrimaryGoal(conn);
+    expect(active?.target_muscle_groups).toEqual(["chest", "shoulders"]);
+
+    const prompt = buildGoalPromptPayload(active);
+    expect(prompt.target_muscle_groups).toEqual([
+      { group: "chest", label: "Chest" },
+      { group: "shoulders", label: "Shoulders" }
+    ]);
+
+    // Rejects > 2 target muscle groups and invalid values
+    await expect(
+      saveGoalStep(conn, {
+        priority_order: ["strength", "hypertrophy", "endurance_general"],
+        target_muscle_groups: ["chest", "shoulders", "core"]
+      })
+    ).rejects.toThrow(/up to 2/);
+
+    await expect(
+      saveGoalStep(conn, {
+        priority_order: ["strength", "hypertrophy", "endurance_general"],
+        target_muscle_groups: ["not_a_muscle" as never]
+      })
+    ).rejects.toThrow(/valid target muscle/);
+
+    // Legacy record without target_muscle_groups normalizes cleanly to []
+    const legacy = normalizeGoalRecord({
+      goal_type: "strength",
+      target_description: null,
+      is_primary: true,
+      active: true
+    });
+    expect(legacy.target_muscle_groups).toEqual([]);
+
+    // Backup export + restore round-trip
+    const { json } = await exportBackupJson(conn);
+    const parsed = parseAndValidateBackup(json);
+    const exportedActive = (parsed.stores.goals as Array<{ active: boolean; target_muscle_groups?: string[] }>).find(
+      (g) => g.active
+    );
+    expect(exportedActive?.target_muscle_groups).toEqual(["chest", "shoulders"]);
+
+    await restoreFromBackupJson(conn, json);
+    expect((await getActivePrimaryGoal(conn))?.target_muscle_groups).toEqual(["chest", "shoulders"]);
+
+    // Rejects > 2 target_muscle_groups in backup validation
+    const bad = JSON.parse(json) as { stores: { goals: Array<Record<string, unknown>> } };
+    bad.stores.goals[0]!.target_muscle_groups = ["chest", "shoulders", "core"];
+    expect(() => parseAndValidateBackup(JSON.stringify(bad))).toThrow(/target_muscle_groups/);
+  });
 });

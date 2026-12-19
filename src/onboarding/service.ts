@@ -3,16 +3,20 @@ import { formatIsoWithOffset, isValidTrainingDate } from "../db/dates.ts";
 import {
   ADDITIONAL_GOAL_TYPES,
   AESTHETIC_PRESETS,
+  COVERAGE_GROUPS,
   isEnumValue,
   type AdditionalGoalType,
   type AestheticPreset,
+  type CoverageGroup,
   type EquipmentLoadBasis,
   type GoalType,
   type SexValue
 } from "../db/enums.ts";
 import {
+  MAX_TARGET_MUSCLE_GROUPS,
   isValidPriorityOrder,
   normalizeAdditionalGoals,
+  normalizeTargetMuscleGroups,
   priorityOrderFromPrimary
 } from "./goals.ts";
 import type { EquipmentRecord, GoalRecord, ProfileRecord } from "../db/schema.ts";
@@ -36,8 +40,10 @@ export const DEFAULT_AVAILABLE_DAYS_PER_WEEK = 3;
 
 export interface AddEquipmentInput {
   name: string;
-  is_cardio: boolean;
-  load_basis: EquipmentLoadBasis;
+  brand?: string | null;
+  model_number?: string | null;
+  is_cardio?: boolean;
+  load_basis?: EquipmentLoadBasis;
   load_options_lb?: number[] | null;
   min_load?: number | null;
   max_load?: number | null;
@@ -164,6 +170,7 @@ export interface GoalStepInput {
   priority_order?: GoalType[];
   additional_goals?: AdditionalGoalType[];
   aesthetic_preset?: AestheticPreset | null;
+  target_muscle_groups?: CoverageGroup[];
   target_description?: string | null;
 }
 
@@ -210,6 +217,19 @@ export async function saveGoalStep(
     throw new Error("Please choose a physique goal from the list, or leave it blank.");
   }
 
+  const rawMuscles = input.target_muscle_groups ?? [];
+  if (
+    !Array.isArray(rawMuscles) ||
+    !rawMuscles.every((m) => isEnumValue(COVERAGE_GROUPS, m))
+  ) {
+    throw new Error("Please choose valid target muscle groups.");
+  }
+  const uniqueMuscles = [...new Set(rawMuscles)];
+  if (uniqueMuscles.length > MAX_TARGET_MUSCLE_GROUPS) {
+    throw new Error("You can select up to 2 target muscle groups.");
+  }
+  const targetMuscles = normalizeTargetMuscleGroups(uniqueMuscles);
+
   const target = input.target_description?.trim() ? input.target_description.trim() : null;
 
   const existing = await db.getAll("goals");
@@ -224,6 +244,7 @@ export async function saveGoalStep(
     priority_order: order,
     additional_goals: normalizeAdditionalGoals(additional),
     aesthetic_preset: preset,
+    target_muscle_groups: targetMuscles,
     target_description: target,
     is_primary: true,
     active: true
@@ -238,6 +259,7 @@ export async function saveGoalStep(
       priority_order: record.priority_order,
       additional_goals: record.additional_goals,
       aesthetic_preset: record.aesthetic_preset,
+      target_muscle_groups: record.target_muscle_groups,
       target_description: record.target_description
     },
     answered_at: formatIsoWithOffset(now)
@@ -261,33 +283,40 @@ export async function addTypedEquipment(
 ): Promise<EquipmentRecord> {
   const name = input.name.trim();
   if (!name) {
-    throw new Error("Equipment name cannot be empty.");
+    throw new Error("Equipment item name is required.");
   }
+  const brand = input.brand?.trim() ? input.brand.trim() : null;
+  const modelNumber = input.model_number?.trim() ? input.model_number.trim() : null;
+  const loadOptions =
+    input.load_options_lb && input.load_options_lb.length > 0
+      ? [...new Set(input.load_options_lb)].sort((a, b) => a - b)
+      : null;
 
-  const options = input.load_options_lb ?? null;
   const minLoad =
-    input.min_load !== undefined && input.min_load !== null
+    input.min_load !== undefined
       ? input.min_load
-      : options && options.length > 0
-        ? options[0]!
+      : loadOptions
+        ? loadOptions[0] ?? null
         : null;
   const maxLoad =
-    input.max_load !== undefined && input.max_load !== null
+    input.max_load !== undefined
       ? input.max_load
-      : options && options.length > 0
-        ? options[options.length - 1]!
+      : loadOptions
+        ? loadOptions[loadOptions.length - 1] ?? null
         : null;
 
   const record: EquipmentRecord = {
     name,
-    is_cardio: input.is_cardio,
-    load_basis: input.load_basis,
-    load_options_lb: options,
+    is_cardio: input.is_cardio ?? false,
+    load_basis: input.load_basis ?? "total",
+    load_options_lb: loadOptions,
     min_load: minLoad,
     max_load: maxLoad,
     added_at: formatIsoWithOffset(now),
     removed_at: null,
-    notes: input.notes?.trim() ? input.notes.trim() : null
+    notes: input.notes?.trim() ? input.notes.trim() : null,
+    ...(brand !== null ? { brand } : {}),
+    ...(modelNumber !== null ? { model_number: modelNumber } : {})
   };
 
   const id = Number(await db.add("equipment", record));

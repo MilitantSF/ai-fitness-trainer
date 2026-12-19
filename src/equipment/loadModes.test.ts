@@ -239,6 +239,6 @@ describe("FM-6 per-station load modes", () => {
       expect(html).not.toContain("\u00a7");
     }
     // Other equipment still shows its flat list.
-    expect(onboarding).toContain("loads: 10, 15");
+    expect(onboarding).toContain("10, 15, 20");
   });
 });

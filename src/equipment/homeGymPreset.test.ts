@@ -13,6 +13,8 @@ import {
 import {
   HOME_GYM_PRESET,
   buildEquipmentPromptPayload,
+  EQUIPMENT_PRESETS,
+  loadEquipmentPreset,
   loadHomeGymPreset
 } from "./homeGymPreset.ts";
 
@@ -150,5 +152,46 @@ describe("Home gym preset (CL-22)", () => {
     expect(legacy.profile).toBeUndefined();
     await d.put("equipment", { ...legacy, notes: "legacy edit" });
     expect((await d.getAll("equipment"))[0]!.notes).toBe("legacy edit");
+  });
+
+  it("persists manual Brand, Item Name, and Model Number end-to-end (CL-43)", async () => {
+    const d = await openFresh();
+    const added = await addTypedEquipment(d, {
+      brand: "  Rogue  ",
+      name: "  Echo Bike  ",
+      model_number: "  EB-3000  "
+    });
+    expect(added.brand).toBe("Rogue");
+    expect(added.name).toBe("Echo Bike");
+    expect(added.model_number).toBe("EB-3000");
+    expect(added.is_cardio).toBe(false);
+    expect(added.load_basis).toBe("total");
+
+    const payload = await buildEquipmentPromptPayload(d);
+    expect(payload.equipment[0]).toMatchObject({
+      brand: "Rogue",
+      name: "Echo Bike",
+      model_number: "EB-3000"
+    });
+
+    const { json } = await exportBackupJson(d);
+    for (const e of await d.getAll("equipment")) await d.delete("equipment", e.id!);
+    await restoreFromBackupJson(d, json);
+    const restored = await d.getAll("equipment");
+    expect(restored[0]).toMatchObject({
+      brand: "Rogue",
+      name: "Echo Bike",
+      model_number: "EB-3000"
+    });
+  });
+
+  it("exposes named EQUIPMENT_PRESETS registry and loads by preset id (CL-44)", async () => {
+    expect(EQUIPMENT_PRESETS.map((p) => p.id)).toContain("home-gym-1");
+    expect(EQUIPMENT_PRESETS[0]?.label).toBe("Home Gym Preset 1");
+
+    const d = await openFresh();
+    const res = await loadEquipmentPreset(d, "home-gym-1");
+    expect(res.added).toBe(9);
+    await expect(loadEquipmentPreset(d, "unknown-preset")).rejects.toThrow(/Unknown equipment preset/);
   });
 });

@@ -15,6 +15,7 @@ import {
   GOAL_TYPES,
   ADDITIONAL_GOAL_TYPES,
   AESTHETIC_PRESETS,
+  COVERAGE_GROUPS,
   HUME_FAT_INDICATORS,
   HUME_LEAN_INDICATORS,
   HUME_SEGMENTS,
@@ -115,6 +116,8 @@ export interface GoalRecord {
   additional_goals?: AdditionalGoalType[];
   /** CL-21/CL-20: physique preset, or null when none chosen. Optional on legacy records. */
   aesthetic_preset?: AestheticPreset | null;
+  /** CL-39/CL-20: optional target muscle groups (max 2 from COVERAGE_GROUPS). Optional on legacy records. */
+  target_muscle_groups?: CoverageGroup[];
 }
 
 export interface OnboardingResponseRecord {
@@ -942,6 +945,19 @@ export function validateRecordForWrite<S extends StoreName>(
       }
       if (r.aesthetic_preset !== undefined && r.aesthetic_preset !== null) {
         assertEnumValue("goals.aesthetic_preset", AESTHETIC_PRESETS, r.aesthetic_preset);
+      }
+      if (r.target_muscle_groups !== undefined) {
+        const muscles = r.target_muscle_groups;
+        if (
+          !Array.isArray(muscles) ||
+          muscles.length > 2 ||
+          new Set(muscles).size !== muscles.length ||
+          !muscles.every((m) => isEnumValue(COVERAGE_GROUPS, m))
+        ) {
+          throw new Error(
+            "Invalid goals.target_muscle_groups: expected up to 2 unique coverage groups."
+          );
+        }
       }
       if (
         r.target_description !== undefined &&

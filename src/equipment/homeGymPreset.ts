@@ -200,8 +200,50 @@ function findMatch(all: EquipmentRecord[], item: HomeGymPresetItem): EquipmentRe
  * - Preset items the user removed are restored (removed_at cleared).
  * Tapping repeatedly never creates duplicates.
  */
+/** CL-44: named preset registry so additional equipment presets can be added cleanly. */
+export interface EquipmentPresetDefinition {
+  readonly id: string;
+  readonly label: string;
+  readonly items: readonly HomeGymPresetItem[];
+}
+
+export const EQUIPMENT_PRESETS: readonly EquipmentPresetDefinition[] = [
+  {
+    id: "home-gym-1",
+    label: "Home Gym Preset 1",
+    items: HOME_GYM_PRESET
+  }
+];
+
+export function getEquipmentPreset(presetId: string): EquipmentPresetDefinition | null {
+  return EQUIPMENT_PRESETS.find((p) => p.id === presetId) ?? null;
+}
+
+/**
+ * CL-44: loads a named equipment preset idempotently by preset id.
+ */
+export async function loadEquipmentPreset(
+  db: FitnessDb,
+  presetId: string,
+  now: Date = new Date()
+): Promise<LoadHomeGymPresetResult> {
+  const preset = getEquipmentPreset(presetId);
+  if (!preset) {
+    throw new Error(`Unknown equipment preset: ${presetId}`);
+  }
+  return loadPresetItems(db, preset.items, now);
+}
+
 export async function loadHomeGymPreset(
   db: FitnessDb,
+  now: Date = new Date()
+): Promise<LoadHomeGymPresetResult> {
+  return loadPresetItems(db, HOME_GYM_PRESET, now);
+}
+
+async function loadPresetItems(
+  db: FitnessDb,
+  items: readonly HomeGymPresetItem[],
   now: Date = new Date()
 ): Promise<LoadHomeGymPresetResult> {
   const all = await db.getAll("equipment");
@@ -211,7 +253,7 @@ export async function loadHomeGymPreset(
   let updated = 0;
   let alreadyPresent = 0;
 
-  for (const item of HOME_GYM_PRESET) {
+  for (const item of items) {
     const options = item.load_options_lb;
     const structured = {
       preset_id: item.preset_id,
@@ -268,7 +310,7 @@ export async function loadHomeGymPreset(
     }
   }
 
-  const result = { added, restored, updated, alreadyPresent, total: HOME_GYM_PRESET.length };
+  const result = { added, restored, updated, alreadyPresent, total: items.length };
   return { ...result, message: describePresetResult(result) };
 }
 

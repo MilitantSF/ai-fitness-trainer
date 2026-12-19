@@ -17,6 +17,7 @@ import type {
 } from "../db/schema.ts";
 import { assembleFallbackMenu } from "../plans/fallback.ts";
 import { getOrCreateDailyFixturePlan } from "../plans/fixtures.ts";
+import { applyFixtureStretchingSession } from "../plans/stretching.ts";
 import type { WeeklySkeletonDay, WorkoutPlanPayload } from "../plans/types.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { callGrokResponsesApi, type GrokErrorClass } from "./client.ts";
@@ -125,6 +126,8 @@ export async function generateLiveDailyPlan(
     fetchImpl?: typeof fetch;
     now?: Date;
     forceRetry?: boolean;
+    /** CL-51: on-demand optional stretching/mobility session on a rest day. */
+    targetOverride?: "stretching";
   }
 ): Promise<DailyPlanResolution> {
   const now = options?.now ?? new Date();
@@ -148,8 +151,11 @@ export async function generateLiveDailyPlan(
     };
   }
 
-  // If already validated and not a forced retry, return stored plan
-  if (activePlan && activePlan.state === "validated" && !options?.forceRetry) {
+  const stretchingRequested = options?.targetOverride === "stretching";
+
+  // If already validated and not a forced retry, return stored plan.
+  // CL-51: a stretching request may replace a validated (unstarted) rest plan.
+  if (activePlan && activePlan.state === "validated" && !options?.forceRetry && !stretchingRequested) {
     const payload = activePlan.plan_json as WorkoutPlanPayload;
     const retriesUsed = await countAttemptsToday(db, currentTrainingDay);
     return {
@@ -171,7 +177,7 @@ export async function generateLiveDailyPlan(
     db,
     currentTrainingDay,
     attemptNo,
-    { now }
+    { now, ...(stretchingRequested ? { todayTargetOverride: "stretching" as const } : {}) }
   );
 
   const paramMap = new Map(parameters.map((p) => [p.definition.key, p]));
@@ -479,6 +485,27 @@ export async function generateLiveDailyPlan(
     };
   }
 
+  // CL-51: a failed stretching request never swaps a rest day for a lifting fallback.
+  // Serve the local bodyweight stretching session instead.
+  if (stretchingRequested) {
+    const stretched = await applyFixtureStretchingSession(db, currentTrainingDay, {
+      replaceRecord: basePlanRecord,
+      source: "fallback"
+    });
+    const retriesUsedS = await countAttemptsToday(db, currentTrainingDay);
+    return {
+      planRecord: stretched.planRecord,
+      payload: stretched.payload,
+      mode: "live",
+      usedFallback: true,
+      fallbackReason: lastErrorReason + " A local bodyweight stretching session was loaded instead.",
+      advisoryFlagsCount: 0,
+      retriesUsedToday: retriesUsedS,
+      retriesRemainingToday: Math.max(0, maxManualRetries - retriesUsedS),
+      zdrConfirmed: lastZdrConfirmed
+    };
+  }
+
   // All attempts failed or rejected -> serve fallback plan (§2.8, §3.11)
   const fallbackCandidates = await assembleFallbackMenu(db, {
     day: currentTrainingDay,
@@ -532,14 +559,26 @@ export async function getTodayPlanForHome(
   const settings = await loadIntegrationSettings(db);
   if (settings.app_mode === "live") {
     const existing = (await db.getAll("workout_plans")).filter((p) => p.date === currentTrainingDay);
-    const liveExisting = existing.find(
-      (p) =>
-        p.state === "validated" ||
-        p.state === "started" ||
-        p.state === "completed" ||
-        p.state === "fallback"
-    );
+    // Prefer the most recently written plan for the day (CL-51 stretching sessions
+    // replace an earlier rest plan in place; robust to older duplicates).
+    const liveExisting = existing
+      .filter(
+        (p) =>
+          p.state === "validated" ||
+          p.state === "started" ||
+          p.state === "completed" ||
+          p.state === "fallback"
+      )
+      .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
+      .pop();
     if (liveExisting && liveExisting.plan_json) {
+      // CL-51: a cached offline fixture plan shown before the first live generation is
+      // routed through the fixture loader so legacy rest-day "Light Full Body" caches
+      // are converted into a real rest day.
+      if ((liveExisting.plan_json as WorkoutPlanPayload).source === "fixture") {
+        const fx = await getOrCreateDailyFixturePlan(db, currentTrainingDay);
+        return { ...fx, mode: "live", needsLiveGeneration: true };
+      }
       return {
         planRecord: liveExisting,
         payload: liveExisting.plan_json as WorkoutPlanPayload,

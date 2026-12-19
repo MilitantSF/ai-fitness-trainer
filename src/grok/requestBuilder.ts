@@ -88,6 +88,8 @@ export interface GrokRequestPayload {
     }> | null;
   }>;
   today_target: TodayTarget | null;
+  /** CL-51: true only when the user tapped Generate Stretching Session (today_target "stretching" alone is also the default rest-day skeleton target). */
+  stretching_session_requested?: boolean;
   movement_history_catalog: Array<{
     movement_key: string;
     movement_name: string;
@@ -605,6 +607,7 @@ export async function buildGrokRequestPayload(
       load_modes: e.load_modes ?? null
     })),
     today_target: todayTarget,
+    ...(options?.todayTargetOverride === "stretching" ? { stretching_session_requested: true } : {}),
     movement_history_catalog: includedHistory.map((h) => ({
       movement_key: h.movement_key,
       movement_name: h.movement_name,

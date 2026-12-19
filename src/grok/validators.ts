@@ -194,6 +194,43 @@ export function validateGrokResponse(
     block("V03", `methodology_version mismatch: expected ${request.system.methodology.methodology_version}.`);
   }
 
+  // CL-51: an on-demand stretching request (today_target "stretching") must carry real
+  // stretching/mobility movements — never an empty exercises[] — and stays a rest day.
+  const stretchingRequested = request.stretching_session_requested === true;
+  if (stretchingRequested) {
+    if (!Array.isArray(resp.exercises) || resp.exercises.length === 0) {
+      block(
+        "V01",
+        'today_target is "stretching": exercises[] must contain 5-8 concrete bodyweight stretching/mobility movements (load_basis "bodyweight", load 0), not an empty list.'
+      );
+    }
+    if (resp.session_type === "rest" && Array.isArray(resp.exercises) && resp.exercises.length > 0) {
+      resp.session_type = "mobility";
+      normalizations.push('CL-51: session_type "rest" with stretching movements set to "mobility".');
+    }
+    if (resp.day_kind !== "rest") {
+      resp.day_kind = "rest";
+      normalizations.push('CL-51: optional stretching session kept as day_kind "rest".');
+    }
+    const todayWd = request.generated_for.weekday;
+    const todayEntry = resp.weekly_plan?.days?.find?.(
+      (d) => d && typeof d.weekday === "string" && (canonicalWeekday(d.weekday) ?? d.weekday) === todayWd
+    );
+    if (todayEntry && todayEntry.day_kind !== "rest" && !todayEntry.user_extra_day) {
+      todayEntry.day_kind = "rest";
+      todayEntry.hard_groups = [];
+      todayEntry.leg_focused = false;
+      todayEntry.core_addon = "none";
+      todayEntry.core_movement = null;
+      todayEntry.cardio = null;
+      normalizations.push('CL-51: today weekly_plan.days entry kept as day_kind "rest" for the optional stretching session.');
+    }
+    if (resp.cardio_session) {
+      resp.cardio_session = null;
+      normalizations.push("CL-51: removed cardio_session from optional stretching session on a rest day.");
+    }
+  }
+
   // V17a: est_minutes positive
   if (typeof resp.est_minutes !== "number" || !Number.isFinite(resp.est_minutes) || resp.est_minutes <= 0) {
     block("V17a", `est_minutes must be a positive number, got ${String(resp.est_minutes)}.`);

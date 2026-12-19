@@ -80,7 +80,7 @@ import { importHealthAutoExportJson } from "./data/healthAutoExport.ts";
 import { saveHumeEntry, updateHumeEntry } from "./data/hume.ts";
 import { parseHumeFormData } from "./ui/humeView.ts";
 import { toLocalIsoDate } from "./db/dates.ts";
-import { setAppSetting } from "./data/settingsStore.ts";
+import { loadIntegrationSettings, setAppSetting } from "./data/settingsStore.ts";
 import { testXaiConnection } from "./grok/client.ts";
 import {
   acknowledgeAdvisoryFlag,
@@ -89,6 +89,7 @@ import {
   decideProposal,
   generateLiveDailyPlan
 } from "./grok/planEngine.ts";
+import { applyFixtureStretchingSession } from "./plans/stretching.ts";
 import { escapeHtml, formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
 import { combineHeightFeetInches, type ProfileDraft } from "./ui/profileForm.ts";
 import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/profileInteractions.ts";
@@ -1549,6 +1550,35 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       }
       await render(root, state);
     });
+  });
+
+  // CL-51: optional on-demand stretching / mobility session on a rest day
+  root.querySelector<HTMLButtonElement>('[data-action="generate-stretching-session"]')?.addEventListener("click", async () => {
+    state.grokBusy = true;
+    await render(root, state);
+    try {
+      const dayStatus = await getDayBoundaryStatus(state.db);
+      const integrations = await loadIntegrationSettings(state.db);
+      if (integrations.app_mode === "live") {
+        const res = await generateLiveDailyPlan(state.db, dayStatus.currentTrainingDay, {
+          targetOverride: "stretching"
+        });
+        state.notice = res.usedFallback
+          ? {
+              type: "warn",
+              text: res.fallbackReason ?? "Live Grok stretching session unavailable; a local stretching session was loaded."
+            }
+          : { type: "ok", text: "Stretching and mobility session ready. It won't count as a training day." };
+      } else {
+        await applyFixtureStretchingSession(state.db, dayStatus.currentTrainingDay);
+        state.notice = { type: "ok", text: "Bodyweight stretching and mobility session ready. It won't count as a training day." };
+      }
+    } catch (err) {
+      state.notice = { type: "error", text: err instanceof Error ? err.message : "Failed to generate stretching session." };
+    } finally {
+      state.grokBusy = false;
+    }
+    await render(root, state);
   });
 
   // Phase 3: Acknowledge advisory flag

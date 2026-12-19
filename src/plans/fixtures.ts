@@ -541,6 +541,12 @@ async function syncFixtureSkeletonToProfile(
   const today = skeleton.find((d) => d.date === day);
   if (today) {
     const isRest = today.day_kind === "rest";
+    // CL-51: never relabel a generated stretching session or a rest day as a workout.
+    if (payload.session_type === "mobility" || payload.session_type === "rest") {
+      planRecord.plan_json = payload;
+      await db.put("workout_plans", planRecord);
+      return;
+    }
     const label = isRest ? "Light Full Body (Fixture)" : `${today.day_label} (Fixture)`;
     payload.day_label = label;
     planRecord.day_label = label;
@@ -591,6 +597,27 @@ export async function getOrCreateDailyFixturePlan(
   );
   if (activeExisting && activeExisting.plan_json) {
     const cachedPayload = activeExisting.plan_json as WorkoutPlanPayload;
+    // CL-51: older fixture caches served a "Light Full Body (Fixture)" on scheduled rest
+    // days. Convert an unstarted one into a proper rest day (no Start button on rest days).
+    if (
+      cachedPayload.source === "fixture" &&
+      cachedPayload.day_label === "Light Full Body (Fixture)" &&
+      activeExisting.state === "validated"
+    ) {
+      const restSkeleton = buildWeeklyFixtureSkeleton(day, (await db.getAll("profile"))[0]?.available_days_per_week);
+      const restToday = restSkeleton.find((d) => d.date === day);
+      if (restToday?.day_kind === "rest") {
+        const restPayload = buildRestDayFixturePayload(day, cachedPayload.goal_type, restSkeleton);
+        activeExisting.plan_json = restPayload;
+        activeExisting.session_type = "rest";
+        activeExisting.day_kind = "rest";
+        activeExisting.day_label = restPayload.day_label;
+        activeExisting.est_minutes = restPayload.est_minutes;
+        activeExisting.grok_summary = restPayload.grok_summary;
+        await db.put("workout_plans", activeExisting);
+        return { planRecord: activeExisting, payload: restPayload };
+      }
+    }
     const cachedProfiles = await db.getAll("profile");
     await syncFixtureSkeletonToProfile(
       db,
@@ -627,9 +654,30 @@ export async function getOrCreateDailyFixturePlan(
   const skeleton = buildWeeklyFixtureSkeleton(day, profiles[0]?.available_days_per_week);
   const todaySkeleton = skeleton.find((d) => d.date === day) ?? skeleton[0]!;
 
-  // In fixture mode, even if today lands on a rest day in the weekly template, offer a light
-  // full-body / mobility fixture so the user can always tap Start immediately.
+  // CL-51: a scheduled rest day is a real rest day — no programmed workout and no
+  // "Start Today's Workout". The user may optionally generate a stretching session,
+  // or add an extra training day via Day Override (soft ceiling 6 days).
   const isRest = todaySkeleton.day_kind === "rest";
+  if (isRest) {
+    const restPayload = buildRestDayFixturePayload(day, primaryGoal, skeleton);
+    const restRecord: WorkoutPlanRecord = {
+      date: day,
+      state: "validated",
+      attempt_no: 1,
+      goal_type: primaryGoal,
+      session_type: "rest",
+      day_label: restPayload.day_label,
+      day_kind: "rest",
+      est_minutes: restPayload.est_minutes,
+      plan_json: restPayload,
+      used_default_plan: true,
+      fallback_kind: null,
+      parameters_version: profiles[0]?.parameters_version ?? 1,
+      grok_summary: restPayload.grok_summary
+    };
+    restRecord.id = Number(await db.add("workout_plans", restRecord));
+    return { planRecord: restRecord, payload: restPayload };
+  }
   const slot: FallbackSlot = isRest ? "full body" : todaySkeleton.fallback_slot;
   const patterns = SLOT_PATTERNS[slot];
   const setsCount = Math.min(isRest ? 2 : 3, maxSets);
@@ -697,4 +745,30 @@ export async function getOrCreateDailyFixturePlan(
   planRecord.id = Number(id);
 
   return { planRecord, payload };
+}
+
+/** CL-51: empty rest-day fixture payload (session_type "rest", no exercises). */
+export function buildRestDayFixturePayload(
+  day: string,
+  goalType: GoalType,
+  skeleton: WeeklySkeletonDay[]
+): WorkoutPlanPayload {
+  return {
+    source: "fixture",
+    day,
+    goal_type: goalType,
+    session_type: "rest",
+    day_label: "Rest Day",
+    day_kind: "rest",
+    today_target: "stretching",
+    fallback_slot: "full body",
+    hard_groups: [],
+    est_minutes: 1,
+    warmup: null,
+    cardio_session: null,
+    exercises: [],
+    grok_summary:
+      "Scheduled rest day. Recover, and if you like, generate an optional stretching and mobility session.",
+    weekly_skeleton: skeleton
+  };
 }

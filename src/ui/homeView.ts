@@ -167,6 +167,25 @@ export async function renderHomeView(state: AppState): Promise<string> {
 
   // Dominant Today's Workout Card (§4.3 #1, §4.8)
   const hasInProgress = state.activeSession !== null;
+
+  // CL-51: rest-day vs optional stretching/mobility vs normal training day.
+  const isRestDay = payload.session_type === "rest" || payload.exercises.length === 0;
+  const isStretchSession =
+    !isRestDay && (payload.session_type === "mobility" || payload.session_type === "recovery");
+  const modeLabel = appMode === "live" ? "Live AI" : "Fixture Mode";
+  const heroBadge = isRestDay
+    ? "Rest Day"
+    : isStretchSession
+      ? "Mobility &amp; Stretching"
+      : "Training Day";
+  const plannedTrainingDaysThisWeek = skeleton.filter((d) => d.day_kind === "training").length;
+  const extraOverridesThisWeek =
+    skeleton.length > 0
+      ? activeOverrides.filter(
+          (o) => o.kind === "extra_day" && o.date >= skeleton[0]!.date && o.date <= skeleton[skeleton.length - 1]!.date
+        ).length
+      : 0;
+  const trainingDaysThisWeek = plannedTrainingDaysThisWeek + extraOverridesThisWeek;
   const exerciseSummary = payload.exercises
     .map(
       (ex) => `
@@ -303,6 +322,9 @@ export async function renderHomeView(state: AppState): Promise<string> {
           <button type="button" class="btn small" data-action="close-day-override">Close</button>
         </div>
         <p>Add an extra training day or remove a planned day. Grok will program around your override.</p>
+        <p class="param-key">This week has ${trainingDaysThisWeek} training day${trainingDaysThisWeek === 1 ? "" : "s"} planned. You can add extra training days up to 6 days a week (soft ceiling).${
+          trainingDaysThisWeek >= 6 ? " You are already at 6 training days this week." : ""
+        }</p>
         <div class="form-grid" style="margin-top:8px">
           <label>Override Type
             <select name="kind">
@@ -447,10 +469,8 @@ export async function renderHomeView(state: AppState): Promise<string> {
 
     <section class="card hero-card">
       <div class="row-between">
-        <span class="badge soft">Training Day · ${escapeHtml(dayStatus.currentTrainingDay)} · ${
-    appMode === "live" ? "Live AI" : "Fixture Mode"
-  }</span>
-        <span class="param-key">~${payload.est_minutes} min</span>
+        <span class="badge soft">${heroBadge} · ${escapeHtml(dayStatus.currentTrainingDay)} · ${modeLabel}</span>
+        ${isRestDay ? "" : `<span class="param-key">~${payload.est_minutes} min</span>`}
       </div>
       <h2 style="margin-top:8px;font-size:1.3rem">${escapeHtml(payload.day_label)}</h2>
       <p>${escapeHtml(payload.grok_summary)}</p>
@@ -466,9 +486,25 @@ export async function renderHomeView(state: AppState): Promise<string> {
         ${
           hasInProgress
             ? '<button class="btn primary big-cta" data-nav="workout">Resume Active Workout</button>'
-            : `<button class="btn primary big-cta" data-action="start-today-workout" data-plan-id="${planRecord.id}">Start Today's Workout</button>`
+            : isRestDay
+              ? ""
+              : isStretchSession
+                ? `<button class="btn primary big-cta" data-action="start-today-workout" data-plan-id="${planRecord.id}">Start Stretching Session</button>`
+                : `<button class="btn primary big-cta" data-action="start-today-workout" data-plan-id="${planRecord.id}">Start Today's Workout</button>`
+        }
+        ${
+          isRestDay && !hasInProgress
+            ? `<button class="btn primary big-cta" data-action="generate-stretching-session" ${state.grokBusy ? "disabled" : ""}>${
+                state.grokBusy ? "Generating…" : "Generate Stretching Session"
+              }</button>`
+            : ""
         }
       </div>
+      ${
+        isRestDay && !hasInProgress
+          ? `<p class="param-key">Optional: a short stretching and mobility session won't count as a training day. Want to train instead? Use Day Override to add an extra training day (up to 6 days a week).</p>`
+          : ""
+      }
       <div class="btn-row">
         <button class="btn small" data-action="open-fallback-menu">Fallback Menu</button>
         <button class="btn small" data-action="start-unplanned-workout">Log Unplanned</button>

@@ -1076,3 +1076,8 @@ summary {
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* CL-02: launch splash (critical rules are inlined in index.html so it paints before boot). */
+#launch-splash {
+  background: #0b0f14;
+}

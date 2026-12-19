@@ -85,6 +85,7 @@ import {
   createRestTimerState,
   syncRestTimerToSession
 } from "./ui/restTimer.ts";
+import { dismissLaunchSplash } from "./pwa/splash.ts";
 
 async function bootstrap(): Promise<void> {
   const root = document.querySelector<HTMLDivElement>("#app");
@@ -177,6 +178,8 @@ async function bootstrap(): Promise<void> {
   });
 
   await render(root, state);
+  // CL-02: fade out the launch splash once the first render is on screen.
+  dismissLaunchSplash();
 }
 
 async function refreshParameters(state: AppState): Promise<void> {

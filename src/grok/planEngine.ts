@@ -22,8 +22,8 @@ import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { callGrokResponsesApi, type GrokErrorClass } from "./client.ts";
 import type { GrokResponsePayload } from "./config.ts";
 import { renderPromptP2 } from "./prompt.ts";
-import { buildGrokRequestPayload } from "./requestBuilder.ts";
-import { validateGrokResponse } from "./validators.ts";
+import { buildGrokRequestPayload, type GrokRequestPayload } from "./requestBuilder.ts";
+import { validateGrokResponse, type ValidationResult } from "./validators.ts";
 
 export interface DailyPlanResolution {
   planRecord: WorkoutPlanRecord;
@@ -107,7 +107,7 @@ function mapResponseToPlanPayload(
 
 async function countAttemptsToday(db: FitnessDb, day: string): Promise<number> {
   const runs = await db.getAll("grok_runs");
-  return runs.filter((r) => r.idempotency_key.includes(`:${day}:`)).length;
+  return runs.filter((r) => r.idempotency_key.includes(`:${day}:`) && !r.idempotency_key.endsWith(":repair")).length;
 }
 
 /**
@@ -205,6 +205,7 @@ export async function generateLiveDailyPlan(
   let lastErrorReason = "Grok call failed.";
   let lastZdrConfirmed: boolean | null = null;
   let tries = 0;
+  let repairUsed = false;
   const maxAutoAttempts = 1 + autoRetries;
 
   while (tries < maxAutoAttempts) {
@@ -212,7 +213,7 @@ export async function generateLiveDailyPlan(
     const currentAttempt = attemptNo + tries - 1;
     reqPayload.idempotency_key = `${reqPayload.generated_for.user_id}:${currentTrainingDay}:${currentAttempt}`;
 
-    const callRes = await callGrokResponsesApi(db, instructions, reqPayload, {
+    let callRes = await callGrokResponsesApi(db, instructions, reqPayload, {
       timeoutSec,
       fetchImpl: options?.fetchImpl,
       now
@@ -247,7 +248,7 @@ export async function generateLiveDailyPlan(
     basePlanRecord.state = "generated";
     await db.put("workout_plans", basePlanRecord);
 
-    const validation = validateGrokResponse(callRes.parsed, reqPayload);
+    let validation = validateGrokResponse(callRes.parsed, reqPayload);
     const runRec: GrokRunRecord = {
       idempotency_key: reqPayload.idempotency_key,
       attempt_no: currentAttempt,
@@ -267,6 +268,77 @@ export async function generateLiveDailyPlan(
       created_at: formatIsoWithOffset(now)
     };
     await db.add("grok_runs", runRec);
+
+    // One-shot validation repair retry: feed the exact blocking validator errors (and the
+    // rejected JSON) back to Grok so transient structural slips self-heal before fallback.
+    if ((!validation.valid || !validation.normalizedResponse) && !repairUsed) {
+      repairUsed = true;
+      const repairAttempt = currentAttempt;
+      const rejectedJson = callRes.parsed;
+      const errors = validation.blockingErrors;
+      const repairInstructions =
+        instructions +
+        "\n\n" +
+        [
+          "REPAIR REQUEST: your previous JSON response (included in the input under repair.previous_response) was REJECTED by the app's guardrail validators. Return a corrected, complete JSON object matching the schema. Fix EVERY listed error; keep everything else that was valid.",
+          "Errors:",
+          ...errors.map((e) => `- [${e.rule}] ${e.detail}${e.movement_key ? ` (movement_key: ${e.movement_key})` : ""}`),
+          "Reminder: weekly_plan.days must contain exactly 7 entries, Monday through Sunday in order (mon..sun), including every rest day (day_kind rest). weekly_plan_context.week_dates lists the 7 dates. weekly_plan.days_per_week counts training days only.",
+          "Echo request_id, day, rulebook_version, methodology_version, and parameters.version exactly as in the original request."
+        ].join("\n");
+      const repairInput = {
+        ...reqPayload,
+        idempotency_key: `${reqPayload.generated_for.user_id}:${currentTrainingDay}:${repairAttempt}:repair`,
+        repair: {
+          validation_errors: errors.map((e) => ({ rule: e.rule, detail: e.detail, movement_key: e.movement_key })),
+          previous_response: rejectedJson
+        }
+      };
+      const repairRes = await callGrokResponsesApi(
+        db,
+        repairInstructions,
+        repairInput as unknown as GrokRequestPayload,
+        { timeoutSec, fetchImpl: options?.fetchImpl, now }
+      );
+      if (repairRes.zdrConfirmed !== null) lastZdrConfirmed = repairRes.zdrConfirmed;
+      let repairValidation: ValidationResult | null = null;
+      if (repairRes.ok && repairRes.parsed) {
+        repairValidation = validateGrokResponse(repairRes.parsed, reqPayload);
+      }
+      await db.add("grok_runs", {
+        idempotency_key: repairInput.idempotency_key,
+        attempt_no: repairAttempt,
+        schema_version: reqPayload.schema_version,
+        model: repairRes.model,
+        request_json: JSON.stringify(repairInput),
+        response_json: repairRes.rawText,
+        http_status: repairRes.httpStatus,
+        latency_ms: repairRes.latencyMs,
+        tokens: repairRes.tokens,
+        outcome: repairValidation ? (repairValidation.valid ? "validated" : "rejected") : "error",
+        error_class: repairValidation
+          ? repairValidation.valid
+            ? null
+            : ("blocking_error" as GrokErrorClass | string)
+          : repairRes.errorClass,
+        validation_errors: repairValidation
+          ? [...repairValidation.blockingErrors, ...repairValidation.advisoryFlags]
+          : [],
+        zdr_header: repairRes.zdrHeader,
+        parameters_version: reqPayload.parameters.version,
+        flag_response: repairValidation?.normalizedResponse?.flag_response ?? null,
+        created_at: formatIsoWithOffset(now)
+      });
+      if (repairValidation) {
+        validation = repairValidation;
+        callRes = repairRes;
+      } else if (!repairRes.ok) {
+        lastErrorReason =
+          "Plan rejected by guardrails: " +
+          errors.map((e) => `[${e.rule}] ${e.detail}`).join("; ") +
+          ` (repair retry failed: ${repairRes.errorMessage ?? repairRes.errorClass ?? "unknown"})`;
+      }
+    }
 
     if (!validation.valid || !validation.normalizedResponse) {
       basePlanRecord.state = "rejected";

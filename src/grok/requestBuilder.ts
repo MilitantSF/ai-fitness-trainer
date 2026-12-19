@@ -170,6 +170,8 @@ export interface GrokRequestPayload {
   };
   weekly_plan_context: {
     week_start: string;
+    /** All 7 calendar dates of the current week, Monday → Sunday (V19a: weekly_plan.days must have one entry per date). */
+    week_dates: Array<{ weekday: Weekday; date: string }>;
     current_weekly_plan: unknown | null;
     previous_week_days_per_week: number | null;
     today_day: unknown | null;
@@ -662,6 +664,7 @@ export async function buildGrokRequestPayload(
     },
     weekly_plan_context: {
       week_start: weekStart,
+      week_dates: WEEKDAYS.map((wd, i) => ({ weekday: wd, date: addDaysIso(weekStart, i) })),
       current_weekly_plan: currentWeekly,
       previous_week_days_per_week: prevWeekly?.days_per_week ?? null,
       today_day: todayDayFromPlan ?? todaySkeleton,

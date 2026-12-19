@@ -1,3 +1,4 @@
+import type { CatalogSetEntry } from "../catalog/catalog.ts";
 import { FitnessDb } from "../db/client.ts";
 import type {
   BodyArea,
@@ -195,6 +196,34 @@ export function buildRestDayFallback(day: string, goalType: GoalType): WorkoutPl
   };
 }
 
+/**
+ * Resolves the load a fallback should prescribe for a past movement_history row.
+ * `top_load` is 0 when the logged sets were never ticked "Done" (or were logged at 0),
+ * even though the sets carry the prescribed/entered weight. For weighted movements fall
+ * back to the heaviest logged working set, then the prescribed load, then the most recent
+ * earlier nonzero top_load for the same movement. Never increases above logged history.
+ * Returns 0 only when no nonzero load is known (UI then shows "choose load").
+ */
+export function resolveFallbackLoad(
+  row: MovementHistoryRecord,
+  allHistory: readonly MovementHistoryRecord[]
+): number {
+  if (row.load_basis === "bodyweight") return 0;
+  if (row.top_load > 0) return row.top_load;
+  const sets = (Array.isArray(row.sets) ? row.sets : []) as Array<Partial<CatalogSetEntry>>;
+  const working = sets.filter((s) => s.set_type !== "warmup");
+  const pool = working.length > 0 ? working : sets;
+  const loggedMax = pool.reduce((m, s) => (typeof s.load === "number" && s.load > m ? s.load : m), 0);
+  if (loggedMax > 0) return loggedMax;
+  const prescribed = row.prescribed as { load?: unknown } | null;
+  if (prescribed && typeof prescribed.load === "number" && prescribed.load > 0) return prescribed.load;
+  const earlier = allHistory
+    .filter((h) => h.movement_key === row.movement_key && h.top_load > 0 && h.log_id !== row.log_id)
+    .filter((h) => h.date < row.date || (h.date === row.date && h.log_id < row.log_id))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.log_id - a.log_id)[0];
+  return earlier ? earlier.top_load : 0;
+}
+
 function buildHistoryCandidates(
   windowDays: number,
   maxItems: number,
@@ -275,7 +304,7 @@ function buildHistoryCandidates(
           set_type: "working",
           rep_min: 8,
           rep_max: 10,
-          load: row.top_load, // never increased (§3.11)
+          load: resolveFallbackLoad(row, allHistory), // never increased (§3.11)
           load_basis: row.load_basis,
           rest_sec: 90,
           rpe_target: rpeCap
@@ -519,7 +548,7 @@ export async function assembleFallbackMenu(
           set_type: "working",
           rep_min: 8,
           rep_max: 10,
-          load: catalogMatch.top_load,
+          load: resolveFallbackLoad(catalogMatch, history),
           load_basis: catalogMatch.load_basis,
           rest_sec: 90,
           rpe_target: rpeCap

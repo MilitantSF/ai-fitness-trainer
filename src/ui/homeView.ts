@@ -173,7 +173,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
       <li class="summary-ex">
         <span><strong>${escapeHtml(ex.movement_name)}</strong></span>
         <span class="param-key">${ex.sets.length}×${ex.sets[0]?.rep_min ?? 8}–${ex.sets[0]?.rep_max ?? 10} · ${
-          ex.load_basis === "bodyweight" ? "BW" : `${ex.sets[0]?.load ?? 0} lb`
+          ex.load_basis === "bodyweight" ? "BW" : (ex.sets[0]?.load ?? 0) > 0 ? `${ex.sets[0]!.load} lb` : "choose load"
         }</span>
       </li>
     `

@@ -33,6 +33,29 @@ export interface ValidationResult {
 
 const WEEKDAY_ORDER = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
+function canonicalWeekday(value: string): (typeof WEEKDAY_ORDER)[number] | null {
+  const v = value.trim().toLowerCase();
+  for (const wd of WEEKDAY_ORDER) {
+    if (v === wd || v.startsWith(wd) || (wd === "tue" && v.startsWith("tues")) || (wd === "thu" && v.startsWith("thur"))) {
+      return wd;
+    }
+  }
+  return null;
+}
+
+function sameCardio(
+  a: { equipment_name: string; minutes: number; effort: string; timing: string } | null,
+  b: { equipment_name: string; minutes: number; effort: string; timing: string } | null
+): boolean {
+  if (a === null || b === null) return a === null && b === null;
+  return (
+    normEquip(String(a.equipment_name ?? "")) === normEquip(String(b.equipment_name ?? "")) &&
+    Number(a.minutes) === Number(b.minutes) &&
+    a.effort === b.effort &&
+    a.timing === b.timing
+  );
+}
+
 const MEDICAL_CLAIM_PATTERNS: readonly RegExp[] = [
   /\b(diagnos(e|is|ed)|prescrib(e|ed|ing) medication|cure(s|d)?|treat(s|ment)? (your|this) (disease|condition|injury)|medical advice|consult a doctor for diagnosis)\b/gi
 ];
@@ -123,8 +146,11 @@ export function validateGrokResponse(
   if (!isEnumValue(DAY_KINDS, resp.day_kind)) {
     block("V01", `Invalid day_kind: ${String(resp.day_kind)}.`);
   }
-  if (typeof resp.day_label !== "string" || resp.day_label.trim().length < 1 || resp.day_label.length > 60) {
+  if (typeof resp.day_label !== "string" || resp.day_label.trim().length < 1) {
     block("V01", "day_label must be 1–60 characters.");
+  } else if (resp.day_label.length > 60) {
+    resp.day_label = resp.day_label.slice(0, 60).trim();
+    normalizations.push("V01: truncated day_label to 60 characters.");
   }
   if (!resp.recovery_call || !isEnumValue(RECOVERY_LEVELS, resp.recovery_call.level)) {
     block("V01", "recovery_call.level must be green/yellow/red/unknown.");
@@ -132,8 +158,11 @@ export function validateGrokResponse(
   if (!Array.isArray(resp.exercises) || resp.exercises.length > 20) {
     block("V01", "exercises must be an array of 0–20 items.");
   }
-  if (typeof resp.grok_summary !== "string" || resp.grok_summary.trim().length < 1 || resp.grok_summary.length > 280) {
+  if (typeof resp.grok_summary !== "string" || resp.grok_summary.trim().length < 1) {
     block("V01", "grok_summary must be 1–280 characters.");
+  } else if (resp.grok_summary.length > 280) {
+    resp.grok_summary = resp.grok_summary.slice(0, 279).trimEnd() + "…";
+    normalizations.push("V01: truncated grok_summary to 280 characters.");
   }
   if (!resp.weekly_plan || !Array.isArray(resp.weekly_plan.days)) {
     block("V01", "weekly_plan.days must be present.");
@@ -148,6 +177,13 @@ export function validateGrokResponse(
   }
   if (resp.rulebook_version !== request.system.rulebook.rulebook_version) {
     block("V02", `rulebook_version mismatch: expected ${request.system.rulebook.rulebook_version}.`);
+  }
+  if (
+    typeof (resp.parameters_version as unknown) === "string" &&
+    /^\d+$/.test(String(resp.parameters_version).trim())
+  ) {
+    resp.parameters_version = Number(String(resp.parameters_version).trim());
+    normalizations.push("V02: coerced parameters_version from string to integer.");
   }
   if (resp.parameters_version !== request.parameters.version) {
     block("V02", `parameters_version mismatch: expected ${request.parameters.version}, got ${String(resp.parameters_version)}.`);
@@ -184,6 +220,16 @@ export function validateGrokResponse(
 
     // V04a: non-empty movement_name and movement_key === normalized name
     const normKey = typeof ex.movement_name === "string" ? normalizeMovementKey(ex.movement_name) : "";
+    if (
+      normKey &&
+      ex.movement_key !== normKey &&
+      typeof ex.movement_key === "string" &&
+      normalizeMovementKey(ex.movement_key) === normKey
+    ) {
+      // Same key differing only by case/punctuation/whitespace — normalize, don't reject.
+      normalizations.push(`V04a: normalized movement_key "${ex.movement_key}" to "${normKey}".`);
+      ex.movement_key = normKey;
+    }
     if (!normKey || ex.movement_key !== normKey) {
       block(
         "V04a",
@@ -389,6 +435,35 @@ export function validateGrokResponse(
 
   // V19a, V19b, V19c, V24, V27a, V27b, V28a, V28b, V30a, V30b on weekly_plan
   const days = resp.weekly_plan?.days ?? [];
+  if (resp.weekly_plan && Array.isArray(resp.weekly_plan.days)) {
+    // Normalize weekday spellings ("Monday", "MON", "Mon ") to the canonical enum.
+    for (const d of days) {
+      if (d && typeof d.weekday === "string") {
+        const canon = canonicalWeekday(d.weekday);
+        if (canon && canon !== d.weekday) {
+          normalizations.push(`V19a: normalized weekday "${d.weekday}" to "${canon}".`);
+          d.weekday = canon;
+        }
+      }
+    }
+    // Reorder a complete 7-day week that arrived out of order.
+    if (days.length === 7) {
+      const present = new Set(days.map((d) => d?.weekday));
+      const inOrder = days.every((d, i) => d?.weekday === WEEKDAY_ORDER[i]);
+      if (!inOrder && WEEKDAY_ORDER.every((wd) => present.has(wd))) {
+        days.sort((a, b) => WEEKDAY_ORDER.indexOf(a.weekday) - WEEKDAY_ORDER.indexOf(b.weekday));
+        normalizations.push("V19a: reordered weekly_plan.days into Monday → Sunday order.");
+      }
+    }
+    // week_start must be the request's Monday; V24 spacing dates are computed from it.
+    const expectedWeekStart = request.weekly_plan_context.week_start;
+    if (resp.weekly_plan.week_start !== expectedWeekStart) {
+      normalizations.push(
+        `V19a: set weekly_plan.week_start from "${String(resp.weekly_plan.week_start)}" to "${expectedWeekStart}".`
+      );
+      resp.weekly_plan.week_start = expectedWeekStart;
+    }
+  }
   if (days.length !== 7) {
     block("V19a", `weekly_plan.days must have exactly 7 days, got ${days.length}.`);
   } else {
@@ -473,10 +548,11 @@ export function validateGrokResponse(
     }
 
     if (resp.weekly_plan.days_per_week !== trainingDayCount) {
-      block(
-        "V19a",
-        `weekly_plan.days_per_week (${resp.weekly_plan.days_per_week}) does not equal planned training days (${trainingDayCount}).`
+      // days[] is the source of truth; days_per_week is derived. V19b/V19c still judge the actual count.
+      normalizations.push(
+        `V19a: set weekly_plan.days_per_week from ${String(resp.weekly_plan.days_per_week)} to planned training days (${trainingDayCount}).`
       );
+      resp.weekly_plan.days_per_week = trainingDayCount;
     }
 
     // V19b: days_per_week above max_training_days or stated availability (Advisory)
@@ -583,9 +659,7 @@ export function validateGrokResponse(
       }
     }
     if (todayPlanDay) {
-      const todayCardioJson = JSON.stringify(resp.cardio_session ?? null);
-      const planCardioJson = JSON.stringify(todayPlanDay.cardio ?? null);
-      if (todayCardioJson !== planCardioJson) {
+      if (!sameCardio(resp.cardio_session ?? null, todayPlanDay.cardio ?? null)) {
         block("V28a", "Today's top-level cardio_session does not match today's entry in weekly_plan.days.");
       }
     }

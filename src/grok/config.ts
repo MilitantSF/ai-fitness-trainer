@@ -240,15 +240,26 @@ export const WORKOUT_V2_RESPONSE_SCHEMA = {
     },
     weekly_plan: {
       type: "object",
+      description:
+        "The full Monday-Sunday calendar week containing generated_for.day. week_start must equal weekly_plan_context.week_start (that Monday). days_per_week is the count of TRAINING days only (day_kind training), not 7.",
       additionalProperties: false,
       required: ["week_start", "days_per_week", "days", "split", "reason"],
       properties: {
-        week_start: { type: "string" },
-        days_per_week: { type: "integer" },
+        week_start: {
+          type: "string",
+          description: "YYYY-MM-DD of the Monday of the current week; echo weekly_plan_context.week_start exactly."
+        },
+        days_per_week: {
+          type: "integer",
+          description:
+            "Number of days in days[] whose day_kind is training (typically 3-6). NOT the number of entries in days[] (always 7)."
+        },
         split: { type: "string" },
         reason: { type: "string" },
         days: {
           type: "array",
+          description:
+            "EXACTLY 7 entries: one for EVERY calendar day of the week, in order Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday (weekdays mon, tue, wed, thu, fri, sat, sun). Include every rest day as an entry with day_kind rest. NEVER list only the training days: e.g. a 4-day training week still has 7 entries (4 training + 3 rest). Use weekly_plan_context.week_dates for the 7 dates.",
           items: {
             type: "object",
             additionalProperties: false,
@@ -267,9 +278,18 @@ export const WORKOUT_V2_RESPONSE_SCHEMA = {
               "user_removed_day"
             ],
             properties: {
-              weekday: { type: "string", enum: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] },
+              weekday: {
+                type: "string",
+                enum: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+                description:
+                  "Weekday of this entry. days[0]=mon, days[1]=tue, days[2]=wed, days[3]=thu, days[4]=fri, days[5]=sat, days[6]=sun."
+              },
               day_label: { type: "string" },
-              day_kind: { type: "string", enum: [...DAY_KINDS] },
+              day_kind: {
+                type: "string",
+                enum: [...DAY_KINDS],
+                description: "training, rest, or cardio_only. Rest days must still be present as entries."
+              },
               hard_groups: { type: "array", items: { type: "string", enum: [...COVERAGE_GROUPS] } },
               light_groups: { type: "array", items: { type: "string", enum: [...COVERAGE_GROUPS] } },
               leg_focused: { type: "boolean" },

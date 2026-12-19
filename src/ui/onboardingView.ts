@@ -11,6 +11,7 @@ import { defaultProfileDraft, renderHeightWheel } from "./profileForm.ts";
 import { hasSecret } from "../secrets/store.ts";
 import { escapeHtml, type AppState } from "./state.ts";
 import { renderHomeGymPresetControls } from "./equipmentPresetControls.ts";
+import { formatLoadModesSummary, getLoadModes } from "../equipment/homeGymPreset.ts";
 
 const STEP_TITLES: Record<number, string> = {
   1: "Welcome & Install Check",
@@ -297,7 +298,13 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
                     ${eq.is_cardio ? "Cardio · " : ""}basis: ${eq.load_basis}${
                       eq.brand ? " · " + escapeHtml(eq.brand) : ""
                     }
-                    ${eq.load_options_lb ? ` · loads: ${eq.load_options_lb.join(", ")} lb` : ""}
+                    ${
+                      getLoadModes(eq)
+                        ? ` · ${escapeHtml(formatLoadModesSummary(getLoadModes(eq)!))}`
+                        : eq.load_options_lb
+                          ? ` · loads: ${eq.load_options_lb.join(", ")} lb`
+                          : ""
+                    }
                   </div>
                 </div>
                 <button class="btn small danger" data-action="onb-remove-equip" data-id="${eq.id}">Remove</button>

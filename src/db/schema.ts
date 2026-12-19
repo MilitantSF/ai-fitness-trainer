@@ -132,6 +132,21 @@ export interface EquipmentProfile {
   unknown: string[];
 }
 
+/**
+ * Per-station load mode for multi-station equipment (e.g. the Rogue FM-6, whose
+ * 2:1 functional trainer pulleys and dual-stack lat pulldown / low row have
+ * different load ranges and increments).
+ */
+export interface EquipmentLoadMode {
+  id: string;
+  label: string;
+  load_basis: EquipmentLoadBasis;
+  min_load_lb: number;
+  max_load_lb: number;
+  increment_lb: number;
+  load_options_lb: number[];
+}
+
 export interface EquipmentRecord {
   id?: number;
   name: string;
@@ -149,6 +164,10 @@ export interface EquipmentRecord {
   brand?: string | null;
   model_number?: string | null;
   profile?: EquipmentProfile | null;
+  // Per-station load modes. When present and non-empty, the top-level
+  // load_options_lb / min_load / max_load are null so no validator applies a
+  // merged range across stations. Absent on single-station, manual, and legacy records.
+  load_modes?: EquipmentLoadMode[] | null;
 }
 
 export interface InjuryRatingEntry {
@@ -834,6 +853,52 @@ export function validateOptionalEquipmentProfile(r: EquipmentRecord): void {
   }
 }
 
+function isFiniteNumber(value: unknown): boolean {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/** Per-station load modes must be well-typed when present. */
+export function validateOptionalEquipmentLoadModes(r: EquipmentRecord): void {
+  const modes = r.load_modes;
+  if (modes === undefined || modes === null) return;
+  if (!Array.isArray(modes)) {
+    throw new Error("Invalid equipment.load_modes: expected an array or null.");
+  }
+  const ids = new Set<string>();
+  modes.forEach((m, i) => {
+    const at = "equipment.load_modes[" + i + "]";
+    if (typeof m !== "object" || m === null || Array.isArray(m)) {
+      throw new Error("Invalid " + at + ": expected object.");
+    }
+    if (typeof m.id !== "string" || m.id.trim() === "") {
+      throw new Error("Invalid " + at + ".id: expected non-empty string.");
+    }
+    if (ids.has(m.id)) {
+      throw new Error("Invalid " + at + ".id: duplicate load mode id.");
+    }
+    ids.add(m.id);
+    if (typeof m.label !== "string" || m.label.trim() === "") {
+      throw new Error("Invalid " + at + ".label: expected non-empty string.");
+    }
+    assertEnumValue(at + ".load_basis", EQUIPMENT_LOAD_BASES, m.load_basis);
+    for (const key of ["min_load_lb", "max_load_lb", "increment_lb"] as const) {
+      if (!isFiniteNumber(m[key]) || m[key] <= 0) {
+        throw new Error("Invalid " + at + "." + key + ": expected a positive number.");
+      }
+    }
+    if (m.min_load_lb > m.max_load_lb) {
+      throw new Error("Invalid " + at + ": min_load_lb exceeds max_load_lb.");
+    }
+    if (
+      !Array.isArray(m.load_options_lb) ||
+      m.load_options_lb.length === 0 ||
+      !m.load_options_lb.every((v) => isFiniteNumber(v) && v > 0)
+    ) {
+      throw new Error("Invalid " + at + ".load_options_lb: expected a non-empty array of positive numbers.");
+    }
+  });
+}
+
 export function validateRecordForWrite<S extends StoreName>(
   store: S,
   record: StoreRecordMap[S]
@@ -891,6 +956,7 @@ export function validateRecordForWrite<S extends StoreName>(
       const r = record as EquipmentRecord;
       assertEnumValue("equipment.load_basis", EQUIPMENT_LOAD_BASES, r.load_basis);
       validateOptionalEquipmentProfile(r);
+      validateOptionalEquipmentLoadModes(r);
       break;
     }
     case "injuries": {

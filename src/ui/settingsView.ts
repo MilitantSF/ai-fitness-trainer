@@ -12,6 +12,7 @@ import {
 import { listSecretNames } from "../secrets/store.ts";
 import { escapeHtml, type AppState } from "./state.ts";
 import { renderHomeGymPresetControls } from "./equipmentPresetControls.ts";
+import { formatLoadModesSummary, getLoadModes } from "../equipment/homeGymPreset.ts";
 
 export async function renderSettingsView(state: AppState): Promise<string> {
   const [snapshots, storedSecrets, debugLogs, profiles, goal, equipment, dayStatus] =
@@ -114,6 +115,11 @@ export async function renderSettingsView(state: AppState): Promise<string> {
                 (eq) =>
                   "<li>" + escapeHtml(eq.name) +
                     (eq.profile?.type ? ' <span class="param-key">· ' + escapeHtml(eq.profile.type) + "</span>" : "") +
+                    (getLoadModes(eq)
+                      ? '<div class="param-key equipment-load-modes" data-load-modes="' + escapeHtml(getLoadModes(eq)!.map((m) => m.id).join(" ")) + '">' +
+                        escapeHtml(formatLoadModesSummary(getLoadModes(eq)!)) +
+                        "</div>"
+                      : "") +
                   "</li>"
               )
               .join("") + "</ul>"

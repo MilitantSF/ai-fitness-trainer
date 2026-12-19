@@ -2,7 +2,7 @@ import preload from "../../equipment-preload.json";
 import type { FitnessDb } from "../db/client.ts";
 import { formatIsoWithOffset } from "../db/dates.ts";
 import { EQUIPMENT_LOAD_BASES, isEnumValue, type EquipmentLoadBasis } from "../db/enums.ts";
-import type { EquipmentProfile, EquipmentRecord } from "../db/schema.ts";
+import type { EquipmentLoadMode, EquipmentProfile, EquipmentRecord } from "../db/schema.ts";
 
 /**
  * CL-22: one-tap "Load Home Gym Preset". equipment-preload.json is the single
@@ -17,6 +17,7 @@ interface PreloadItem {
   is_cardio: boolean;
   load_basis: string;
   load_options_lb: number[] | null;
+  load_modes?: unknown;
   profile: EquipmentProfile;
 }
 
@@ -28,6 +29,7 @@ export interface HomeGymPresetItem {
   is_cardio: boolean;
   load_basis: EquipmentLoadBasis;
   load_options_lb: number[] | null;
+  load_modes: EquipmentLoadMode[] | null;
   profile: EquipmentProfile;
 }
 
@@ -45,6 +47,94 @@ export function presetIdForName(name: string): string {
 
 export function normalizeEquipmentName(name: string): string {
   return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function copyLoadMode(m: EquipmentLoadMode): EquipmentLoadMode {
+  return {
+    id: m.id,
+    label: m.label,
+    load_basis: m.load_basis,
+    min_load_lb: m.min_load_lb,
+    max_load_lb: m.max_load_lb,
+    increment_lb: m.increment_lb,
+    load_options_lb: [...m.load_options_lb]
+  };
+}
+
+export function copyLoadModes(
+  modes: readonly EquipmentLoadMode[] | null | undefined
+): EquipmentLoadMode[] | null {
+  return modes && modes.length > 0 ? modes.map(copyLoadMode) : null;
+}
+
+function isPositiveNumber(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v > 0;
+}
+
+/** Parses per-station load modes from equipment-preload.json; throws on malformed data. */
+export function parseLoadModes(raw: unknown, itemName: string): EquipmentLoadMode[] | null {
+  if (raw === undefined || raw === null) return null;
+  if (!Array.isArray(raw)) {
+    throw new Error("equipment-preload.json: load_modes for " + itemName + " must be an array.");
+  }
+  if (raw.length === 0) return null;
+  return raw.map((entry, i) => {
+    const m = entry as Record<string, unknown>;
+    const where = "equipment-preload.json: load_modes[" + i + "] for " + itemName;
+    if (
+      typeof m !== "object" ||
+      m === null ||
+      typeof m.id !== "string" ||
+      typeof m.label !== "string" ||
+      !isEnumValue(EQUIPMENT_LOAD_BASES, m.load_basis) ||
+      !isPositiveNumber(m.min_load_lb) ||
+      !isPositiveNumber(m.max_load_lb) ||
+      !isPositiveNumber(m.increment_lb) ||
+      !Array.isArray(m.load_options_lb) ||
+      m.load_options_lb.length === 0 ||
+      !m.load_options_lb.every(isPositiveNumber)
+    ) {
+      throw new Error(where + " is malformed.");
+    }
+    return {
+      id: m.id,
+      label: m.label,
+      load_basis: m.load_basis,
+      min_load_lb: m.min_load_lb,
+      max_load_lb: m.max_load_lb,
+      increment_lb: m.increment_lb,
+      load_options_lb: [...(m.load_options_lb as number[])]
+    };
+  });
+}
+
+/** Returns the per-station modes of a record, or null when it has none. */
+export function getLoadModes(e: Pick<EquipmentRecord, "load_modes">): EquipmentLoadMode[] | null {
+  return e.load_modes && e.load_modes.length > 0 ? e.load_modes : null;
+}
+
+function formatLb(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+}
+
+/**
+ * Human-readable per-station summary, e.g.
+ * "Functional Trainer Pulleys (2:1): 5\u2013150 lb (5 lb steps) \u00b7 Lat Pulldown & Low Row (dual stack): 10\u2013300 lb (10 lb steps)".
+ */
+export function formatLoadModesSummary(modes: readonly EquipmentLoadMode[]): string {
+  return modes
+    .map(
+      (m) =>
+        m.label +
+        ": " +
+        formatLb(m.min_load_lb) +
+        "\u2013" +
+        formatLb(m.max_load_lb) +
+        " lb (" +
+        formatLb(m.increment_lb) +
+        " lb steps)"
+    )
+    .join(" \u00b7 ");
 }
 
 function copyProfile(p: EquipmentProfile): EquipmentProfile {
@@ -67,6 +157,7 @@ export const HOME_GYM_PRESET: readonly HomeGymPresetItem[] = (
   is_cardio: Boolean(item.is_cardio),
   load_basis: isEnumValue(EQUIPMENT_LOAD_BASES, item.load_basis) ? item.load_basis : "none",
   load_options_lb: item.load_options_lb ? [...item.load_options_lb] : null,
+  load_modes: parseLoadModes(item.load_modes, item.name),
   profile: copyProfile(item.profile)
 }));
 
@@ -104,7 +195,8 @@ function findMatch(all: EquipmentRecord[], item: HomeGymPresetItem): EquipmentRe
  * Idempotently loads the 9 home gym preset items into the equipment store.
  * - Missing items are added with their structured profile metadata.
  * - Items already present (by preset id or normalized name) get their structured
- *   profile refreshed and are left otherwise as the user has them.
+ *   profile, per-station load modes, and (for multi-station items) top-level
+ *   load fields refreshed, and are left otherwise as the user has them.
  * - Preset items the user removed are restored (removed_at cleared).
  * Tapping repeatedly never creates duplicates.
  */
@@ -125,7 +217,8 @@ export async function loadHomeGymPreset(
       preset_id: item.preset_id,
       brand: item.brand,
       model_number: item.model_number,
-      profile: copyProfile(item.profile)
+      profile: copyProfile(item.profile),
+      load_modes: copyLoadModes(item.load_modes)
     };
     const match = findMatch(all, item);
     if (!match) {
@@ -149,9 +242,20 @@ export async function loadHomeGymPreset(
     }
 
     const wasRemoved = match.removed_at !== null;
+    // Multi-station items: refresh the top-level load fields too, so records
+    // loaded before load_modes existed drop their merged list.
+    const loadRefresh = item.load_modes
+      ? {
+          load_basis: item.load_basis,
+          load_options_lb: options,
+          min_load: options && options.length > 0 ? options[0]! : null,
+          max_load: options && options.length > 0 ? options[options.length - 1]! : null
+        }
+      : {};
     const next: EquipmentRecord = {
       ...match,
       ...structured,
+      ...loadRefresh,
       removed_at: null,
       added_at: wasRemoved ? ts : match.added_at
     };
@@ -181,6 +285,7 @@ export interface EquipmentPromptPayload {
     brand: string | null;
     model_number: string | null;
     profile: EquipmentProfile | null;
+    load_modes: EquipmentLoadMode[] | null;
   }>;
 }
 
@@ -204,7 +309,8 @@ export async function buildEquipmentPromptPayload(db: FitnessDb): Promise<Equipm
         notes: e.notes,
         brand: e.brand ?? null,
         model_number: e.model_number ?? null,
-        profile: e.profile ? copyProfile(e.profile) : null
+        profile: e.profile ? copyProfile(e.profile) : null,
+        load_modes: copyLoadModes(e.load_modes)
       }))
   };
 }

@@ -1097,6 +1097,9 @@ summary {
   margin: 6px 0 10px;
   padding-left: 18px;
 }
+.equipment-load-modes {
+  margin-top: 2px;
+}
 
 /* CL-23: collapsible movement accordions on the live workout screen */
 .movement-accordion {

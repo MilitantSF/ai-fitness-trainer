@@ -97,18 +97,18 @@ export async function saveProfileStep(
   if (
     input.weight_lb !== undefined &&
     input.weight_lb !== null &&
-    (!Number.isFinite(input.weight_lb) || input.weight_lb < 50 || input.weight_lb > 600)
+    (!Number.isFinite(input.weight_lb) || input.weight_lb <= 0)
   ) {
-    throw new Error("Current weight must be between 50 and 600 lb.");
+    throw new Error("Current weight must be a positive number.");
   }
   if (
     input.available_days_per_week !== undefined &&
     input.available_days_per_week !== null &&
     (!Number.isInteger(input.available_days_per_week) ||
-      input.available_days_per_week < 1 ||
-      input.available_days_per_week > 7)
+      input.available_days_per_week < 3 ||
+      input.available_days_per_week > 6)
   ) {
-    throw new Error("Available days per week must be an integer from 1 to 7.");
+    throw new Error("Available days per week must be an integer from 3 to 6.");
   }
 
   const profiles = await db.getAll("profile");

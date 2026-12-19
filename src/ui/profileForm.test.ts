@@ -93,7 +93,8 @@ describe("Profile and Priorities step rendering (CL-11, CL-12, CL-13, CL-15 to C
     const state = await makeState(db);
 
     const fresh = await renderOnboardingView(state);
-    expect(fresh).toContain('name="available_days_per_week" min="1" max="7" step="1" value="3"');
+    expect(fresh).toContain('name="available_days_per_week" min="3" max="6" step="1" value="3"');
+    expect(fresh).not.toContain("50–600");
     expect(fresh).toContain(">Unselected</option>");
     const sexSelect = fresh.slice(fresh.indexOf('name="sex"'), fresh.indexOf("</select>", fresh.indexOf('name="sex"')));
     expect(sexSelect).toContain(">Male<");

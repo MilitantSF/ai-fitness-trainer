@@ -131,8 +131,8 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
             <input type="date" name="birth_date" required value="${escapeHtml(draft.birth_date)}" />
           </label>
           ${renderHeightWheel(draft.height_ft, draft.height_inch)}
-          <label>Current weight (lb, 50–600)
-            <input type="number" name="weight_lb" min="50" max="600" step="0.5" value="${escapeHtml(draft.weight_lb)}" placeholder="180" />
+          <label>Current weight (lb)
+            <input type="number" name="weight_lb" step="0.5" value="${escapeHtml(draft.weight_lb)}" placeholder="180" />
           </label>
           <label>Sex *
             <select name="sex" required>
@@ -141,8 +141,8 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
               <option value="female" ${draft.sex === "female" ? "selected" : ""}>Female</option>
             </select>
           </label>
-          <label>Available training days / week (1–7)
-            <input type="number" name="available_days_per_week" min="1" max="7" step="1" value="${escapeHtml(draft.available_days_per_week)}" />
+          <label>Available training days / week (3–6)
+            <input type="number" name="available_days_per_week" min="3" max="6" step="1" value="${escapeHtml(draft.available_days_per_week)}" />
           </label>
         </div>
         <div class="btn-row nav-actions">

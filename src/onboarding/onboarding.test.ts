@@ -31,7 +31,7 @@ describe("Onboarding data services (§4.1)", () => {
     db = null;
   });
 
-  it("validates profile bounds (age 18-100, height 36-96, weight 50-600) and saves profile + body metric", async () => {
+  it("validates profile bounds (age 18-100, height 36-96, positive weight, days 3-6) and saves profile + body metric", async () => {
     const conn = await openFresh();
     const now = new Date("2026-12-18T12:00:00Z");
 
@@ -58,6 +58,30 @@ describe("Onboarding data services (§4.1)", () => {
         now
       )
     ).rejects.toThrow(/Height must be between 36 and 96/);
+
+    await expect(
+      saveProfileStep(
+        conn,
+        { name: "Alex", birth_date: "1990-05-01", height_in: 70, sex: "male", weight_lb: 0 },
+        now
+      )
+    ).rejects.toThrow(/positive number/);
+
+    await expect(
+      saveProfileStep(
+        conn,
+        { name: "Alex", birth_date: "1990-05-01", height_in: 70, sex: "male", available_days_per_week: 2 },
+        now
+      )
+    ).rejects.toThrow(/3 to 6/);
+
+    await expect(
+      saveProfileStep(
+        conn,
+        { name: "Alex", birth_date: "1990-05-01", height_in: 70, sex: "male", available_days_per_week: 7 },
+        now
+      )
+    ).rejects.toThrow(/3 to 6/);
 
     const saved = await saveProfileStep(
       conn,

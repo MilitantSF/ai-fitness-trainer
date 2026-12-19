@@ -87,6 +87,12 @@ import {
 } from "./ui/restTimer.ts";
 import { dismissLaunchSplash } from "./pwa/splash.ts";
 import { loadHomeGymPreset } from "./equipment/homeGymPreset.ts";
+import {
+  createWorkoutAccordionState,
+  expandAccordionMovement,
+  resolveExpandedMovementId,
+  toggleAccordionMovement
+} from "./ui/workoutAccordion.ts";
 
 async function bootstrap(): Promise<void> {
   const root = document.querySelector<HTMLDivElement>("#app");
@@ -157,7 +163,8 @@ async function bootstrap(): Promise<void> {
     resetConfirmOpen: false,
     profileDraft: null,
     profileError: null,
-    equipmentPresetMessage: null
+    equipmentPresetMessage: null,
+    workoutAccordion: createWorkoutAccordionState()
   };
 
   window.addEventListener("online", () => {
@@ -235,6 +242,12 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
 
   if (state.tab === "workout") {
     syncRestTimerToSession(state.restTimer, state.activeSession);
+    // CL-23: the expanded accordion movement drives the pre-loaded rest duration
+    // (never interrupting a running countdown).
+    const expandedId = resolveExpandedMovementId(state.workoutAccordion, state.activeSession);
+    if (state.activeSession && expandedId !== null) {
+      syncRestTimerToSession(state.restTimer, state.activeSession, { movementId: expandedId });
+    }
   }
 
   let contentHtml = "";
@@ -376,7 +389,8 @@ function wireWorkoutMovementFocus(root: HTMLDivElement, state: AppState): void {
       if (best) focusMovement(best);
     }, 150);
   };
-  window.addEventListener("scroll", workoutScrollHandler, { passive: true });
+  // CL-23: scroll position no longer swaps the rest timer; the expanded movement does.
+  void workoutScrollHandler;
 }
 
 function wireEvents(root: HTMLDivElement, state: AppState): void {
@@ -767,6 +781,35 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     });
   });
 
+  // CL-23: accordion headers. Expanding a movement collapses the previous one and
+  // pre-loads its prescribed rest; tapping the open header collapses it.
+  root.querySelectorAll<HTMLButtonElement>('[data-action="toggle-movement"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!state.activeSession) return;
+      const movId = Number(btn.dataset.movId);
+      const expandedId = toggleAccordionMovement(state.workoutAccordion, state.activeSession, movId);
+      if (expandedId !== null) {
+        syncRestTimerToSession(state.restTimer, state.activeSession, { movementId: expandedId });
+      }
+      await render(root, state);
+      const header = root.querySelector<HTMLElement>("#movement-header-" + movId);
+      header?.focus({ preventScroll: true });
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="accordion-next"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!state.activeSession) return;
+      const movId = Number(btn.dataset.movId);
+      expandAccordionMovement(state.workoutAccordion, state.activeSession, movId);
+      syncRestTimerToSession(state.restTimer, state.activeSession, { movementId: movId });
+      await render(root, state);
+      root
+        .querySelector<HTMLElement>('[data-movement-card="' + movId + '"]')
+        ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  });
+
   root.querySelectorAll<HTMLButtonElement>('[data-action="save-set"]').forEach((btn) => {
     btn.addEventListener("click", async () => {
       if (!state.activeSession) return;
@@ -812,6 +855,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       if (!cur) return;
       await updateLoggedMovement(state.db, movId, { too_easy: !cur.too_easy });
       state.activeSession = await loadWorkoutSession(state.db, state.activeSession.log.id!);
+      // CL-23: logging or editing inside a movement keeps it expanded.
+      expandAccordionMovement(state.workoutAccordion, state.activeSession, movId);
       await render(root, state);
     });
   });
@@ -824,6 +869,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       if (!cur) return;
       await updateLoggedMovement(state.db, movId, { skipped: !cur.skipped });
       state.activeSession = await loadWorkoutSession(state.db, state.activeSession.log.id!);
+      // CL-23: logging or editing inside a movement keeps it expanded.
+      expandAccordionMovement(state.workoutAccordion, state.activeSession, movId);
       await render(root, state);
     });
   });
@@ -838,6 +885,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       if (!subName) return;
       await updateLoggedMovement(state.db, movId, { substitute_name: subName });
       state.activeSession = await loadWorkoutSession(state.db, state.activeSession.log.id!);
+      // CL-23: logging or editing inside a movement keeps it expanded.
+      expandAccordionMovement(state.workoutAccordion, state.activeSession, movId);
       await render(root, state);
     });
   });
@@ -857,6 +906,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         explicitClearPain: rating !== null && rating >= 9
       });
       state.activeSession = await loadWorkoutSession(state.db, state.activeSession.log.id!);
+      // CL-23: logging or editing inside a movement keeps it expanded.
+      expandAccordionMovement(state.workoutAccordion, state.activeSession, movId);
       await render(root, state);
     });
   });
@@ -873,6 +924,11 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       reps: Number(fd.get("reps") ?? 10)
     });
     state.activeSession = await loadWorkoutSession(state.db, state.activeSession.log.id!);
+    // CL-23: expand the newly added movement.
+    const addedMov = state.activeSession.movements[state.activeSession.movements.length - 1];
+    if (addedMov?.movement.id !== undefined) {
+      expandAccordionMovement(state.workoutAccordion, state.activeSession, addedMov.movement.id);
+    }
     await render(root, state);
   });
 
@@ -1179,6 +1235,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         profileDraft: null,
         profileError: null,
         equipmentPresetMessage: null,
+    workoutAccordion: createWorkoutAccordionState(),
         notice: { type: "ok", text: "All app data was cleared. You can start onboarding again from the beginning." }
       } satisfies Partial<AppState>);
       if (persistence.persisted) {

@@ -14,6 +14,7 @@ import { renderSettingsView } from "./settingsView.ts";
 import { renderWorkoutView } from "./workoutView.ts";
 import type { AppState } from "./state.ts";
 import { createRestTimerState } from "./restTimer.ts";
+import { createWorkoutAccordionState } from "./workoutAccordion.ts";
 
 async function makeState(db: FitnessDb): Promise<AppState> {
   const profile = (await db.getAll("profile"))[0]!;
@@ -50,7 +51,8 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     resetConfirmOpen: true,
     profileDraft: null,
     profileError: null,
-    equipmentPresetMessage: null
+    equipmentPresetMessage: null,
+    workoutAccordion: createWorkoutAccordionState()
   };
 }
 

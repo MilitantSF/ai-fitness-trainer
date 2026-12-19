@@ -13,6 +13,7 @@ import { getEffectiveParameters, seedParametersAndProfile } from "../parameters/
 import { renderOnboardingView } from "./onboardingView.ts";
 import type { AppState } from "./state.ts";
 import { createRestTimerState } from "./restTimer.ts";
+import { createWorkoutAccordionState } from "./workoutAccordion.ts";
 
 describe("Profile step helpers (CL-10, CL-11, CL-12)", () => {
   it("converts between total inches and feet/inches", () => {
@@ -80,7 +81,8 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     resetConfirmOpen: false,
     profileDraft: null,
     profileError: null,
-    equipmentPresetMessage: null
+    equipmentPresetMessage: null,
+    workoutAccordion: createWorkoutAccordionState()
   };
 }
 

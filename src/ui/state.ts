@@ -1,3 +1,4 @@
+import type { WorkoutAccordionState } from "./workoutAccordion.ts";
 import type { FitnessDb } from "../db/client.ts";
 import type { FallbackSlot } from "../db/enums.ts";
 import type { FullWorkoutSession } from "../logging/logger.ts";
@@ -68,6 +69,8 @@ export interface AppState {
   profileError: string | null;
   /** CL-22: inline confirmation shown after tapping "Load Home Gym Preset". */
   equipmentPresetMessage: string | null;
+  /** CL-23: which live-workout movement accordion is expanded. */
+  workoutAccordion: WorkoutAccordionState;
 }
 
 export function escapeHtml(text: string): string {

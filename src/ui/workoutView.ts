@@ -2,6 +2,12 @@ import { getLastMovementRecord } from "../catalog/catalog.ts";
 import { BODY_AREAS, LOAD_BASES, STOP_REASONS } from "../db/enums.ts";
 import { BODY_AREA_LABELS } from "../injuries/injuries.ts";
 import { escapeHtml, formatRestTime, type AppState } from "./state.ts";
+import {
+  isMovementComplete,
+  movementProgress,
+  nextIncompleteMovementId,
+  resolveExpandedMovementId
+} from "./workoutAccordion.ts";
 
 export async function renderWorkoutView(state: AppState): Promise<string> {
   const session = state.activeSession;
@@ -17,6 +23,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
     `;
   }
 
+  const expandedId = resolveExpandedMovementId(state.workoutAccordion, session);
   const movementCards: string[] = [];
   for (const item of session.movements) {
     const { movement, sets, prescribed } = item;
@@ -68,11 +75,47 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
       })
       .join("");
 
+    const expanded = movement.id === expandedId;
+    const progress = movementProgress(item);
+    const targetSummary = `${sets.length} set${sets.length === 1 ? "" : "s"}${
+      prescribed ? ` · ${prescribed.rep_min}–${prescribed.rep_max} reps @ RPE ${prescribed.rpe_target}` : ""
+    }`;
+    const nextId = expanded && isMovementComplete(item) ? nextIncompleteMovementId(session, movement.id ?? null) : null;
+    const nextEntry = nextId !== null ? session.movements.find((m) => m.movement.id === nextId) : undefined;
+    const nextHtml = nextEntry
+      ? `<div class="accordion-next">
+          <span>${movement.skipped ? "Movement skipped." : "All sets logged."}</span>
+          <button type="button" class="btn small primary" data-action="accordion-next" data-mov-id="${nextEntry.movement.id}">
+            Next: ${escapeHtml(nextEntry.movement.movement_name)} →
+          </button>
+        </div>`
+      : "";
+    const panelId = `movement-panel-${movement.id}`;
+    const headerId = `movement-header-${movement.id}`;
+
     movementCards.push(`
-      <article class="card ${movement.skipped ? "skipped-card" : ""}" data-movement-card="${movement.id}">
-        <div class="row-between">
+      <article class="card movement-accordion ${expanded ? "is-expanded" : "is-collapsed"} ${
+        movement.skipped ? "skipped-card" : ""
+      }" data-movement-card="${movement.id}">
+        <h3 class="accordion-heading">
+          <button type="button" class="accordion-header" id="${headerId}" data-action="toggle-movement"
+            data-mov-id="${movement.id}" aria-expanded="${expanded ? "true" : "false"}" aria-controls="${panelId}">
+            <span class="accordion-title">
+              <span class="accordion-name">${movement.exercise_order}. ${escapeHtml(movement.movement_name)}</span>
+              <span class="param-key accordion-target">${escapeHtml(targetSummary)}</span>
+            </span>
+            <span class="accordion-status">
+              <span class="badge ${progress.done && !movement.skipped ? "ok" : "soft"}" data-sets-progress>${escapeHtml(
+                progress.label
+              )}</span>
+              ${movement.too_easy ? '<span class="badge override">Too Easy</span>' : ""}
+              <span class="accordion-chevron" aria-hidden="true">${expanded ? "▾" : "▸"}</span>
+            </span>
+          </button>
+        </h3>
+        <div class="accordion-panel" id="${panelId}" role="region" aria-labelledby="${headerId}" ${expanded ? "" : "hidden"}>
+        <div class="row-between accordion-detail">
           <div>
-            <h3>${movement.exercise_order}. ${escapeHtml(movement.movement_name)}</h3>
             <div class="param-key">${escapeHtml(lastHint)}${
               prescribed
                 ? ` · Target: ${prescribed.rep_min}–${prescribed.rep_max} reps @ RPE ${prescribed.rpe_target}`
@@ -85,7 +128,6 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
             }
           </div>
           <div class="badges">
-            ${movement.too_easy ? '<span class="badge override">Too Easy</span>' : ""}
             ${movement.skipped ? '<span class="badge">Skipped</span>' : ""}
           </div>
         </div>
@@ -121,6 +163,8 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
             <button type="submit" class="btn small">Save Pain</button>
           </form>
         </details>
+        ${nextHtml}
+        </div>
       </article>
     `);
   }

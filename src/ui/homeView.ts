@@ -20,6 +20,60 @@ import { computeSevenDayTrendsAndReadings } from "../data/trends.ts";
 import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
 import { escapeHtml, type AppState } from "./state.ts";
 
+export interface HeadsUpRow {
+  rule: string;
+  title: string;
+  detail: string;
+  ids: number[];
+}
+
+const RULE_TITLES: Record<string, string> = {
+  V29b: "Weekly muscle coverage",
+  V12: "Effort above your RPE limit",
+  V30b: "Added day muscle spacing"
+};
+
+/** CL-53: turn pending advisory flags into clean rows; all V29b coverage flags collapse into one row. */
+export function buildHeadsUpRows(
+  flags: ReadonlyArray<{ id?: number; rule: string; origin: string; detail: string }>
+): HeadsUpRow[] {
+  const rows: HeadsUpRow[] = [];
+  const coverageGroups: string[] = [];
+  const coverageIds: number[] = [];
+  const seen = new Set<string>();
+  for (const f of flags) {
+    const id = f.id ?? 0;
+    if (f.rule === "V29b") {
+      const m = /"([^"]+)"/.exec(f.detail);
+      const g = (m?.[1] ?? f.detail).replace(/_/g, " ");
+      if (!coverageGroups.includes(g)) coverageGroups.push(g);
+      coverageIds.push(id);
+      continue;
+    }
+    const key = f.rule + "|" + f.detail;
+    if (seen.has(key)) {
+      rows.find((r) => r.rule + "|" + r.detail === key)?.ids.push(id);
+      continue;
+    }
+    seen.add(key);
+    rows.push({
+      rule: f.rule,
+      title: RULE_TITLES[f.rule] ?? (f.origin === "user_override" ? "Your override note" : "Training note"),
+      detail: f.detail,
+      ids: [id]
+    });
+  }
+  if (coverageIds.length > 0) {
+    rows.unshift({
+      rule: "V29b",
+      title: "Weekly muscle coverage",
+      detail: "No planned work this week: " + coverageGroups.join(", "),
+      ids: coverageIds
+    });
+  }
+  return rows;
+}
+
 export async function renderHomeView(state: AppState): Promise<string> {
   const dayStatus = await getDayBoundaryStatus(state.db);
   const { planRecord, payload, mode: appMode, needsLiveGeneration } = await getTodayPlanForHome(
@@ -56,9 +110,18 @@ export async function renderHomeView(state: AppState): Promise<string> {
   // CL-47: the strip always reflects the profile's current available training days
   // (getOrCreateDailyFixturePlan also re-syncs any cached fixture skeleton).
   const profile = (await state.db.getAll("profile"))[0];
+  const homeGoals = await state.db.getAll("goals");
+  const homeTargetMuscles =
+    (homeGoals.find((g) => g.active && g.is_primary) ?? homeGoals.find((g) => g.active) ?? homeGoals[0])
+      ?.target_muscle_groups ?? [];
   const skeleton =
     payload.source === "fixture" || !payload.weekly_skeleton
-      ? buildWeeklyFixtureSkeleton(dayStatus.currentTrainingDay, profile?.available_days_per_week)
+      ? buildWeeklyFixtureSkeleton(
+        dayStatus.currentTrainingDay,
+        profile?.available_days_per_week,
+        profile?.preferred_split,
+        homeTargetMuscles
+      )
       : payload.weekly_skeleton;
 
   // Pending end-of-workout export banner (§4.5, §5.4)
@@ -268,24 +331,31 @@ export async function renderHomeView(state: AppState): Promise<string> {
     `
       : "";
 
-  // Phase 3: Advisory Flags ("Heads up") cards
+  // Phase 3 / CL-53: Advisory Flags ("Heads Up") card — plain-English, grouped, deduplicated.
+  const flagRows = buildHeadsUpRows(advisoryFlags);
   const advisoryFlagsHtml =
-    advisoryFlags.length > 0
+    flagRows.length > 0
       ? `
-      <div class="card">
-        <h3>Heads Up Flags (${advisoryFlags.length})</h3>
+      <div class="card" data-heads-up>
+        <div class="banner-row">
+          <h3>Heads Up (${flagRows.length})</h3>
+          ${
+            flagRows.length >= 2
+              ? `<button type="button" class="btn small" data-action="ack-all-advisory-flags">Acknowledge All</button>`
+              : ""
+          }
+        </div>
         <p>Advisory notes from your guardrails. They never block your workout and are shared with Grok on the next call.</p>
         <div class="list-stack" style="margin-top:8px">
-          ${advisoryFlags
-            .slice(0, 6)
+          ${flagRows
             .map(
-              (f) => `
-              <div class="list-row">
+              (row) => `
+              <div class="list-row" data-heads-up-row="${escapeHtml(row.rule)}">
                 <div>
-                  <strong>${escapeHtml(f.rule)}</strong> <span class="badge soft">${escapeHtml(f.origin)}</span>
-                  <div class="param-key">${escapeHtml(f.detail)}</div>
+                  <strong>${escapeHtml(row.title)}</strong>
+                  <div class="param-key">${escapeHtml(row.detail)}</div>
                 </div>
-                <button type="button" class="btn small" data-action="ack-advisory-flag" data-id="${f.id}">Acknowledge</button>
+                <button type="button" class="btn small" data-action="ack-advisory-flag" data-id="${row.ids[0]}" data-ids="${row.ids.join(",")}">Acknowledge</button>
               </div>
             `
             )

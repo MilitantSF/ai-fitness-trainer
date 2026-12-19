@@ -126,9 +126,11 @@ export function buildStretchingSessionPayload(
   day: string,
   base: WorkoutPlanPayload | null,
   availableDaysPerWeek: number | null | undefined,
-  source: WorkoutPlanPayload["source"] = "fixture"
+  source: WorkoutPlanPayload["source"] = "fixture",
+  preferredSplit?: string | null,
+  targetMuscleGroups?: readonly import("../db/enums.ts").CoverageGroup[] | null
 ): WorkoutPlanPayload {
-  const skeleton = base?.weekly_skeleton ?? buildWeeklyFixtureSkeleton(day, availableDaysPerWeek);
+  const skeleton = base?.weekly_skeleton ?? buildWeeklyFixtureSkeleton(day, availableDaysPerWeek, preferredSplit, targetMuscleGroups);
   const exercises = STRETCHES.map((d, i) => buildStretchExercise(d, i + 1));
   return {
     source,
@@ -188,7 +190,12 @@ export async function applyFixtureStretchingSession(
     day,
     base,
     profile?.available_days_per_week,
-    options?.source ?? "fixture"
+    options?.source ?? "fixture",
+    profile?.preferred_split,
+    await (async () => {
+      const goals = await db.getAll("goals");
+      return (goals.find((g) => g.active && g.is_primary) ?? goals.find((g) => g.active) ?? goals[0])?.target_muscle_groups ?? [];
+    })()
   );
 
   const record: WorkoutPlanRecord = {

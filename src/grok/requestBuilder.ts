@@ -12,6 +12,7 @@ import { getActivePrimaryGoal, listActiveEquipment } from "../onboarding/service
 import { normalizeGoalRecord } from "../onboarding/goals.ts";
 import { getEffectiveParameters, type EffectiveParameter } from "../parameters/engine.ts";
 import { buildWeeklyFixtureSkeleton } from "../plans/fixtures.ts";
+import { getSplitDefinition } from "../plans/splits.ts";
 import {
   EIGHT_COACHES,
   METHODOLOGY_VERSION,
@@ -58,6 +59,18 @@ export interface GrokRequestPayload {
       restrictions: string[];
     }>;
     days_per_week: number;
+    /** CL-52: user's chosen training split for their days/week ("adaptive" = Let Grok Decide). */
+    preferred_split: {
+      key: string;
+      label: string;
+      description: string;
+      day_template: Array<{
+        weekday: string;
+        day_label: string;
+        day_kind: string;
+        hard_groups: string[];
+      }>;
+    };
   };
   goal: {
     goal_type: GoalType;
@@ -425,7 +438,13 @@ export async function buildGrokRequestPayload(
     ? weeklyPlanDays.filter((d) => d.weekly_plan_id === currentWeekly.id)
     : [];
   const todayDayFromPlan = currentWeekDays.find((d) => d.weekday === weekday) ?? null;
-  const skeleton = buildWeeklyFixtureSkeleton(currentTrainingDay, profile.available_days_per_week);
+  const skeleton = buildWeeklyFixtureSkeleton(
+    currentTrainingDay,
+    profile.available_days_per_week,
+    profile.preferred_split,
+    normalizedGoal.target_muscle_groups
+  );
+  const splitDef = getSplitDefinition(profile.available_days_per_week, profile.preferred_split);
   const todaySkeleton = skeleton.find((d) => d.weekday === weekday) ?? null;
 
   const todayTarget: TodayTarget | null =
@@ -584,7 +603,18 @@ export async function buildGrokRequestPayload(
         status: inj.status,
         restrictions: inj.restrictions
       })),
-      days_per_week: profile.available_days_per_week ?? 3
+      days_per_week: profile.available_days_per_week ?? 3,
+      preferred_split: {
+        key: splitDef.key,
+        label: splitDef.label,
+        description: splitDef.description,
+        day_template: splitDef.day_template.map((d) => ({
+          weekday: d.weekday,
+          day_label: d.day_label,
+          day_kind: d.day_kind,
+          hard_groups: [...d.hard_groups]
+        }))
+      }
     },
     goal: {
       goal_type: normalizedGoal.goal_type,
@@ -673,7 +703,7 @@ export async function buildGrokRequestPayload(
       today_day: todayDayFromPlan ?? todaySkeleton,
       training_days_done_this_week: trainingDaysDone,
       training_days_left_this_week: trainingDaysLeft,
-      current_split_key: currentWeekly?.split_key ?? `${plannedDaysPerWeek}_day_split`,
+      current_split_key: splitDef.key,
       split_started_week: currentWeekly?.week_start ?? weekStart,
       weeks_on_current_split: Math.max(1, sortedWeeklyPlans.length),
       progress: {

@@ -97,6 +97,8 @@ export interface ProfileRecord {
   unit_pref: "lb" | "kg";
   experience: string | null;
   available_days_per_week: number | null;
+  /** CL-52: preferred training split key for the chosen days/week (see src/plans/splits.ts). Optional on legacy records. */
+  preferred_split?: string | null;
   parameters_version: number;
   onboarding_completed_at: string | null;
   current_training_day: string;

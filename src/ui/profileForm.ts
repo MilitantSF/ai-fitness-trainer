@@ -1,5 +1,10 @@
 import { DEFAULT_AVAILABLE_DAYS_PER_WEEK } from "../onboarding/service.ts";
 import { escapeHtml } from "./state.ts";
+import {
+  getSplitOptionsForDays,
+  resolvePreferredSplit,
+  splitAfterDaysChange
+} from "../plans/splits.ts";
 
 /** Raw Profile step values as entered, kept as strings so nothing is lost on a validation error (CL-13). */
 export interface ProfileDraft {
@@ -10,6 +15,7 @@ export interface ProfileDraft {
   weight_lb: string;
   sex: string;
   available_days_per_week: string;
+  preferred_split?: string;
 }
 
 export const HEIGHT_FEET_MIN = 4;
@@ -45,6 +51,7 @@ export function defaultProfileDraft(input: {
   weight_lb?: number | null;
   sex?: string | null;
   available_days_per_week?: number | null;
+  preferred_split?: string | null;
 }): ProfileDraft {
   const h = splitHeightInches(input.height_in);
   const sex = input.sex === "male" || input.sex === "female" ? input.sex : "";
@@ -55,7 +62,11 @@ export function defaultProfileDraft(input: {
     height_inch: String(h.inches),
     weight_lb: input.weight_lb === null || input.weight_lb === undefined ? "" : String(input.weight_lb),
     sex,
-    available_days_per_week: String(input.available_days_per_week ?? DEFAULT_AVAILABLE_DAYS_PER_WEEK)
+    available_days_per_week: String(input.available_days_per_week ?? DEFAULT_AVAILABLE_DAYS_PER_WEEK),
+    preferred_split: resolvePreferredSplit(
+      input.available_days_per_week ?? DEFAULT_AVAILABLE_DAYS_PER_WEEK,
+      input.preferred_split
+    )
   };
 }
 
@@ -104,4 +115,45 @@ export function renderHeightWheel(feet: string, inches: string): string {
       <input type="hidden" name="height_in" value="${Number.isFinite(total) ? total : ""}" />
     </div>
   `;
+}
+
+/** CL-52: Training Split selector showing only the options for the selected training days per week. */
+export function renderSplitSelector(days: string | number | null | undefined, selected: string | null | undefined): string {
+  const n = Number(days);
+  const dayCount = Number.isFinite(n) && n > 0 ? n : DEFAULT_AVAILABLE_DAYS_PER_WEEK;
+  const key = resolvePreferredSplit(dayCount, selected);
+  const options = getSplitOptionsForDays(dayCount)
+    .map(
+      (o) =>
+        '<option value="' + escapeHtml(o.key) + '" ' + (o.key === key ? "selected" : "") + '>' + escapeHtml(o.label) +
+          (o.key === "adaptive" ? "" : " — " + escapeHtml(o.description)) +
+        "</option>"
+    )
+    .join("");
+  return '<label data-split-field>Training Split<select name="preferred_split" data-split-select>' + options + '</select></label>';
+}
+
+/** CL-52: repopulate split options in place when Training Days per Week changes (keeps other typed values). */
+export function wireSplitSelector(root: HTMLElement): void {
+  const form = root.querySelector<HTMLFormElement>('[data-form="onb-profile"]');
+  if (!form) return;
+  const daysInput = form.querySelector<HTMLInputElement>('input[name="available_days_per_week"]');
+  const select = form.querySelector<HTMLSelectElement>("select[data-split-select]");
+  if (!daysInput || !select) return;
+  let lastDays = daysInput.value;
+  const refresh = () => {
+    const raw = daysInput.value.trim();
+    const n = Number(raw);
+    if (!raw || !Number.isInteger(n) || n < 3 || n > 6) return;
+    if (raw === lastDays) return;
+    lastDays = raw;
+    const next = splitAfterDaysChange(n, select.value);
+    const tmp = document.createElement("div");
+    tmp.innerHTML = renderSplitSelector(n, next);
+    const fresh = tmp.querySelector<HTMLSelectElement>("select[data-split-select]");
+    if (fresh) select.innerHTML = fresh.innerHTML;
+    select.value = next;
+  };
+  daysInput.addEventListener("input", refresh);
+  daysInput.addEventListener("change", refresh);
 }

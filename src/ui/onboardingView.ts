@@ -15,7 +15,7 @@ import {
   MAX_TARGET_MUSCLE_GROUPS,
   normalizeGoalRecord
 } from "../onboarding/goals.ts";
-import { defaultProfileDraft, renderHeightWheel } from "./profileForm.ts";
+import { defaultProfileDraft, renderHeightWheel, renderSplitSelector } from "./profileForm.ts";
 import { hasSecret } from "../secrets/store.ts";
 import { getOuraRedirectUri } from "../data/oura.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
@@ -120,7 +120,8 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         height_in: profile?.height_in,
         weight_lb: latestWeight,
         sex: profile?.sex,
-        available_days_per_week: profile?.available_days_per_week
+        available_days_per_week: profile?.available_days_per_week,
+        preferred_split: profile?.preferred_split
       });
     const err = state.profileError;
 
@@ -153,7 +154,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           </label>
           <label>Available training days / week (3–6)
             <input type="number" name="available_days_per_week" min="3" max="6" step="1" value="${escapeHtml(draft.available_days_per_week)}" />
-          </label>
+          </label>${renderSplitSelector(draft.available_days_per_week, draft.preferred_split)}
         </div>
         <div class="btn-row nav-actions">
           <button type="button" class="btn" data-action="onb-goto" data-step="1">← Back</button>
@@ -238,7 +239,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
               <legend>Target muscle groups</legend>
               <span class="muscle-counter" data-muscle-counter>${muscleCounterText}</span>
             </div>
-            <p class="muscle-helper">Pick up to ${MAX_TARGET_MUSCLE_GROUPS} areas to emphasize, or leave blank.</p>
+            <p class="muscle-helper">Pick up to ${MAX_TARGET_MUSCLE_GROUPS} areas to emphasize, or leave blank. Each selected target muscle group is scheduled for <strong>2× per week</strong> (spaced by the rest rule, whenever recovery and injuries allow). No muscle group is trained hard more than 2× per week.</p>
             <div class="muscle-chips">
               ${COVERAGE_GROUPS.map((group) => {
                 const checked = selectedMuscles.has(group);

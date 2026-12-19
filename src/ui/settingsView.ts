@@ -19,6 +19,7 @@ import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
 import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
 import { escapeHtml, type AppState, type SettingsSubmenu } from "./state.ts";
 import { formatHeightFeetInches } from "./profileForm.ts";
+import { getSplitDefinition, getSplitOptionsForDays } from "../plans/splits.ts";
 import { renderParametersView } from "./parametersView.ts";
 import { renderAddEquipmentForm, renderEquipmentList } from "./equipmentPresetControls.ts";
 
@@ -186,6 +187,8 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <dd>${profile?.sex === "male" ? "Male" : profile?.sex === "female" ? "Female" : "Not set"}</dd>
         <dt>Training Days per Week</dt>
         <dd>${profile?.available_days_per_week ?? "Not set"}</dd>
+        <dt>Training Split</dt>
+        <dd data-active-split>${escapeHtml(getSplitDefinition(profile?.available_days_per_week, profile?.preferred_split).label)}</dd>
         <dt>Training Priorities</dt>
         <dd>${
           normalizedGoal
@@ -222,9 +225,22 @@ export async function renderSettingsView(state: AppState): Promise<string> {
               )
             : "None"
         }</dd>
+      </dl>
+      <p class="muscle-helper" data-target-muscle-helper>Target Muscle Focus: each selected target muscle group is scheduled for <strong>2× per week</strong> (spaced by the rest rule, whenever recovery and injuries allow). No muscle group is trained hard more than 2× per week. Change targets with Edit Priorities.</p>
+      <dl class="kv-grid">
                 <dt>Open Training Day</dt>
         <dd>${escapeHtml(dayStatus.currentTrainingDay)} (${dayStatus.hoursElapsed}h)</dd>
       </dl>
+      <label class="settings-split-quick" style="display:block;margin-top:10px">Change Training Split
+        <select data-action="change-preferred-split" aria-label="Training Split">
+          ${getSplitOptionsForDays(profile?.available_days_per_week)
+            .map((o) => {
+              const active = getSplitDefinition(profile?.available_days_per_week, profile?.preferred_split).key;
+              return '<option value="' + escapeHtml(o.key) + '" ' + (o.key === active ? "selected" : "") + '>' + escapeHtml(o.label) + "</option>";
+            })
+            .join("")}
+        </select>
+      </label>
       <div class="btn-row">
         <button class="btn small" data-action="revisit-onb" data-step="2">Edit Profile</button>
         <button class="btn small" data-action="revisit-onb" data-step="3">Edit Priorities</button>

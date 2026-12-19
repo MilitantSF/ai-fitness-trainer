@@ -41,6 +41,7 @@ import {
   saveGoalStep,
   saveOnboardingStepNumber,
   saveProfileStep,
+  savePreferredSplit,
   softRemoveEquipment
 } from "./onboarding/service.ts";
 import {
@@ -84,6 +85,7 @@ import { loadIntegrationSettings, setAppSetting } from "./data/settingsStore.ts"
 import { testXaiConnection } from "./grok/client.ts";
 import {
   acknowledgeAdvisoryFlag,
+  acknowledgeAllAdvisoryFlags,
   addUserDayOverride,
   cancelDayOverride,
   decideProposal,
@@ -91,8 +93,10 @@ import {
 } from "./grok/planEngine.ts";
 import { applyFixtureStretchingSession } from "./plans/stretching.ts";
 import { escapeHtml, formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
+import { getSplitDefinition } from "./plans/splits.ts";
 import { combineHeightFeetInches, type ProfileDraft } from "./ui/profileForm.ts";
 import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/profileInteractions.ts";
+import { wireSplitSelector } from "./ui/profileForm.ts";
 import { parsePriorityOrder } from "./onboarding/goals.ts";
 import { renderRestTimerBar, renderWorkoutView } from "./ui/workoutView.ts";
 import {
@@ -360,6 +364,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
 
   wireEvents(root, state);
   wireHeightWheels(root);
+  wireSplitSelector(root);
   wirePriorityBricks(root);
   wireMusclePicker(root);
   wireWorkoutMovementFocus(root, state);
@@ -547,7 +552,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       height_inch: String(fd.get("height_inch") ?? ""),
       weight_lb: String(fd.get("weight_lb") ?? ""),
       sex: String(fd.get("sex") ?? ""),
-      available_days_per_week: String(fd.get("available_days_per_week") ?? "")
+      available_days_per_week: String(fd.get("available_days_per_week") ?? ""),
+      preferred_split: String(fd.get("preferred_split") ?? "")
     };
     try {
       const weightRaw = draft.weight_lb.trim();
@@ -559,7 +565,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         height_in: heightRaw ? Number(heightRaw) : combineHeightFeetInches(draft.height_ft, draft.height_inch),
         weight_lb: weightRaw ? Number(weightRaw) : null,
         sex: (draft.sex || "unspecified") as SexValue,
-        available_days_per_week: availRaw ? Number(availRaw) : null
+        available_days_per_week: availRaw ? Number(availRaw) : null,
+        ...(draft.preferred_split ? { preferred_split: draft.preferred_split } : {})
       });
       state.onboardingStep = 3;
       await saveOnboardingStepNumber(state.db, 3);
@@ -596,6 +603,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         target_muscle_groups: fd.getAll("target_muscle_groups").map(String) as CoverageGroup[],
         target_description: String(fd.get("target_description") ?? "")
       });
+      await syncCachedFixtureSkeletonsToProfile(state.db);
       state.onboardingStep = 4;
       await saveOnboardingStepNumber(state.db, 4);
       state.notice = null;
@@ -1581,11 +1589,30 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     await render(root, state);
   });
 
+  // CL-52: Settings → Profile & Goals quick-change Training Split
+  root.querySelector<HTMLSelectElement>('[data-action="change-preferred-split"]')?.addEventListener("change", async (ev) => {
+    const key = (ev.currentTarget as HTMLSelectElement).value;
+    const updated = await savePreferredSplit(state.db, key);
+    await syncCachedFixtureSkeletonsToProfile(state.db);
+    const def = getSplitDefinition(updated.available_days_per_week, updated.preferred_split);
+    state.notice = { type: "ok", text: "Training Split set to " + def.label + "." };
+    await render(root, state);
+  });
+
+  // CL-53: Acknowledge all Heads Up flags
+  root.querySelector<HTMLButtonElement>('[data-action="ack-all-advisory-flags"]')?.addEventListener("click", async () => {
+    await acknowledgeAllAdvisoryFlags(state.db);
+    await render(root, state);
+  });
+
   // Phase 3: Acknowledge advisory flag
   root.querySelectorAll<HTMLButtonElement>('[data-action="ack-advisory-flag"]').forEach((btn) => {
     btn.addEventListener("click", async () => {
-      const id = Number(btn.dataset.id);
-      if (Number.isFinite(id)) {
+      const ids = String(btn.dataset.ids ?? btn.dataset.id ?? "")
+        .split(",")
+        .map((x) => Number(x))
+        .filter((x) => Number.isFinite(x));
+      for (const id of ids) {
         await acknowledgeAdvisoryFlag(state.db, id);
       }
       await render(root, state);

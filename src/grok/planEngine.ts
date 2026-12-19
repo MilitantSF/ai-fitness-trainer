@@ -438,6 +438,14 @@ export async function generateLiveDailyPlan(
       }
     }
 
+    // CL-53: a newly validated plan supersedes older unacknowledged grok_output advisory flags
+    // (e.g. stale V29b coverage flags from earlier refreshes) so duplicates never stack.
+    for (const f of await db.getAll("validator_flags")) {
+      if (f.severity === "advisory" && f.origin === "grok_output" && !f.user_ack) {
+        await db.put("validator_flags", { ...f, user_ack: true });
+      }
+    }
+
     // Store new advisory flags
     for (const flag of validation.advisoryFlags) {
       const flagRec: ValidatorFlagRecord = {
@@ -606,6 +614,15 @@ export async function acknowledgeAdvisoryFlag(db: FitnessDb, flagId: number): Pr
   const flag = await db.get("validator_flags", flagId);
   if (!flag) return;
   await db.put("validator_flags", { ...flag, user_ack: true });
+}
+
+/** CL-53: acknowledge every pending advisory flag at once. */
+export async function acknowledgeAllAdvisoryFlags(db: FitnessDb): Promise<number> {
+  const pending = await listPendingAdvisoryFlags(db);
+  for (const f of pending) {
+    await db.put("validator_flags", { ...f, user_ack: true });
+  }
+  return pending.length;
 }
 
 export async function listPendingAdvisoryFlags(db: FitnessDb): Promise<ValidatorFlagRecord[]> {

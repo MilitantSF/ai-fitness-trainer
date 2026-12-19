@@ -308,14 +308,26 @@ export const WORKOUT_V2_RESPONSE_SCHEMA = {
     warmup: WARMUP_SCHEMA,
     weekly_coverage: {
       type: "array",
+      description:
+        "Coverage of all ten muscle groups across the ENTIRE 7-day Monday-Sunday week: completed sessions in coverage_so_far PLUS ALL planned training days in weekly_plan.days, including indirect/assisting stimulus from compound movements. NEVER score weekly_coverage from today's single workout only (e.g. on a Push or Upper Monday, lower-body groups planned later in the week are covered).",
       items: {
         type: "object",
         additionalProperties: false,
         required: ["muscle_group", "stimulus", "grok_assessment", "note"],
         properties: {
           muscle_group: { type: "string", enum: [...COVERAGE_GROUPS] },
-          stimulus: { type: "string", enum: ["primary", "secondary", "indirect", "none"] },
-          grok_assessment: { type: "string", enum: ["covered", "light", "not_covered"] },
+          stimulus: {
+            type: "string",
+            enum: ["primary", "secondary", "indirect", "none"],
+            description:
+              "Strongest stimulus this group receives across the ENTIRE Monday-Sunday week (completed + all planned training days in weekly_plan.days, including indirect compound work). Use none only if no day of the whole week works this group."
+          },
+          grok_assessment: {
+            type: "string",
+            enum: ["covered", "light", "not_covered"],
+            description:
+              "Assessment for the ENTIRE Monday-Sunday week (completed + all planned days), never just today. not_covered only if the group gets zero work anywhere in the full week."
+          },
           note: { anyOf: [{ type: "null" }, { type: "string" }] }
         }
       }

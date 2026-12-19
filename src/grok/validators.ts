@@ -715,6 +715,25 @@ export function validateGrokResponse(
     }
   }
 
+  // CL-54: cap of 2 hard sessions per week for any muscle group (weekly_plan.days hard_groups).
+  {
+    const hardCounts = new Map<string, number>();
+    for (const d of Array.isArray(resp.weekly_plan?.days) ? resp.weekly_plan.days : []) {
+      if (!d || d.day_kind !== "training") continue;
+      for (const g of new Set(d.hard_groups ?? [])) {
+        hardCounts.set(g, (hardCounts.get(g) ?? 0) + 1);
+      }
+    }
+    for (const [g, n] of hardCounts) {
+      if (n > 2) {
+        block(
+          "V31",
+          'Muscle group "' + g + '" is trained hard ' + n + ' times this week; the maximum is 2 hard sessions per week.'
+        );
+      }
+    }
+  }
+
   // V26a & V26b: Proposal checks (drops proposal only on V26a breach, keeps plan)
   if (resp.day_count_proposal) {
     const p = resp.day_count_proposal;

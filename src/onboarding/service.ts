@@ -20,6 +20,7 @@ import {
   priorityOrderFromPrimary
 } from "./goals.ts";
 import type { EquipmentRecord, GoalRecord, ProfileRecord } from "../db/schema.ts";
+import { resolvePreferredSplit } from "../plans/splits.ts";
 
 export const ONBOARDING_STEP_KEY = "onboarding_current_step";
 
@@ -33,6 +34,8 @@ export interface ProfileStepInput {
   timezone?: string;
   available_days_per_week?: number | null;
   experience?: string | null;
+  /** CL-52: preferred split key; resolved against the saved days/week. Omit to keep the stored value. */
+  preferred_split?: string | null;
 }
 
 /** CL-12: default available training days per week (matches min_training_days = 3). */
@@ -135,6 +138,11 @@ export async function saveProfileStep(
     available_days_per_week: input.available_days_per_week ?? null,
     experience: input.experience?.trim() ? input.experience.trim() : null
   };
+  // CL-52: keep preferred_split valid for the saved days/week (mismatched/legacy keys → day-count default).
+  updated.preferred_split = resolvePreferredSplit(
+    updated.available_days_per_week,
+    input.preferred_split !== undefined ? input.preferred_split : existing.preferred_split
+  );
 
   await db.put("profile", updated);
 
@@ -383,5 +391,17 @@ export async function completeOnboarding(
   };
   await db.put("profile", updated);
   await saveOnboardingStepNumber(db, 10, now);
+  return updated;
+}
+
+/** CL-52: quick-change the preferred training split from Settings → Profile & Goals. */
+export async function savePreferredSplit(db: FitnessDb, key: string): Promise<ProfileRecord> {
+  const existing = (await db.getAll("profile"))[0];
+  if (!existing) throw new Error("Profile not seeded yet.");
+  const updated: ProfileRecord = {
+    ...existing,
+    preferred_split: resolvePreferredSplit(existing.available_days_per_week, key)
+  };
+  await db.put("profile", updated);
   return updated;
 }

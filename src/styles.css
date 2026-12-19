@@ -59,19 +59,49 @@ body {
 }
 
 .brand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   text-align: center;
+  padding: 6px 0;
+  overflow: hidden;
+}
+
+/* CL-46: soft centered app logo watermark behind Fitness AI title */
+.brand-watermark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 68px;
+  height: 68px;
+  transform: translate(-50%, -50%);
+  opacity: 0.16;
+  border-radius: 16px;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 0;
 }
 
 .brand h1 {
+  position: relative;
+  z-index: 1;
   margin: 0;
   font-size: 1.6rem;
   font-weight: 800;
   letter-spacing: -0.02em;
+  text-shadow: 0 1px 8px rgba(11, 15, 20, 0.85);
 }
 
 .brand .subtitle {
+  position: relative;
+  z-index: 1;
   font-size: 0.76rem;
   color: var(--muted);
+  text-shadow: 0 1px 6px rgba(11, 15, 20, 0.85);
 }
 
 /* CL-08: the three status pills stay in one horizontal row. */
@@ -107,15 +137,34 @@ main > form.card:last-child {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   margin-top: 16px;
 }
 
 .nav-actions .nav-forward {
   display: flex;
+  align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   margin-left: auto;
+}
+
+.nav-actions .btn {
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+@media (max-width: 390px) {
+  .nav-actions {
+    gap: 6px;
+  }
+  .nav-actions .nav-forward {
+    gap: 6px;
+  }
+  .nav-actions .btn {
+    padding: 0 10px;
+    font-size: 0.85rem;
+  }
 }
 
 .pill {
@@ -244,11 +293,35 @@ main > form.card:last-child {
 .card h2 {
   margin: 0 0 8px;
   font-size: 1.05rem;
+  text-align: center;
 }
 
 .card h3 {
   margin: 0 0 4px;
   font-size: 0.96rem;
+  text-align: center;
+}
+
+.card-helper {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: -2px 0 12px;
+}
+
+.onboarding-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.onboarding-progress-head.has-action {
+  justify-content: space-between;
+}
+
+.onboarding-progress-title {
+  text-align: center;
 }
 
 .card p {
@@ -918,8 +991,10 @@ summary {
 .priority-brick.dragging {
   cursor: grabbing;
   border-color: var(--accent);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
-  opacity: 0.95;
+  background: #1d2734;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(45, 212, 191, 0.35);
+  will-change: transform;
+  opacity: 0.98;
 }
 
 .rank-badge {
@@ -1183,4 +1258,113 @@ summary {
   padding: 10px 12px;
   border: 1px solid #1f4e52;
   border-radius: 10px;
+}
+
+/* CL-39: optional target muscle groups chip selector (max 2) */
+.muscle-picker {
+  border: 0;
+  padding: 0;
+  margin: 12px 0 4px;
+}
+
+.muscle-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.muscle-picker legend {
+  padding: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.muscle-counter {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.muscle-helper {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.muscle-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.muscle-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+
+.muscle-chip input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.muscle-chip.is-selected {
+  background: rgba(45, 212, 191, 0.16);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.muscle-chip.is-disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.muscle-chip:has(input:focus-visible) {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* CL-43 & CL-44: Add Equipment form & right-aligned Load Preset dropdown */
+.equip-form {
+  margin-bottom: 12px;
+}
+
+.equip-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: nowrap;
+  margin-top: 4px;
+}
+
+.preset-select {
+  min-height: 44px;
+  max-width: 58%;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
 }

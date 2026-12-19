@@ -6,13 +6,13 @@ import { getActivePrimaryGoal, listActiveEquipment } from "../onboarding/service
 import {
   ADDITIONAL_GOAL_LABELS,
   AESTHETIC_PRESET_LABELS,
+  COVERAGE_GROUP_LABELS,
   GOAL_LABELS,
   normalizeGoalRecord
 } from "../onboarding/goals.ts";
 import { listSecretNames } from "../secrets/store.ts";
 import { escapeHtml, type AppState } from "./state.ts";
-import { renderHomeGymPresetControls } from "./equipmentPresetControls.ts";
-import { formatLoadModesSummary, getLoadModes } from "../equipment/homeGymPreset.ts";
+import { renderAddEquipmentForm, renderEquipmentList } from "./equipmentPresetControls.ts";
 
 export async function renderSettingsView(state: AppState): Promise<string> {
   const [snapshots, storedSecrets, debugLogs, profiles, goal, equipment, dayStatus] =
@@ -27,6 +27,7 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     ]);
 
   const profile = profiles[0];
+  const normalizedGoal = goal ? normalizeGoalRecord(goal) : null;
   const dailySnapshots = snapshots.filter((s) => s.kind === "daily");
   const secretSet = new Set(storedSecrets);
 
@@ -69,63 +70,59 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     `
     : "";
 
+  const equipmentListHtml = renderEquipmentList(
+    equipment,
+    "settings-remove-equip",
+    "No equipment added yet. Add your gear below, or choose a set from Load Preset."
+  );
+
   return `
     <div class="card">
-      <h2>Profile, Goal &amp; Equipment</h2>
+      <h2>Profile &amp; Goals</h2>
       <dl class="kv-grid">
         <dt>Profile</dt>
         <dd>${escapeHtml(profile?.name || "Not set")}</dd>
         <dt>Training Priorities</dt>
         <dd>${
-          goal
+          normalizedGoal
             ? escapeHtml(
-                normalizeGoalRecord(goal)
-                  .priority_order.map((g, i) => i + 1 + ". " + GOAL_LABELS[g])
+                normalizedGoal.priority_order
+                  .map((g, i) => i + 1 + ". " + GOAL_LABELS[g])
                   .join(" · ")
               )
             : "Not set"
         }</dd>
         <dt>Additional Goals</dt>
         <dd>${
-          goal && normalizeGoalRecord(goal).additional_goals.length > 0
+          normalizedGoal && normalizedGoal.additional_goals.length > 0
             ? escapeHtml(
-                normalizeGoalRecord(goal)
-                  .additional_goals.map((g) => ADDITIONAL_GOAL_LABELS[g])
-                  .join(", ")
+                normalizedGoal.additional_goals.map((g) => ADDITIONAL_GOAL_LABELS[g]).join(", ")
               )
             : "None"
         }</dd>
         <dt>Physique Goal</dt>
         <dd>${
-          goal && normalizeGoalRecord(goal).aesthetic_preset
-            ? escapeHtml(AESTHETIC_PRESET_LABELS[normalizeGoalRecord(goal).aesthetic_preset!])
+          normalizedGoal && normalizedGoal.aesthetic_preset
+            ? escapeHtml(AESTHETIC_PRESET_LABELS[normalizedGoal.aesthetic_preset])
             : "None"
         }${
           goal?.target_description ? " — " + escapeHtml(goal.target_description) : ""
+        }</dd>
+        <dt>Target Muscle Groups</dt>
+        <dd>${
+          normalizedGoal && normalizedGoal.target_muscle_groups.length > 0
+            ? escapeHtml(
+                normalizedGoal.target_muscle_groups
+                  .map((m) => COVERAGE_GROUP_LABELS[m])
+                  .join(", ")
+              )
+            : "None"
         }</dd>
         <dt>Owned Equipment</dt>
         <dd>${equipment.length} item${equipment.length === 1 ? "" : "s"}</dd>
         <dt>Open Training Day</dt>
         <dd>${escapeHtml(dayStatus.currentTrainingDay)} (${dayStatus.hoursElapsed}h)</dd>
       </dl>
-      ${
-        equipment.length > 0
-          ? '<ul class="plain-list equipment-summary">' + equipment
-              .map(
-                (eq) =>
-                  "<li>" + escapeHtml(eq.name) +
-                    (eq.profile?.type ? ' <span class="param-key">· ' + escapeHtml(eq.profile.type) + "</span>" : "") +
-                    (getLoadModes(eq)
-                      ? '<div class="param-key equipment-load-modes" data-load-modes="' + escapeHtml(getLoadModes(eq)!.map((m) => m.id).join(" ")) + '">' +
-                        escapeHtml(formatLoadModesSummary(getLoadModes(eq)!)) +
-                        "</div>"
-                      : "") +
-                  "</li>"
-              )
-              .join("") + "</ul>"
-          : ""
-      }
-      ${renderHomeGymPresetControls(state)}
       <div class="btn-row">
         <button class="btn small" data-action="revisit-onb" data-step="2">Edit Profile</button>
         <button class="btn small" data-action="revisit-onb" data-step="3">Edit Priorities</button>
@@ -133,6 +130,13 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <button class="btn small" data-action="revisit-onb" data-step="9">Run Calibration</button>
         <button class="btn small" data-action="rollover-day" data-confirm="0">Start New Day</button>
       </div>
+    </div>
+
+    <div class="card">
+      <h2>Home Equipment</h2>
+      <p>Add your home gym gear by brand, item name, and model number, or load a preconfigured set from the Load Preset menu.</p>
+      ${renderAddEquipmentForm(state, "settings-add-equip")}
+      ${equipmentListHtml}
     </div>
 
     <div class="card">
@@ -169,8 +173,8 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     </div>
 
     <div class="card">
-      <h2>Activity Log (Last 30 Days · ${debugLogs.length} entries)</h2>
-      <p>Keeps a short record of app activity to help troubleshoot problems. Private keys are never recorded.</p>
+      <h2>Activity Log</h2>
+      <p>Last 30 days · ${debugLogs.length} entries. Keeps a short record of app activity to help troubleshoot problems. Private keys are never recorded.</p>
       <div class="btn-row">
         <button class="btn small" data-action="prune-logs">Prune &gt; 30 Days</button>
         <button class="btn small" data-action="selftest-log">Write Redaction Test Entry</button>

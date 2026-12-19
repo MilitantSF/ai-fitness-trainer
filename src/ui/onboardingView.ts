@@ -1,25 +1,32 @@
-import { ADDITIONAL_GOAL_TYPES, AESTHETIC_PRESETS, BODY_AREAS, EQUIPMENT_LOAD_BASES, INJURY_SEVERITIES } from "../db/enums.ts";
+import {
+  ADDITIONAL_GOAL_TYPES,
+  AESTHETIC_PRESETS,
+  BODY_AREAS,
+  COVERAGE_GROUPS,
+  INJURY_SEVERITIES
+} from "../db/enums.ts";
 import { BODY_AREA_LABELS, listInjuries } from "../injuries/injuries.ts";
 import { getActivePrimaryGoal, listActiveEquipment } from "../onboarding/service.ts";
 import {
   ADDITIONAL_GOAL_LABELS,
   AESTHETIC_PRESET_LABELS,
+  COVERAGE_GROUP_LABELS,
   GOAL_LABELS,
+  MAX_TARGET_MUSCLE_GROUPS,
   normalizeGoalRecord
 } from "../onboarding/goals.ts";
 import { defaultProfileDraft, renderHeightWheel } from "./profileForm.ts";
 import { hasSecret } from "../secrets/store.ts";
 import { escapeHtml, type AppState } from "./state.ts";
-import { renderHomeGymPresetControls } from "./equipmentPresetControls.ts";
-import { formatLoadModesSummary, getLoadModes } from "../equipment/homeGymPreset.ts";
+import { renderAddEquipmentForm, renderEquipmentList } from "./equipmentPresetControls.ts";
 
 const STEP_TITLES: Record<number, string> = {
   1: "Welcome & Install Check",
   2: "Profile",
   3: "Primary Training Priorities",
-  4: "xAI API Key (Optional)",
-  5: "Connect Oura (Optional)",
-  6: "Connect Apple Health (Optional)",
+  4: "xAI API Key",
+  5: "Connect Oura Ring",
+  6: "Connect Apple HealthKit",
   7: "Home Equipment",
   8: "Existing Injuries",
   9: "Calibration Workout",
@@ -31,8 +38,8 @@ export function renderOnboardingProgress(state: AppState): string {
   const title = STEP_TITLES[step] ?? "Onboarding";
   return `
     <div class="card">
-      <div class="row-between">
-        <strong>Step ${step} of 10 · ${escapeHtml(title)}</strong>
+      <div class="onboarding-progress-head ${state.onboardingCompleted ? "has-action" : ""}">
+        <strong class="onboarding-progress-title">Step ${step} of 10 · ${escapeHtml(title)}</strong>
         ${
           state.onboardingCompleted
             ? '<button class="btn small" data-nav="home">Back to Home</button>'
@@ -164,10 +171,17 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
       calisthenics: "Bodyweight strength and control",
       plyometrics: "Explosive jumps and power"
     };
+    const selectedMuscles = new Set(goals.target_muscle_groups);
+    const atMuscleMax = selectedMuscles.size >= MAX_TARGET_MUSCLE_GROUPS;
+    const muscleCounterText = atMuscleMax
+      ? `${selectedMuscles.size}/${MAX_TARGET_MUSCLE_GROUPS} max`
+      : `${selectedMuscles.size}/${MAX_TARGET_MUSCLE_GROUPS} selected`;
+
     body = `
       <form data-form="onb-goal">
         <div class="card">
           <h2>Primary Training Priorities</h2>
+          <p class="card-helper">Drag to rank your priorities from 1 to 3.</p>
           <ol class="priority-bricks" data-priority-list aria-label="Primary training priorities, ranked 1 to 3">
             ${goals.priority_order
               .map(
@@ -206,17 +220,42 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         </div>
 
         <div class="card">
-          <h2>Physique Goal (Optional)</h2>
+          <h2>Physique Goal</h2>
           <label class="stacked-field">Choose a physique goal
             <select name="aesthetic_preset">
-              <option value="" ${goals.aesthetic_preset === null ? "selected" : ""}>None / select a physique goal (optional)</option>
+              <option value="" ${goals.aesthetic_preset === null ? "selected" : ""}>None / select a physique goal</option>
               ${AESTHETIC_PRESETS.map(
                 (p) =>
                   `<option value="${p}" ${goals.aesthetic_preset === p ? "selected" : ""}>${AESTHETIC_PRESET_LABELS[p]}</option>`
               ).join("")}
             </select>
           </label>
-          <label class="stacked-field">Add any custom detail (optional)
+          <fieldset class="muscle-picker" data-muscle-picker data-max="${MAX_TARGET_MUSCLE_GROUPS}">
+            <div class="muscle-picker-head">
+              <legend>Target muscle groups</legend>
+              <span class="muscle-counter" data-muscle-counter>${muscleCounterText}</span>
+            </div>
+            <p class="muscle-helper">Pick up to ${MAX_TARGET_MUSCLE_GROUPS} areas to emphasize, or leave blank.</p>
+            <div class="muscle-chips">
+              ${COVERAGE_GROUPS.map((group) => {
+                const checked = selectedMuscles.has(group);
+                const disabled = atMuscleMax && !checked;
+                return `
+                  <label class="muscle-chip ${checked ? "is-selected" : ""} ${disabled ? "is-disabled" : ""}">
+                    <input
+                      type="checkbox"
+                      name="target_muscle_groups"
+                      value="${group}"
+                      ${checked ? "checked" : ""}
+                      ${disabled ? "disabled" : ""}
+                    />
+                    <span>${escapeHtml(COVERAGE_GROUP_LABELS[group])}</span>
+                  </label>
+                `;
+              }).join("")}
+            </div>
+          </fieldset>
+          <label class="stacked-field">Add any custom detail
             <input type="text" name="target_description" value="${escapeHtml(
               goals.target_description ?? ""
             )}" placeholder="e.g. Leaner arms and a stronger core" />
@@ -232,7 +271,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
     const hasKey = await hasSecret(state.db, "xai_api_key");
     body = `
       <form class="card" data-form="onb-xai-key">
-        <h2>Connect Your AI Coach (Optional)</h2>
+        <h2>Connect Your AI Coach</h2>
         <p>
           You can skip this step and start training right away with ready-made workouts.
           If you have an xAI API key, you can save it now. It is stored encrypted on your phone.
@@ -245,20 +284,22 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           </p>
         </details>
         ${hasKey ? '<div class="inline-ok">An encrypted xAI key is stored on this device.</div>' : ""}
-        <label style="display:block;margin-top:10px">xAI API Key (masked)
+        <label style="display:block;margin-top:10px">xAI API Key
           <input type="password" name="xai_api_key" autocomplete="off" placeholder="xai-…" />
         </label>
         <div class="btn-row nav-actions">
           <button type="button" class="btn" data-action="onb-goto" data-step="3">← Back</button>
-          <button type="submit" class="btn primary">Save Key &amp; Continue →</button>
-          <button type="button" class="btn" data-action="onb-goto" data-step="5">Skip</button>
+          <div class="nav-forward">
+            <button type="button" class="btn" data-action="onb-goto" data-step="5">Skip</button>
+            <button type="submit" class="btn primary">Save &amp; Continue →</button>
+          </div>
         </div>
       </form>
     `;
   } else if (step === 5) {
     body = `
       <div class="card">
-        <h2>Connect Oura Ring (Optional)</h2>
+        <h2>Connect Oura Ring</h2>
         <p>
           Connecting your Oura Ring is coming in a later update. You can skip this step and
           connect later from Settings.
@@ -272,7 +313,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
   } else if (step === 6) {
     body = `
       <div class="card">
-        <h2>Connect Apple HealthKit (Optional)</h2>
+        <h2>Connect Apple HealthKit</h2>
         <p>
           Connecting Apple Health is coming in a later update. You can skip this step and set it
           up later from Settings.
@@ -285,60 +326,18 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
     `;
   } else if (step === 7) {
     const activeEquipment = await listActiveEquipment(state.db);
-    const listHtml =
-      activeEquipment.length === 0
-        ? '<p class="muted">No equipment typed yet. Bodyweight-only is allowed, or type your home gym items below.</p>'
-        : activeEquipment
-            .map(
-              (eq) => `
-              <div class="list-row">
-                <div>
-                  <strong>${escapeHtml(eq.name)}</strong>
-                  <div class="param-key">
-                    ${eq.is_cardio ? "Cardio · " : ""}basis: ${eq.load_basis}${
-                      eq.brand ? " · " + escapeHtml(eq.brand) : ""
-                    }
-                    ${
-                      getLoadModes(eq)
-                        ? ` · ${escapeHtml(formatLoadModesSummary(getLoadModes(eq)!))}`
-                        : eq.load_options_lb
-                          ? ` · loads: ${eq.load_options_lb.join(", ")} lb`
-                          : ""
-                    }
-                  </div>
-                </div>
-                <button class="btn small danger" data-action="onb-remove-equip" data-id="${eq.id}">Remove</button>
-              </div>
-            `
-            )
-            .join("");
+    const listHtml = renderEquipmentList(
+      activeEquipment,
+      "onb-remove-equip",
+      "No equipment added yet. Add your gear below, or choose a set from Load Preset."
+    );
 
     body = `
       <div class="card">
         <h2>Home Equipment</h2>
-        <p>Add the equipment you own, including any rowing machine or other cardio equipment. Start with an empty list and add only what you have.</p>
-        ${renderHomeGymPresetControls(state)}
-        <form data-form="onb-add-equip" class="form-grid" style="margin-bottom:14px">
-          <label>Equipment name *
-            <input type="text" name="name" required placeholder="e.g. Adjustable Dumbbells" />
-          </label>
-          <label>Load basis
-            <select name="load_basis">
-              ${EQUIPMENT_LOAD_BASES.map((b) => `<option value="${b}">${b}</option>`).join("")}
-            </select>
-          </label>
-          <label>Available loads in lb (optional, comma-separated)
-            <input type="text" name="load_options" placeholder="e.g. 10, 15, 20, 25, 30" />
-          </label>
-          <label class="toggle-wrap">
-            <input type="checkbox" name="is_cardio" />
-            <span>Cardio equipment (e.g. rowing machine)</span>
-          </label>
-          <div class="btn-row" style="grid-column:1/-1">
-            <button type="submit" class="btn">Add Equipment</button>
-          </div>
-        </form>
-        <div class="list-stack">${listHtml}</div>
+        <p>Add your home gym gear by brand, item name, and model number, or load a preconfigured set from the Load Preset menu.</p>
+        ${renderAddEquipmentForm(state, "onb-add-equip")}
+        ${listHtml}
         <div class="btn-row nav-actions">
           <button class="btn" data-action="onb-goto" data-step="6">← Back</button>
           <button class="btn primary" data-action="onb-goto" data-step="8">Continue to Injuries →</button>
@@ -367,7 +366,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
 
     body = `
       <div class="card">
-        <h2>Existing Injuries (Optional)</h2>
+        <h2>Existing Injuries</h2>
         <p>Add any current or recovering injuries. Injury notes are only suggestions and never stop you from working out.</p>
         <form data-form="onb-add-injury" class="form-grid" style="margin-bottom:14px">
           <label>Body area *
@@ -401,7 +400,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
     const calCount = await state.db.count("calibration_results");
     body = `
       <div class="card">
-        <h2>Calibration Workout (Recommended)</h2>
+        <h2>Calibration Workout</h2>
         <p>
           This is a short, one-time workout that helps your trainer learn where to start you.
           You'll do about 7 lighter movements using your own equipment, covering pushing, pulling,
@@ -418,10 +417,12 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         }
         <div class="btn-row nav-actions">
           <button class="btn" data-action="onb-goto" data-step="8">← Back</button>
-          <button class="btn primary" data-action="start-calibration">Start Calibration Workout</button>
-          <button class="btn" data-action="onb-goto" data-step="10">${
-            calCount > 0 ? "Continue to Done →" : "Skip"
-          }</button>
+          <div class="nav-forward">
+            <button class="btn" data-action="onb-goto" data-step="10">${
+              calCount > 0 ? "Continue →" : "Skip"
+            }</button>
+            <button class="btn primary" data-action="start-calibration">Start Calibration</button>
+          </div>
         </div>
       </div>
     `;
@@ -447,7 +448,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         </details>
         <div class="btn-row nav-actions">
           <button class="btn" data-action="onb-goto" data-step="9">← Back</button>
-          <button class="btn primary" data-action="complete-onboarding">Finish &amp; Go to Today's Workout</button>
+          <button class="btn primary" data-action="complete-onboarding">Finish &amp; Go to Home Screen</button>
         </div>
       </div>
     `;

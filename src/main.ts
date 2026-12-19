@@ -9,7 +9,7 @@ import { FitnessDb } from "./db/client.ts";
 import { formatIsoWithOffset } from "./db/dates.ts";
 import type {
   BodyArea,
-  EquipmentLoadBasis,
+  CoverageGroup,
   FallbackSlot,
   AdditionalGoalType,
   AestheticPreset,
@@ -38,7 +38,6 @@ import {
   addTypedEquipment,
   completeOnboarding,
   getSavedOnboardingStepNumber,
-  parseLoadOptions,
   saveGoalStep,
   saveOnboardingStepNumber,
   saveProfileStep,
@@ -76,7 +75,7 @@ import { renderParametersView } from "./ui/parametersView.ts";
 import { renderSettingsView } from "./ui/settingsView.ts";
 import { escapeHtml, formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
 import { combineHeightFeetInches, type ProfileDraft } from "./ui/profileForm.ts";
-import { wireHeightWheels, wirePriorityBricks } from "./ui/profileInteractions.ts";
+import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/profileInteractions.ts";
 import { parsePriorityOrder } from "./onboarding/goals.ts";
 import { renderRestTimerBar, renderWorkoutView } from "./ui/workoutView.ts";
 import {
@@ -86,7 +85,7 @@ import {
   syncRestTimerToSession
 } from "./ui/restTimer.ts";
 import { dismissLaunchSplash } from "./pwa/splash.ts";
-import { loadHomeGymPreset } from "./equipment/homeGymPreset.ts";
+import { loadEquipmentPreset } from "./equipment/homeGymPreset.ts";
 import {
   createWorkoutAccordionState,
   expandAccordionMovement,
@@ -294,6 +293,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
     <div class="app-shell">
       <header class="topbar">
         <div class="brand">
+          <img class="brand-watermark" src="${import.meta.env.BASE_URL}icon-192.png" alt="" aria-hidden="true" />
           <h1>Fitness AI</h1>
           <span class="subtitle">Your personal trainer, right on your phone</span>
         </div>
@@ -325,6 +325,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
   wireEvents(root, state);
   wireHeightWheels(root);
   wirePriorityBricks(root);
+  wireMusclePicker(root);
   wireWorkoutMovementFocus(root, state);
 }
 
@@ -532,6 +533,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         priority_order: order,
         additional_goals: fd.getAll("additional_goals").map(String) as AdditionalGoalType[],
         aesthetic_preset: presetRaw ? (presetRaw as AestheticPreset) : null,
+        target_muscle_groups: fd.getAll("target_muscle_groups").map(String) as CoverageGroup[],
         target_description: String(fd.get("target_description") ?? "")
       });
       state.onboardingStep = 4;
@@ -556,48 +558,63 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     await render(root, state);
   });
 
-  root.querySelector<HTMLFormElement>('[data-form="onb-add-equip"]')?.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const fd = new FormData(ev.currentTarget as HTMLFormElement);
-    try {
-      await addTypedEquipment(state.db, {
-        name: String(fd.get("name") ?? ""),
-        is_cardio: fd.get("is_cardio") === "on",
-        load_basis: String(fd.get("load_basis") ?? "none") as EquipmentLoadBasis,
-        load_options_lb: parseLoadOptions(String(fd.get("load_options") ?? ""))
+  root
+    .querySelectorAll<HTMLFormElement>('[data-form="onb-add-equip"], [data-form="settings-add-equip"]')
+    .forEach((form) => {
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.currentTarget as HTMLFormElement);
+        try {
+          await addTypedEquipment(state.db, {
+            brand: String(fd.get("brand") ?? ""),
+            name: String(fd.get("name") ?? ""),
+            model_number: String(fd.get("model_number") ?? "")
+          });
+          state.notice = null;
+          state.equipmentPresetMessage = null;
+        } catch (err) {
+          state.notice = {
+            type: "error",
+            text: err instanceof Error ? err.message : "Could not add equipment."
+          };
+        }
+        await render(root, state);
       });
-      state.notice = null;
-      state.equipmentPresetMessage = null;
-    } catch (err) {
-      state.notice = { type: "error", text: err instanceof Error ? err.message : "Could not add equipment." };
-    }
-    await render(root, state);
-  });
+    });
 
-  // CL-22: one-tap home gym preset (Equipment onboarding step and Settings). Never auto-loaded.
-  root.querySelectorAll<HTMLButtonElement>('[data-action="load-home-gym-preset"]').forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      try {
-        const result = await loadHomeGymPreset(state.db);
-        state.equipmentPresetMessage = result.message;
-      } catch (err) {
+  // CL-44: equipment preset dropdown beside Add Equipment (Onboarding Step 7 and Settings).
+  root
+    .querySelectorAll<HTMLSelectElement>('select[data-action="load-equipment-preset"]')
+    .forEach((select) => {
+      select.addEventListener("change", async () => {
+        const presetId = select.value;
+        if (!presetId) return;
+        select.value = "";
+        try {
+          const result = await loadEquipmentPreset(state.db, presetId);
+          state.equipmentPresetMessage = result.message;
+        } catch (err) {
+          state.equipmentPresetMessage = null;
+          state.notice = {
+            type: "error",
+            text: err instanceof Error ? err.message : "Could not load the equipment preset."
+          };
+        }
+        await render(root, state);
+      });
+    });
+
+  root
+    .querySelectorAll<HTMLButtonElement>(
+      '[data-action="onb-remove-equip"], [data-action="settings-remove-equip"]'
+    )
+    .forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await softRemoveEquipment(state.db, Number(btn.dataset.id));
         state.equipmentPresetMessage = null;
-        state.notice = {
-          type: "error",
-          text: err instanceof Error ? err.message : "Could not load the home gym preset."
-        };
-      }
-      await render(root, state);
+        await render(root, state);
+      });
     });
-  });
-
-  root.querySelectorAll<HTMLButtonElement>('[data-action="onb-remove-equip"]').forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      await softRemoveEquipment(state.db, Number(btn.dataset.id));
-      state.equipmentPresetMessage = null;
-      await render(root, state);
-    });
-  });
 
   root.querySelector<HTMLFormElement>('[data-form="onb-add-injury"]')?.addEventListener("submit", async (ev) => {
     ev.preventDefault();

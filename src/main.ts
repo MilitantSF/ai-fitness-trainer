@@ -29,6 +29,7 @@ import {
   getInProgressWorkout,
   hasPendingWorkoutExport,
   loadWorkoutSession,
+  markSessionWarmupDone,
   startWorkoutSession,
   syncSessionToCatalog,
   updateLoggedMovement,
@@ -893,6 +894,13 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         .querySelector<HTMLElement>('[data-movement-card="' + movId + '"]')
         ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
+  });
+
+  // CL-58: mark the planned initial warm-up done (logged_cardio kind "warmup", never counted as cardio).
+  root.querySelector<HTMLButtonElement>('[data-action="complete-warmup"]')?.addEventListener("click", async () => {
+    if (!state.activeSession?.log.id) return;
+    await markSessionWarmupDone(state.db, state.activeSession.log.id);
+    await render(root, state);
   });
 
   root.querySelectorAll<HTMLButtonElement>('[data-action="save-set"]').forEach((btn) => {

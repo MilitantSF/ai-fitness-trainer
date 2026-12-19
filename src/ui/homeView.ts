@@ -254,9 +254,14 @@ export async function renderHomeView(state: AppState): Promise<string> {
       (ex) => `
       <li class="summary-ex">
         <span><strong>${escapeHtml(ex.movement_name)}</strong></span>
-        <span class="param-key">${ex.sets.length}×${ex.sets[0]?.rep_min ?? 8}–${ex.sets[0]?.rep_max ?? 10} · ${
-          ex.load_basis === "bodyweight" ? "BW" : (ex.sets[0]?.load ?? 0) > 0 ? `${ex.sets[0]!.load} lb` : "choose load"
-        }</span>
+        <span class="param-key">${(() => {
+          const workingSets = ex.sets.filter((st) => st.set_type !== "warmup");
+          const ref = workingSets[0] ?? ex.sets[0];
+          const warm = ex.sets.length - workingSets.length;
+          return `${workingSets.length || ex.sets.length}×${ref?.rep_min ?? 8}–${ref?.rep_max ?? 10} · ${
+            ex.load_basis === "bodyweight" ? "BW" : (ref?.load ?? 0) > 0 ? `${ref!.load} lb` : "choose load"
+          }${warm > 0 ? ` + ${warm} warm-up` : ""}`;
+        })()}</span>
       </li>
     `
     )
@@ -546,10 +551,12 @@ export async function renderHomeView(state: AppState): Promise<string> {
       <p>${escapeHtml(payload.grok_summary)}</p>
       ${
         payload.warmup
-          ? `<div class="param-key" style="margin-bottom:8px">Warm-up: ${escapeHtml(
+          ? `<div class="warmup-opener" data-home-warmup style="margin-bottom:8px"><span class="badge soft">Warm-up</span> <strong>Start with: ${escapeHtml(
               payload.warmup.equipment_name
-            )} · ${payload.warmup.minutes} min</div>`
-          : ""
+            )} · ${payload.warmup.minutes} min</strong> <span class="param-key">(easy pace, not counted as cardio)</span></div>`
+          : payload.exercises.some((ex) => ex.sets.some((st) => st.set_type === "warmup"))
+            ? `<div class="warmup-opener" data-home-warmup style="margin-bottom:8px"><span class="badge soft">Warm-up</span> <strong>Start with lighter warm-up sets</strong> <span class="param-key">on your opening lift before the working sets</span></div>`
+            : ""
       }
       <ul class="summary-list">${exerciseSummary}</ul>
       <div class="btn-row" style="margin-top:14px">

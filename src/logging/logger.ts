@@ -9,13 +9,25 @@ import { FitnessDb } from "../db/client.ts";
 import { formatIsoWithOffset } from "../db/dates.ts";
 import type { LoadBasis, SetType, StopReason, WorkoutLogKind } from "../db/enums.ts";
 import type {
+  LoggedCardioRecord,
   LoggedMovementRecord,
   LoggedSetRecord,
   WorkoutLogRecord
 } from "../db/schema.ts";
+import type { PlannedWarmup } from "../plans/types.ts";
 import type { PlannedExercise, WorkoutPlanPayload } from "../plans/types.ts";
 
 export const PENDING_EXPORT_RESPONSE_KEY = "phase1_pending_workout_export";
+
+/** CL-58: per-session planned warm-up opener, stored so fallback sessions (plan_id null) keep it. */
+export const SESSION_WARMUP_KEY_PREFIX = "cl58_session_warmup_";
+
+export interface SessionWarmupState {
+  warmup: PlannedWarmup | null;
+  /** True once the user marked the warm-up done (logged to logged_cardio, kind "warmup"). */
+  done: boolean;
+  logged: LoggedCardioRecord | null;
+}
 
 export interface FullWorkoutSession {
   log: WorkoutLogRecord;
@@ -118,7 +130,60 @@ export async function startWorkoutSession(
     }
   }
 
+  if (input.plan?.warmup && input.plan.warmup.minutes > 0) {
+    await db.put("onboarding_responses", {
+      question_key: `${SESSION_WARMUP_KEY_PREFIX}${logId}`,
+      answer: { equipment_name: input.plan.warmup.equipment_name, minutes: input.plan.warmup.minutes },
+      answered_at: ts
+    });
+  }
+
   return loadWorkoutSession(db, logId);
+}
+
+function parseStoredWarmup(answer: unknown): PlannedWarmup | null {
+  if (!answer || typeof answer !== "object") return null;
+  const a = answer as { equipment_name?: unknown; minutes?: unknown };
+  if (typeof a.equipment_name !== "string" || typeof a.minutes !== "number" || !(a.minutes > 0)) return null;
+  return { equipment_name: a.equipment_name, minutes: a.minutes };
+}
+
+/**
+ * CL-58: the planned initial warm-up for a session. Prefers the copy stored at session start
+ * (covers fallback sessions), falling back to the linked plan's warmup.
+ */
+export async function getSessionWarmup(db: FitnessDb, logId: number): Promise<SessionWarmupState> {
+  const stored = await db.get("onboarding_responses", `${SESSION_WARMUP_KEY_PREFIX}${logId}`);
+  let warmup = parseStoredWarmup(stored?.answer);
+  if (!warmup) {
+    const log = await db.get("workout_logs", logId);
+    if (log?.plan_id !== null && log?.plan_id !== undefined) {
+      const planRec = await db.get("workout_plans", log.plan_id);
+      warmup = parseStoredWarmup((planRec?.plan_json as WorkoutPlanPayload | undefined)?.warmup);
+    }
+  }
+  const loggedRows = await db.getByIndex("logged_cardio", "log_id", logId);
+  const logged = loggedRows.find((r) => r.kind === "warmup") ?? null;
+  return { warmup, done: logged !== null, logged };
+}
+
+/**
+ * CL-58: mark the session's initial warm-up done by logging it to logged_cardio with
+ * kind "warmup" (never counted as cardio). Idempotent.
+ */
+export async function markSessionWarmupDone(db: FitnessDb, logId: number): Promise<LoggedCardioRecord | null> {
+  const state = await getSessionWarmup(db, logId);
+  if (state.logged) return state.logged;
+  if (!state.warmup) return null;
+  const rec: LoggedCardioRecord = {
+    log_id: logId,
+    equipment_name: state.warmup.equipment_name,
+    kind: "warmup",
+    minutes: state.warmup.minutes,
+    effort: "easy"
+  };
+  rec.id = Number(await db.add("logged_cardio", rec));
+  return rec;
 }
 
 export async function addMovementToSession(

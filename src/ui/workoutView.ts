@@ -1,4 +1,5 @@
 import { getLastMovementRecord } from "../catalog/catalog.ts";
+import { getSessionWarmup } from "../logging/logger.ts";
 import { BODY_AREAS, LOAD_BASES, STOP_REASONS } from "../db/enums.ts";
 import { BODY_AREA_LABELS } from "../injuries/injuries.ts";
 import { escapeHtml, formatRestTime, type AppState } from "./state.ts";
@@ -24,6 +25,28 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
   }
 
   const expandedId = resolveExpandedMovementId(state.workoutAccordion, session);
+  // CL-58: planned initial warm-up opener shown above Exercise 1.
+  const warmupState = session.log.id !== undefined ? await getSessionWarmup(state.db, session.log.id) : null;
+  const warmupCard =
+    warmupState?.warmup
+      ? `
+      <div class="card warmup-opener" data-workout-warmup>
+        <div class="row-between">
+          <div>
+            <span class="badge soft">Warm-up · before Exercise 1</span>
+            <h3 style="margin-top:6px">${escapeHtml(warmupState.warmup.equipment_name)} · ${warmupState.warmup.minutes} min</h3>
+            <div class="param-key">Easy pace to raise your heart rate and loosen up. Not counted as cardio.</div>
+          </div>
+          ${
+            warmupState.done
+              ? '<span class="badge ok" data-warmup-done>✓ Warm-up done</span>'
+              : `<button class="btn small primary" data-action="complete-warmup" data-log-id="${session.log.id}">Mark Warm-up Done</button>`
+          }
+        </div>
+      </div>
+    `
+      : "";
+
   const movementCards: string[] = [];
   for (const item of session.movements) {
     const { movement, sets, prescribed } = item;
@@ -49,7 +72,11 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
           <div class="set-row ${s.completed ? "set-done" : ""}" data-set-uuid="${s.client_uuid}">
             <div class="set-top">
               <strong>Set ${s.set_number}</strong>
-              <span class="param-key">${s.set_type} · ${s.load_basis}</span>
+              ${
+                s.set_type === "warmup"
+                  ? `<span class="badge soft" data-set-type="warmup">Warm-up</span> <span class="param-key">${s.load_basis}</span>`
+                  : `<span class="param-key" data-set-type="${s.set_type}">${s.set_type === "working" ? "Working" : s.set_type === "backoff" ? "Back-off" : escapeHtml(s.set_type)} · ${s.load_basis}</span>`
+              }
               <button class="btn small ${s.completed ? "" : "primary"}" data-action="save-set" data-uuid="${s.client_uuid}" data-mov-id="${movement.id}">
                 ${s.completed ? "✓ Update" : "Done"}
               </button>
@@ -248,6 +275,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
         </div>
       </div>
     </div>
+    ${warmupCard}
     ${movementCards.join("")}
     ${addMovementForm}
     ${finishCard}

@@ -352,6 +352,74 @@ function buildHistoryCandidates(
   return candidates;
 }
 
+export interface FallbackWarmupSettings {
+  /** Owned cardio equipment name (e.g. Rogue Echo Rower), or null when none is owned. */
+  cardioEquipmentName: string | null;
+  maxWarmupMinutes: number;
+  warmupMinSets: number;
+  warmupMaxPct: number;
+  warmupFromLoadLb: number;
+}
+
+/**
+ * CL-58: every major resistance fallback day opens with an initial warm-up.
+ * When cardio equipment is owned, plan a 5 min warm-up on it (clamped to max_warmup_minutes)
+ * AND add lighter warm-up set(s) before the first working set of the opening main lift when its
+ * working load >= warmup_from_load_lb. Without cardio equipment, the warm-up set(s) alone open
+ * the session (warmup stays null). Rest, mobility, and cardio-only fallbacks are not touched.
+ */
+export function applyFallbackWarmupOpener(
+  plan: WorkoutPlanPayload,
+  settings: FallbackWarmupSettings
+): WorkoutPlanPayload {
+  if (plan.day_kind !== "training" || plan.exercises.length === 0) return plan;
+  if (plan.fallback_tier === "mobility_recovery" || plan.fallback_tier === "rest_day" || plan.fallback_tier === "cardio_only") {
+    return plan;
+  }
+  if (plan.session_type === "mobility" || plan.session_type === "recovery" || plan.session_type === "rest") return plan;
+
+  let warmup = plan.warmup;
+  if (settings.cardioEquipmentName && settings.maxWarmupMinutes > 0) {
+    warmup = {
+      equipment_name: settings.cardioEquipmentName,
+      minutes: Math.max(1, Math.min(5, settings.maxWarmupMinutes))
+    };
+  }
+
+  const exercises = plan.exercises.map((e) => ({ ...e, sets: [...e.sets] }));
+  const ordered = [...exercises].sort((a, b) => a.exercise_order - b.exercise_order);
+  const opening = ordered.find((e) => e.category === "main") ?? ordered[0];
+  const minSets = Math.max(0, Math.floor(settings.warmupMinSets));
+  if (opening && minSets > 0 && !opening.sets.some((s) => s.set_type === "warmup")) {
+    const working = opening.sets.find((s) => s.set_type !== "warmup") ?? opening.sets[0];
+    if (
+      working &&
+      working.load_basis !== "bodyweight" &&
+      working.load >= settings.warmupFromLoadLb &&
+      working.load > 0
+    ) {
+      const pct = Math.min(100, Math.max(0, settings.warmupMaxPct));
+      let load = Math.floor((working.load * pct) / 100 / 2.5) * 2.5;
+      if (load <= 0) load = Math.floor(((working.load * pct) / 100) * 2) / 2;
+      const warmups = Array.from({ length: minSets }, (_, i) => ({
+        set_number: i + 1,
+        set_type: "warmup" as const,
+        rep_min: Math.max(working.rep_min, 8),
+        rep_max: Math.max(working.rep_max, 10),
+        load,
+        load_basis: working.load_basis,
+        rest_sec: Math.min(working.rest_sec, 60),
+        rpe_target: Math.min(working.rpe_target, 5)
+      }));
+      const rest = opening.sets.map((s, i) => ({ ...s, set_number: minSets + i + 1 }));
+      opening.sets = [...warmups, ...rest];
+    }
+  }
+
+  const est = plan.est_minutes + (warmup && !plan.warmup ? warmup.minutes : 0);
+  return { ...plan, warmup, exercises, est_minutes: est };
+}
+
 /**
  * Assembles the complete §3.11 Fallback menu in strict spec order:
  * 1. History menu (fallback_window_days, default 14)
@@ -594,6 +662,21 @@ export async function assembleFallbackMenu(
       tier: "safe_standard",
       plan: safePlan
     });
+  }
+
+  const warmupSettings: FallbackWarmupSettings = {
+    cardioEquipmentName: caps.cardio?.name ?? null,
+    maxWarmupMinutes: paramMap.get("max_warmup_minutes")?.value ?? 10,
+    warmupMinSets: paramMap.get("warmup_min_sets")?.enabled === false ? 0 : paramMap.get("warmup_min_sets")?.value ?? 1,
+    warmupMaxPct:
+      paramMap.get("warmup_max_pct_of_working_load")?.enabled === false
+        ? 50
+        : paramMap.get("warmup_max_pct_of_working_load")?.value ?? 50,
+    warmupFromLoadLb:
+      paramMap.get("warmup_from_load_lb")?.enabled === false ? 30 : paramMap.get("warmup_from_load_lb")?.value ?? 30
+  };
+  for (const c of results) {
+    c.plan = applyFallbackWarmupOpener(c.plan, warmupSettings);
   }
 
   // Tier 5: Rest day with stretching list if nothing passed

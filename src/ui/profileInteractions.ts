@@ -4,7 +4,7 @@
  * provide an accessible fallback.
  */
 
-const WHEEL_ITEM_HEIGHT = 40;
+const WHEEL_ITEM_HEIGHT = 28;
 
 function wheelItemsOf(wheel: HTMLElement): HTMLElement[] {
   return Array.from(wheel.querySelectorAll<HTMLElement>(".wheel-item"));

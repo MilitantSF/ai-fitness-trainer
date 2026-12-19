@@ -1,10 +1,21 @@
-/* AI Fitness Trainer — Phase Zero Offline Service Worker */
+/* Fitness AI — Offline Service Worker */
 const CACHE_NAME = "ai-fitness-trainer-__CACHE_VERSION__";
 const PRECACHE_URLS = __PRECACHE_MANIFEST__;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        PRECACHE_URLS.map((url) =>
+          fetch(new Request(url, { cache: "reload" })).then((response) => {
+            if (!response.ok) {
+              throw new Error(`Precache failed for ${url}: ${response.status}`);
+            }
+            return cache.put(url, response);
+          })
+        )
+      )
+    )
   );
 });
 
@@ -40,14 +51,21 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Network-first (bypassing HTTP cache) for navigations so index.html always
+  // matches the deployed hashed JS/CSS bundle; falls back to SW cache offline.
   if (request.mode === "navigate") {
     event.respondWith(
-      caches.match("./index.html").then((cached) => {
-        if (cached) {
-          return cached;
-        }
-        return fetch(request).catch(() => caches.match("./"));
-      })
+      fetch(new Request(request.url, { cache: "no-cache" }))
+        .then((response) => {
+          if (response && response.status === 200 && response.type === "basic") {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
+          }
+          return response;
+        })
+        .catch(() =>
+          caches.match("./index.html").then((cached) => cached || caches.match("./"))
+        )
     );
     return;
   }

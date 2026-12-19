@@ -19,6 +19,7 @@ import { defaultProfileDraft, renderHeightWheel } from "./profileForm.ts";
 import { hasSecret } from "../secrets/store.ts";
 import { getOuraRedirectUri } from "../data/oura.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
+import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
 import { escapeHtml, type AppState } from "./state.ts";
 import { renderAddEquipmentForm, renderEquipmentList } from "./equipmentPresetControls.ts";
 
@@ -270,26 +271,43 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
       </form>
     `;
   } else if (step === 4) {
-    const hasKey = await hasSecret(state.db, "xai_api_key");
+    const [hasKey, integrations] = await Promise.all([
+      hasSecret(state.db, "xai_api_key"),
+      loadIntegrationSettings(state.db)
+    ]);
     body = `
       <form class="card" data-form="onb-xai-key">
         <h2>Connect Your AI Coach</h2>
         <p>
-          You can skip this step and start training right away with ready-made workouts.
-          If you have an xAI API key, you can save it now. It is stored encrypted on your phone.
+          You can skip this step and start training right away in Fixture mode.
+          Paste your xAI API key to enable live AI coaching — stored encrypted on this phone.
         </p>
-        <details>
-          <summary>More about this step</summary>
-          <p>
-            Live AI coaching arrives in a later update. Until then, a saved key is kept safely on
-            this device and is never included in backups.
-          </p>
-        </details>
-        ${hasKey ? '<div class="inline-ok">An encrypted xAI key is stored on this device.</div>' : ""}
+        ${renderXaiApiKeyGuide()}
+        ${
+          hasKey
+            ? `<div class="inline-ok" style="margin-top:8px">Encrypted xAI key stored · Mode: <strong>${
+                integrations.app_mode === "live" ? "Live AI" : "Fixture"
+              }</strong></div>`
+            : ""
+        }
+        ${
+          integrations.xai_last_error
+            ? `<div class="banner warn" style="margin-top:8px">${escapeHtml(integrations.xai_last_error)}</div>`
+            : ""
+        }
         <label style="display:block;margin-top:10px">xAI API Key
           <input type="password" name="xai_api_key" autocomplete="off" placeholder="xai-…" />
         </label>
-        <div class="btn-row nav-actions">
+        ${
+          hasKey
+            ? `<div class="btn-row" style="margin-top:8px">
+                <button type="button" class="btn small primary" data-action="test-xai-connection" ${state.grokBusy ? "disabled" : ""}>${
+                  state.grokBusy ? "Testing…" : "Test Connection"
+                }</button>
+              </div>`
+            : ""
+        }
+        <div class="btn-row nav-actions" style="margin-top:12px">
           <button type="button" class="btn" data-action="onb-goto" data-step="3">← Back</button>
           <div class="nav-forward">
             <button type="button" class="btn" data-action="onb-goto" data-step="5">Skip</button>

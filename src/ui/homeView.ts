@@ -7,7 +7,14 @@ import {
 } from "../injuries/injuries.ts";
 import { getDayBoundaryStatus } from "../logging/dayBoundary.ts";
 import { listCompletedWorkouts } from "../logging/logger.ts";
-import { buildWeeklyFixtureSkeleton, getOrCreateDailyFixturePlan } from "../plans/fixtures.ts";
+import { buildWeeklyFixtureSkeleton } from "../plans/fixtures.ts";
+import { loadIntegrationSettings } from "../data/settingsStore.ts";
+import {
+  getPendingProposal,
+  getTodayPlanForHome,
+  listActiveDayOverrides,
+  listPendingAdvisoryFlags
+} from "../grok/planEngine.ts";
 import { getLatestHumeEntry, shouldShowWeeklyHumePrompt } from "../data/hume.ts";
 import { computeSevenDayTrendsAndReadings } from "../data/trends.ts";
 import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
@@ -15,18 +22,34 @@ import { escapeHtml, type AppState } from "./state.ts";
 
 export async function renderHomeView(state: AppState): Promise<string> {
   const dayStatus = await getDayBoundaryStatus(state.db);
-  const { planRecord, payload } = await getOrCreateDailyFixturePlan(
+  const { planRecord, payload, mode: appMode, needsLiveGeneration } = await getTodayPlanForHome(
     state.db,
     dayStatus.currentTrainingDay
   );
-  const [flaggedInjuries, completedLogs, strengthScore, painSuggestions, trendsBundle, humePrompt, latestHume] = await Promise.all([
+  const [
+    flaggedInjuries,
+    completedLogs,
+    strengthScore,
+    painSuggestions,
+    trendsBundle,
+    humePrompt,
+    latestHume,
+    integrations,
+    advisoryFlags,
+    pendingProposal,
+    activeOverrides
+  ] = await Promise.all([
     getFlaggedInjuries(state.db),
     listCompletedWorkouts(state.db),
     computeCompositeStrengthScore(state.db),
     findPainToInjurySuggestions(state.db),
     computeSevenDayTrendsAndReadings(state.db, dayStatus.currentTrainingDay),
     shouldShowWeeklyHumePrompt(state.db, Boolean(state.humePromptDismissedThisOpen)),
-    getLatestHumeEntry(state.db)
+    getLatestHumeEntry(state.db),
+    loadIntegrationSettings(state.db),
+    listPendingAdvisoryFlags(state.db),
+    getPendingProposal(state.db),
+    listActiveDayOverrides(state.db)
   ]);
 
   const completedDates = new Set(completedLogs.map((l) => l.date));
@@ -195,6 +218,127 @@ export async function renderHomeView(state: AppState): Promise<string> {
     : "";
 
 
+
+  // Phase 3: ZDR warning banner (dismissible; never blocks training)
+  const zdrBanner =
+    integrations.zdr_confirmed === false && !integrations.zdr_warning_dismissed
+      ? `
+      <div class="banner warn" role="status">
+        <div class="banner-row">
+          <strong>Zero Data Retention not confirmed</strong>
+          <button type="button" class="btn small" data-action="dismiss-zdr-warning">Dismiss</button>
+        </div>
+        <p>The last xAI response did not include a confirmed zero-data-retention header. Training is not blocked.</p>
+      </div>
+    `
+      : "";
+
+  // Phase 3: Fallback banner with Retry button when Grok call failed or was rejected
+  const fallbackPlanBanner =
+    planRecord.state === "fallback"
+      ? `
+      <div class="banner warn" role="status">
+        <div class="banner-row">
+          <strong>Fallback Workout Active</strong>
+          <button type="button" class="btn small primary" data-action="generate-live-plan" ${state.grokBusy ? "disabled" : ""}>${
+            state.grokBusy ? "Retrying…" : "Retry Live Grok"
+          }</button>
+        </div>
+        <p>Live AI plan was unavailable or rejected by guardrails. You can start this safe fallback right away or retry.</p>
+      </div>
+    `
+      : "";
+
+  // Phase 3: Advisory Flags ("Heads up") cards
+  const advisoryFlagsHtml =
+    advisoryFlags.length > 0
+      ? `
+      <div class="card">
+        <h3>Heads Up Flags (${advisoryFlags.length})</h3>
+        <p>Advisory notes from your guardrails. They never block your workout and are shared with Grok on the next call.</p>
+        <div class="list-stack" style="margin-top:8px">
+          ${advisoryFlags
+            .slice(0, 6)
+            .map(
+              (f) => `
+              <div class="list-row">
+                <div>
+                  <strong>${escapeHtml(f.rule)}</strong> <span class="badge soft">${escapeHtml(f.origin)}</span>
+                  <div class="param-key">${escapeHtml(f.detail)}</div>
+                </div>
+                <button type="button" class="btn small" data-action="ack-advisory-flag" data-id="${f.id}">Acknowledge</button>
+              </div>
+            `
+            )
+            .join("")}
+        </div>
+      </div>
+    `
+      : "";
+
+  // Phase 3: Pending Day-Count / Split Proposal card
+  const proposalCardHtml = pendingProposal
+    ? `
+      <div class="card" style="border-color:var(--accent)">
+        <h3>Proposed Schedule Change</h3>
+        <p>
+          Grok recommends <strong>${pendingProposal.proposed_days_per_week} training days/week</strong>
+          (${escapeHtml(pendingProposal.proposed_split_key)}) starting <strong>${escapeHtml(pendingProposal.proposed_start_date)}</strong>.
+        </p>
+        ${pendingProposal.reason ? `<p class="param-key">${escapeHtml(pendingProposal.reason)}</p>` : ""}
+        <div class="btn-row" style="margin-top:10px">
+          <button type="button" class="btn small primary" data-action="decide-proposal" data-id="${pendingProposal.id}" data-decision="approved">Approve</button>
+          <button type="button" class="btn small" data-action="decide-proposal" data-id="${pendingProposal.id}" data-decision="declined">Decline</button>
+        </div>
+      </div>
+    `
+    : "";
+
+  // Phase 3: User Day Overrides drawer
+  const dayOverrideDrawer = state.dayOverrideFormOpen
+    ? `
+      <form class="card" data-form="add-day-override" style="border-color:var(--accent)">
+        <div class="row-between">
+          <h3>Schedule Day Override</h3>
+          <button type="button" class="btn small" data-action="close-day-override">Close</button>
+        </div>
+        <p>Add an extra training day or remove a planned day. Grok will program around your override.</p>
+        <div class="form-grid" style="margin-top:8px">
+          <label>Override Type
+            <select name="kind">
+              <option value="extra_day">Add Extra Training Day</option>
+              <option value="remove_day">Remove Planned Day (Rest)</option>
+            </select>
+          </label>
+          <label>Date
+            <input type="date" name="date" required value="${escapeHtml(dayStatus.currentTrainingDay)}" />
+          </label>
+          <label>Note
+            <input type="text" name="note" placeholder="Optional note for Grok" />
+          </label>
+        </div>
+        <div class="btn-row" style="margin-top:10px">
+          <button type="submit" class="btn small primary">Save Override</button>
+          <button type="button" class="btn small" data-action="close-day-override">Cancel</button>
+        </div>
+        ${
+          activeOverrides.length > 0
+            ? `<div class="list-stack" style="margin-top:10px">${activeOverrides
+                .map(
+                  (o) => `
+                <div class="list-row">
+                  <span><strong>${escapeHtml(o.date)}</strong> · ${escapeHtml(o.kind)} ${o.note ? `(${escapeHtml(o.note)})` : ""}</span>
+                  <button type="button" class="btn small" data-action="cancel-day-override" data-id="${o.id}">Remove</button>
+                </div>
+              `
+                )
+                .join("")}</div>`
+            : ""
+        }
+      </form>
+    `
+    : "";
+
   // Phase 2: Suspect-night badge & missing-data banners
   const suspectNightBanner = trendsBundle.quality.suspect_night.is_suspect
     ? `
@@ -294,6 +438,8 @@ export async function renderHomeView(state: AppState): Promise<string> {
     ${pendingExportBanner}
     ${rolloverBanner}
     ${suggestionBanner}
+    ${zdrBanner}
+    ${fallbackPlanBanner}
     ${suspectNightBanner}
     ${weeklyHumeBanner}
     ${humeEditorHtml}
@@ -301,7 +447,9 @@ export async function renderHomeView(state: AppState): Promise<string> {
 
     <section class="card hero-card">
       <div class="row-between">
-        <span class="badge soft">Training Day · ${escapeHtml(dayStatus.currentTrainingDay)}</span>
+        <span class="badge soft">Training Day · ${escapeHtml(dayStatus.currentTrainingDay)} · ${
+    appMode === "live" ? "Live AI" : "Fixture Mode"
+  }</span>
         <span class="param-key">~${payload.est_minutes} min</span>
       </div>
       <h2 style="margin-top:8px;font-size:1.3rem">${escapeHtml(payload.day_label)}</h2>
@@ -325,10 +473,21 @@ export async function renderHomeView(state: AppState): Promise<string> {
         <button class="btn small" data-action="open-fallback-menu">Fallback Menu</button>
         <button class="btn small" data-action="start-unplanned-workout">Log Unplanned</button>
         <button class="btn small" data-action="rollover-day" data-confirm="0">Start New Day</button>
+        ${
+          appMode === "live" && !hasInProgress
+            ? `<button class="btn small primary" data-action="generate-live-plan" ${state.grokBusy ? "disabled" : ""}>${
+                state.grokBusy ? "Generating…" : needsLiveGeneration ? "Get Live Workout" : "Refresh Live Plan"
+              }</button>`
+            : ""
+        }
+        <button class="btn small" data-action="open-day-override">Day Override</button>
       </div>
     </section>
 
     ${fallbackDrawer}
+    ${dayOverrideDrawer}
+    ${proposalCardHtml}
+    ${advisoryFlagsHtml}
     ${preWorkoutInjuryCard}
 
     ${trendsCard}

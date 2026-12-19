@@ -142,3 +142,51 @@ export async function registerServiceWorker(
     };
   }
 }
+
+/**
+ * CL-49: Disable iOS Safari pinch-and-zoom gestures while preserving normal vertical
+ * scrolling and single-finger interactions (including Priority drag-to-reorder).
+ */
+export function installPinchZoomGuard(target: EventTarget = document): () => void {
+  const preventGesture = (ev: Event) => {
+    ev.preventDefault();
+  };
+  const preventMultiTouchMove = (ev: Event) => {
+    const touchEv = ev as TouchEvent;
+    if (touchEv.touches && touchEv.touches.length > 1) {
+      ev.preventDefault();
+    }
+  };
+
+  target.addEventListener("gesturestart", preventGesture, { passive: false });
+  target.addEventListener("gesturechange", preventGesture, { passive: false });
+  target.addEventListener("gestureend", preventGesture, { passive: false });
+  target.addEventListener("touchmove", preventMultiTouchMove, { passive: false });
+
+  return () => {
+    target.removeEventListener("gesturestart", preventGesture);
+    target.removeEventListener("gesturechange", preventGesture);
+    target.removeEventListener("gestureend", preventGesture);
+    target.removeEventListener("touchmove", preventMultiTouchMove);
+  };
+}
+
+/**
+ * CL-50: Attempts to lock screen orientation to portrait where supported
+ * (safe no-op on Safari/browsers that reject or do not implement orientation.lock).
+ */
+export async function lockPortraitOrientation(
+  screenObj: { orientation?: { lock?: (orientation: string) => Promise<void> } } | undefined =
+    typeof globalThis.screen !== "undefined" ? (globalThis.screen as unknown as { orientation?: { lock?: (orientation: string) => Promise<void> } }) : undefined
+): Promise<boolean> {
+  try {
+    const lockFn = screenObj?.orientation?.lock;
+    if (typeof lockFn === "function") {
+      await lockFn.call(screenObj!.orientation, "portrait");
+      return true;
+    }
+  } catch {
+    // Unsupported or requires fullscreen — CSS landscape overlay covers touch phones.
+  }
+  return false;
+}

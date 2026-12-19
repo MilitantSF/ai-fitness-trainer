@@ -1493,3 +1493,59 @@ summary {
   flex-direction: column;
   gap: 4px;
 }
+
+/* CL-49: Disable pinch-and-zoom & double-tap zoom while preserving vertical scroll & drag-to-reorder */
+html,
+body,
+button,
+a,
+input,
+select,
+textarea,
+label {
+  touch-action: manipulation;
+}
+
+/* CL-50: Portrait-only overlay on touch phones in landscape */
+.portrait-lock-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: var(--bg, #0b1020);
+  color: var(--text, #f8fafc);
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+}
+.portrait-lock-card {
+  max-width: 320px;
+  padding: 24px 20px;
+  border-radius: 16px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.25));
+  background: var(--surface, #111827);
+}
+.portrait-lock-brand {
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent, #38bdf8);
+  margin-bottom: 8px;
+}
+.portrait-lock-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin: 0 0 6px;
+}
+.portrait-lock-sub {
+  font-size: 0.9rem;
+  opacity: 0.8;
+  margin: 0;
+}
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .portrait-lock-overlay {
+    display: flex;
+  }
+}

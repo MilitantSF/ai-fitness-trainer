@@ -59,7 +59,7 @@ export interface WeeklySkeletonDay {
 }
 
 export interface WorkoutPlanPayload {
-  source: "fixture" | "fallback" | "calibration";
+  source: "grok" | "fixture" | "fallback" | "calibration";
   fallback_tier?:
     | "history_menu"
     | "widened_history"

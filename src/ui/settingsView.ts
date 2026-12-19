@@ -16,6 +16,7 @@ import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { getDataQualityStatus } from "../data/trends.ts";
 import { getLatestHumeEntry } from "../data/hume.ts";
 import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
+import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
 import { escapeHtml, type AppState, type SettingsSubmenu } from "./state.ts";
 import { formatHeightFeetInches } from "./profileForm.ts";
 import { renderParametersView } from "./parametersView.ts";
@@ -246,11 +247,32 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     case "integrations":
       return renderSubmenuHeader("Integrations & Private Keys") + `
     <div class="card">
-      <h2>xAI API Key</h2>
+      <div class="row-between">
+        <h2>xAI API Key</h2>
+        <span class="badge ${integrations.app_mode === "live" ? "soft" : ""}">${
+          integrations.app_mode === "live" ? "Live AI Mode" : "Fixture Mode"
+        }</span>
+      </div>
       <p>Your keys are stored encrypted on this phone. They are never shown on screen or included in backups.</p>
-      <dl class="kv-grid">${secretRows}</dl>
+      ${renderXaiApiKeyGuide()}
+      ${
+        integrations.xai_last_error
+          ? `<div class="banner warn" style="margin-top:8px">${escapeHtml(integrations.xai_last_error)}</div>`
+          : ""
+      }
+      <dl class="kv-grid" style="margin-top:8px">
+        ${secretRows}
+        <dt>Zero Data Retention</dt>
+        <dd>${
+          integrations.zdr_confirmed === true
+            ? "Confirmed (header verified)"
+            : integrations.zdr_confirmed === false
+              ? "Not confirmed"
+              : "Not yet checked"
+        }</dd>
+      </dl>
       <form data-form="settings-xai-key" class="btn-row" style="margin-top:10px">
-        <input type="password" name="xai_api_key" placeholder="Replace xAI API key…" autocomplete="off" style="flex:1" />
+        <input type="password" name="xai_api_key" placeholder="Paste or replace xAI API key…" autocomplete="off" style="flex:1" />
         <button type="submit" class="btn small primary">Save Key</button>
         ${
           secretSet.has("xai_api_key")
@@ -259,7 +281,13 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         }
       </form>
       <div class="btn-row">
-        <button class="btn small" data-action="selftest-crypto">Check Key Security</button>
+        <button type="button" class="btn small primary" data-action="test-xai-connection" ${
+          !secretSet.has("xai_api_key") || state.grokBusy ? "disabled" : ""
+        }>${state.grokBusy ? "Testing…" : "Test Connection"}</button>
+        <button type="button" class="btn small" data-action="toggle-app-mode" data-next-mode="${
+          integrations.app_mode === "live" ? "fixture" : "live"
+        }">${integrations.app_mode === "live" ? "Switch to Fixture Mode" : "Switch to Live Mode"}</button>
+        <button type="button" class="btn small" data-action="selftest-crypto">Check Key Security</button>
       </div>
     </div>
     <div class="card">

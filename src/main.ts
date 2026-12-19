@@ -79,6 +79,16 @@ import { buildOuraAuthUrl, disconnectOura, handleOuraOAuthCallback, syncOuraData
 import { importHealthAutoExportJson } from "./data/healthAutoExport.ts";
 import { saveHumeEntry, updateHumeEntry } from "./data/hume.ts";
 import { parseHumeFormData } from "./ui/humeView.ts";
+import { toLocalIsoDate } from "./db/dates.ts";
+import { setAppSetting } from "./data/settingsStore.ts";
+import { testXaiConnection } from "./grok/client.ts";
+import {
+  acknowledgeAdvisoryFlag,
+  addUserDayOverride,
+  cancelDayOverride,
+  decideProposal,
+  generateLiveDailyPlan
+} from "./grok/planEngine.ts";
 import { escapeHtml, formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
 import { combineHeightFeetInches, type ProfileDraft } from "./ui/profileForm.ts";
 import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/profileInteractions.ts";
@@ -1344,7 +1354,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       const logs = await listDebugLogs(state.db);
       const mode = await shareOrDownloadBackup(
         JSON.stringify(logs, null, 2),
-        "fitness-ai-debug-log.json"
+        `fitness-ai-debug-log-${toLocalIsoDate()}.json`
       );
       state.notice = { type: "ok", text: `Debug log ${mode} (${logs.length} entries).` };
     } catch (err) {
@@ -1479,6 +1489,127 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       state.notice = { type: "error", text: err instanceof Error ? err.message : "Could not save Hume entry." };
     }
     await render(root, state);
+  });
+
+  // Phase 3: Test xAI Connection (one-tap switch from fixture -> live mode)
+  root.querySelectorAll<HTMLButtonElement>('[data-action="test-xai-connection"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      state.grokBusy = true;
+      await render(root, state);
+      try {
+        const res = await testXaiConnection(state.db);
+        state.notice = { type: res.ok ? "ok" : "error", text: res.message };
+      } catch (err) {
+        state.notice = { type: "error", text: err instanceof Error ? err.message : "Connection test failed." };
+      } finally {
+        state.grokBusy = false;
+      }
+      await render(root, state);
+    });
+  });
+
+  // Phase 3: Manual toggle between Live AI and Fixture Mode
+  root.querySelector<HTMLButtonElement>('[data-action="toggle-app-mode"]')?.addEventListener("click", async (ev) => {
+    const next = (ev.currentTarget as HTMLButtonElement).dataset.nextMode === "live" ? "live" : "fixture";
+    await setAppSetting(state.db, "app_mode", next);
+    state.notice = {
+      type: "ok",
+      text: next === "live" ? "Switched to Live AI mode." : "Switched to Fixture mode."
+    };
+    await render(root, state);
+  });
+
+  // Phase 3: Dismiss ZDR warning banner
+  root.querySelector<HTMLButtonElement>('[data-action="dismiss-zdr-warning"]')?.addEventListener("click", async () => {
+    await setAppSetting(state.db, "zdr_warning_dismissed", true);
+    await render(root, state);
+  });
+
+  // Phase 3: Generate / Retry Live Grok daily plan
+  root.querySelectorAll<HTMLButtonElement>('[data-action="generate-live-plan"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      state.grokBusy = true;
+      await render(root, state);
+      try {
+        const dayStatus = await getDayBoundaryStatus(state.db);
+        const res = await generateLiveDailyPlan(state.db, dayStatus.currentTrainingDay, { forceRetry: true });
+        state.notice = res.usedFallback
+          ? { type: "warn", text: res.fallbackReason ?? "Live Grok unavailable; fallback served." }
+          : {
+              type: "ok",
+              text:
+                res.advisoryFlagsCount > 0
+                  ? `Live AI plan ready (${res.advisoryFlagsCount} advisory heads-up flag${res.advisoryFlagsCount === 1 ? "" : "s"}).`
+                  : "Live AI workout plan generated and validated."
+            };
+      } catch (err) {
+        state.notice = { type: "error", text: err instanceof Error ? err.message : "Failed to generate live plan." };
+      } finally {
+        state.grokBusy = false;
+      }
+      await render(root, state);
+    });
+  });
+
+  // Phase 3: Acknowledge advisory flag
+  root.querySelectorAll<HTMLButtonElement>('[data-action="ack-advisory-flag"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = Number(btn.dataset.id);
+      if (Number.isFinite(id)) {
+        await acknowledgeAdvisoryFlag(state.db, id);
+      }
+      await render(root, state);
+    });
+  });
+
+  // Phase 3: Approve / Decline day-count proposal
+  root.querySelectorAll<HTMLButtonElement>('[data-action="decide-proposal"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = Number(btn.dataset.id);
+      const decision = btn.dataset.decision === "approved" ? "approved" : "declined";
+      if (Number.isFinite(id)) {
+        await decideProposal(state.db, id, decision);
+        state.notice = {
+          type: "ok",
+          text: decision === "approved" ? "Proposal approved and training days updated." : "Proposal declined and logged."
+        };
+      }
+      await render(root, state);
+    });
+  });
+
+  // Phase 3: User day overrides
+  root.querySelector<HTMLButtonElement>('[data-action="open-day-override"]')?.addEventListener("click", () => {
+    state.dayOverrideFormOpen = true;
+    void render(root, state);
+  });
+  root.querySelectorAll<HTMLButtonElement>('[data-action="close-day-override"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.dayOverrideFormOpen = false;
+      void render(root, state);
+    });
+  });
+  root.querySelector<HTMLFormElement>('[data-form="add-day-override"]')?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget as HTMLFormElement);
+    const kind = String(fd.get("kind")) === "remove_day" ? "remove_day" : "extra_day";
+    const date = String(fd.get("date") ?? "").trim();
+    const note = String(fd.get("note") ?? "").trim() || null;
+    if (date) {
+      await addUserDayOverride(state.db, { kind, date, note });
+      state.notice = { type: "ok", text: `Saved ${kind} override for ${date}.` };
+      state.dayOverrideFormOpen = false;
+    }
+    await render(root, state);
+  });
+  root.querySelectorAll<HTMLButtonElement>('[data-action="cancel-day-override"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = Number(btn.dataset.id);
+      if (Number.isFinite(id)) {
+        await cancelDayOverride(state.db, id);
+      }
+      await render(root, state);
+    });
   });
 }
 

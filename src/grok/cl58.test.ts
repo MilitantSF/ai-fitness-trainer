@@ -159,7 +159,7 @@ describe("CL-58 required initial warm-up opener on major workout days", () => {
     const prompt = renderPromptP2(await getEffectiveParameters(d));
     expect(prompt).toContain("REQUIRED INITIAL WARM-UP (CL-58)");
     expect(prompt).toContain("MUST open with an initial warm-up");
-    expect(prompt).toContain("NOT rest days, cardio-only days, or stretching/mobility-only/recovery days");
+    expect(prompt).toContain("NOT rest days, cardio-only days, stretching/mobility-only/recovery days, or a dedicated Core & Mobility day");
     expect(prompt).toContain("(A) PREFERRED when the user owns cardio equipment (e.g. Rogue Echo Rower)");
     expect(prompt).toContain('{equipment_name: "Rogue Echo Rower", minutes: 5}');
     expect(prompt).toContain("minutes strictly > 0 and <= parameters.rigid.max_warmup_minutes");

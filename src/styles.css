@@ -494,6 +494,18 @@ button.btn:disabled {
   color: var(--muted);
 }
 
+.split-fields {
+  display: grid;
+  gap: 10px;
+  grid-column: 1 / -1;
+}
+
+.split-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .radio-stack {
   display: flex;
   flex-direction: column;

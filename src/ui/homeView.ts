@@ -7,7 +7,10 @@ import {
 } from "../injuries/injuries.ts";
 import { getDayBoundaryStatus } from "../logging/dayBoundary.ts";
 import { listCompletedWorkouts } from "../logging/logger.ts";
-import { buildWeeklyFixtureSkeleton } from "../plans/fixtures.ts";
+import { isStretchOnlyPlan } from "../plans/movementMeta.ts";
+import { loadWeekSchedule } from "../plans/schedule.ts";
+import { isRestDayPayload, isStretchingSessionPayload } from "../plans/stretching.ts";
+import type { WorkoutPlanPayload } from "../plans/types.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import {
   getPendingProposal,
@@ -106,23 +109,21 @@ export async function renderHomeView(state: AppState): Promise<string> {
     listActiveDayOverrides(state.db)
   ]);
 
-  const completedDates = new Set(completedLogs.map((l) => l.date));
-  // CL-47: the strip always reflects the profile's current available training days
-  // (getOrCreateDailyFixturePlan also re-syncs any cached fixture skeleton).
-  const profile = (await state.db.getAll("profile"))[0];
-  const homeGoals = await state.db.getAll("goals");
-  const homeTargetMuscles =
-    (homeGoals.find((g) => g.active && g.is_primary) ?? homeGoals.find((g) => g.active) ?? homeGoals[0])
-      ?.target_muscle_groups ?? [];
-  const skeleton =
-    payload.source === "fixture" || !payload.weekly_skeleton
-      ? buildWeeklyFixtureSkeleton(
-        dayStatus.currentTrainingDay,
-        profile?.available_days_per_week,
-        profile?.preferred_split,
-        homeTargetMuscles
-      )
-      : payload.weekly_skeleton;
+  // The strip shows the week in force: Grok's stored week once generated, otherwise the profile's
+  // schedule, with the user's day overrides applied.
+  const schedule = await loadWeekSchedule(state.db, dayStatus.currentTrainingDay);
+  const skeleton = schedule.days;
+  const stretchPlanIds = new Set(
+    (await state.db.getAll("workout_plans"))
+      .filter((p) => isStretchOnlyPlan(p.plan_json as WorkoutPlanPayload | null))
+      .map((p) => p.id)
+  );
+  // An optional stretching session does not check off a training day.
+  const completedDates = new Set(
+    completedLogs
+      .filter((l) => !(l.counts_as_training === false || (l.plan_id !== null && stretchPlanIds.has(l.plan_id))))
+      .map((l) => l.date)
+  );
 
   // Pending end-of-workout export banner (§4.5, §5.4)
   const pendingExportBanner = state.pendingWorkoutExport
@@ -232,23 +233,17 @@ export async function renderHomeView(state: AppState): Promise<string> {
   const hasInProgress = state.activeSession !== null;
 
   // CL-51: rest-day vs optional stretching/mobility vs normal training day.
-  const isRestDay = payload.session_type === "rest" || payload.exercises.length === 0;
-  const isStretchSession =
-    !isRestDay && (payload.session_type === "mobility" || payload.session_type === "recovery");
+  const isRestDay = isRestDayPayload(payload);
+  const isStretchSession = !isRestDay && isStretchingSessionPayload(payload);
+  const isScheduledRest =
+    skeleton.find((d) => d.date === dayStatus.currentTrainingDay)?.day_kind === "rest";
   const modeLabel = appMode === "live" ? "Live AI" : "Fixture Mode";
   const heroBadge = isRestDay
     ? "Rest Day"
     : isStretchSession
       ? "Mobility &amp; Stretching"
       : "Training Day";
-  const plannedTrainingDaysThisWeek = skeleton.filter((d) => d.day_kind === "training").length;
-  const extraOverridesThisWeek =
-    skeleton.length > 0
-      ? activeOverrides.filter(
-          (o) => o.kind === "extra_day" && o.date >= skeleton[0]!.date && o.date <= skeleton[skeleton.length - 1]!.date
-        ).length
-      : 0;
-  const trainingDaysThisWeek = plannedTrainingDaysThisWeek + extraOverridesThisWeek;
+  const trainingDaysThisWeek = skeleton.filter((d) => d.day_kind !== "rest").length;
   const exerciseSummary = payload.exercises
     .map(
       (ex) => `
@@ -327,9 +322,13 @@ export async function renderHomeView(state: AppState): Promise<string> {
       <div class="banner warn" role="status">
         <div class="banner-row">
           <strong>Fallback Workout Active</strong>
-          <button type="button" class="btn small primary" data-action="generate-live-plan" ${state.grokBusy ? "disabled" : ""}>${
-            state.grokBusy ? "Retrying…" : "Retry Live Grok"
-          }</button>
+          ${
+            isScheduledRest
+              ? ""
+              : `<button type="button" class="btn small primary" data-action="generate-live-plan" ${state.grokBusy ? "disabled" : ""}>${
+                  state.grokBusy ? "Retrying…" : "Retry Live Grok"
+                }</button>`
+          }
         </div>
         <p>Live AI plan was unavailable or rejected by guardrails. You can start this safe fallback right away or retry.</p>
       </div>
@@ -558,6 +557,11 @@ export async function renderHomeView(state: AppState): Promise<string> {
             ? `<div class="warmup-opener" data-home-warmup style="margin-bottom:8px"><span class="badge soft">Warm-up</span> <strong>Start with lighter warm-up sets</strong> <span class="param-key">on your opening lift before the working sets</span></div>`
             : ""
       }
+      ${
+        payload.cardio_session
+          ? `<p data-home-cardio><strong>Cardio: ${escapeHtml(payload.cardio_session.equipment_name)} · ${payload.cardio_session.minutes} min</strong> <span class="param-key">${escapeHtml(payload.cardio_session.effort)} effort</span></p>`
+          : ""
+      }
       <ul class="summary-list">${exerciseSummary}</ul>
       <div class="btn-row" style="margin-top:14px">
         ${
@@ -587,7 +591,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
         <button class="btn small" data-action="start-unplanned-workout">Log Unplanned</button>
         <button class="btn small" data-action="rollover-day" data-confirm="0">Start New Day</button>
         ${
-          appMode === "live" && !hasInProgress
+          appMode === "live" && !hasInProgress && !isScheduledRest
             ? `<button class="btn small primary" data-action="generate-live-plan" ${state.grokBusy ? "disabled" : ""}>${
                 state.grokBusy ? "Generating…" : needsLiveGeneration ? "Get Live Workout" : "Refresh Live Plan"
               }</button>`

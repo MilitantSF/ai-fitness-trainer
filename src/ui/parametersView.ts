@@ -85,7 +85,9 @@ export async function renderParametersView(state: AppState): Promise<string> {
           </div>
           <div class="param-meta">
             Default: ${def.default_value} ${escapeHtml(def.unit)} (${def.default_on ? "On" : "Off"}) ·
-            Bounds: ${def.min_value}–${def.max_value} (${def.value_type})
+            Bounds: ${def.min_value}–${def.max_value} (${def.value_type})${
+              def.key === "min_training_days" ? " · Can't be more than your training days per week" : ""
+            }
           </div>
           ${
             msg

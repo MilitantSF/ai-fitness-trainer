@@ -23,6 +23,7 @@ import type {
 } from "./db/enums.ts";
 import { appendDebugLog, listDebugLogs, pruneDebugLog } from "./debug-log/logger.ts";
 import { addInjury, rateInjury, updateInjuryStatus } from "./injuries/injuries.ts";
+import { upgradeStoredData } from "./db/upgrade.ts";
 import { getDayBoundaryStatus, rolloverTrainingDay } from "./logging/dayBoundary.ts";
 import {
   addMovementToSession,
@@ -31,6 +32,7 @@ import {
   getInProgressWorkout,
   hasPendingWorkoutExport,
   loadWorkoutSession,
+  markSessionCardioDone,
   markSessionWarmupDone,
   startWorkoutSession,
   syncSessionToCatalog,
@@ -44,7 +46,7 @@ import {
   saveGoalStep,
   saveOnboardingStepNumber,
   saveProfileStep,
-  savePreferredSplit,
+  saveSchedule,
   softRemoveEquipment
 } from "./onboarding/service.ts";
 import {
@@ -96,8 +98,8 @@ import {
 } from "./grok/planEngine.ts";
 import { applyFixtureStretchingSession } from "./plans/stretching.ts";
 import { escapeHtml, formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
-import { getSplitDefinition } from "./plans/splits.ts";
-import { combineHeightFeetInches, type ProfileDraft } from "./ui/profileForm.ts";
+import { pendingScheduleChange } from "./plans/schedule.ts";
+import { combineHeightFeetInches, formatShortDate, parseLayout, type ProfileDraft } from "./ui/profileForm.ts";
 import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/profileInteractions.ts";
 import { wireSplitSelector } from "./ui/profileForm.ts";
 import { parsePriorityOrder } from "./onboarding/goals.ts";
@@ -122,9 +124,11 @@ async function bootstrap(): Promise<void> {
   if (!root) return;
 
   const db = await FitnessDb.open();
-  const { profile } = await seedParametersAndProfile(db);
+  await seedParametersAndProfile(db);
   await pruneDebugLog(db);
   await ensureDailySnapshot(db);
+  await upgradeStoredData(db);
+  const profile = (await db.getAll("profile"))[0]!;
 
   const [welcomeResp, exportResp, savedStep, activeSession, pendingExport, persistence] =
     await Promise.all([
@@ -559,7 +563,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       weight_lb: String(fd.get("weight_lb") ?? ""),
       sex: String(fd.get("sex") ?? ""),
       available_days_per_week: String(fd.get("available_days_per_week") ?? ""),
-      preferred_split: String(fd.get("preferred_split") ?? "")
+      preferred_split: String(fd.get("preferred_split") ?? ""),
+      weekday_layout: String(fd.get("weekday_layout") ?? "")
     };
     try {
       const weightRaw = draft.weight_lb.trim();
@@ -572,7 +577,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         weight_lb: weightRaw ? Number(weightRaw) : null,
         sex: (draft.sex || "unspecified") as SexValue,
         available_days_per_week: availRaw ? Number(availRaw) : null,
-        ...(draft.preferred_split ? { preferred_split: draft.preferred_split } : {})
+        ...(draft.preferred_split ? { preferred_split: draft.preferred_split } : {}),
+        weekday_layout: parseLayout(draft.weekday_layout)
       });
       state.onboardingStep = 3;
       await saveOnboardingStepNumber(state.db, 3);
@@ -905,6 +911,12 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
   root.querySelector<HTMLButtonElement>('[data-action="complete-warmup"]')?.addEventListener("click", async () => {
     if (!state.activeSession?.log.id) return;
     await markSessionWarmupDone(state.db, state.activeSession.log.id);
+    await render(root, state);
+  });
+
+  root.querySelector<HTMLButtonElement>('[data-action="complete-cardio"]')?.addEventListener("click", async () => {
+    if (!state.activeSession?.log.id) return;
+    await markSessionCardioDone(state.db, state.activeSession.log.id);
     await render(root, state);
   });
 
@@ -1303,6 +1315,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       await restoreFromBackupJson(state.db, state.pendingRestoreJson);
       state.pendingRestoreJson = null;
       state.pendingRestoreFilename = null;
+      await seedParametersAndProfile(state.db);
+      await upgradeStoredData(state.db);
       await refreshParameters(state);
       const profiles = await state.db.getAll("profile");
       state.onboardingCompleted = profiles[0]?.onboarding_completed_at !== null;
@@ -1649,13 +1663,27 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     await render(root, state);
   });
 
-  // CL-52: Settings → Profile & Goals quick-change Training Split
-  root.querySelector<HTMLSelectElement>('[data-action="change-preferred-split"]')?.addEventListener("change", async (ev) => {
-    const key = (ev.currentTarget as HTMLSelectElement).value;
-    const updated = await savePreferredSplit(state.db, key);
-    await syncCachedFixtureSkeletonsToProfile(state.db);
-    const def = getSplitDefinition(updated.available_days_per_week, updated.preferred_split);
-    state.notice = { type: "ok", text: "Training Split set to " + def.label + "." };
+  // CL-52: Settings → Profile & Goals schedule (split add-ons and weekdays)
+  root.querySelector<HTMLFormElement>('[data-form="settings-schedule"]')?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget as HTMLFormElement);
+    try {
+      await saveSchedule(state.db, {
+        preferred_split: String(fd.get("preferred_split") ?? ""),
+        weekday_layout: parseLayout(String(fd.get("weekday_layout") ?? ""))
+      });
+      await syncCachedFixtureSkeletonsToProfile(state.db);
+      const today = (await getDayBoundaryStatus(state.db)).currentTrainingDay;
+      const change = await pendingScheduleChange(state.db, today);
+      state.notice = {
+        type: "ok",
+        text: change
+          ? `Schedule saved. This week stays as planned; the new layout starts Monday, ${formatShortDate(change.starts_on)}.`
+          : "Schedule saved."
+      };
+    } catch (err) {
+      state.notice = { type: "error", text: err instanceof Error ? err.message : "Could not save your schedule." };
+    }
     await render(root, state);
   });
 
@@ -1686,9 +1714,11 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       const decision = btn.dataset.decision === "approved" ? "approved" : "declined";
       if (Number.isFinite(id)) {
         await decideProposal(state.db, id, decision);
+        const saved = await state.db.get("plan_proposals", id);
+        await syncCachedFixtureSkeletonsToProfile(state.db);
         state.notice = {
           type: "ok",
-          text: decision === "approved" ? "Proposal approved and training days updated." : "Proposal declined and logged."
+          text: decision === "approved" ? `Proposal approved. It ${saved?.applied_at ? "is active now" : `starts ${saved?.effective_start_date ?? "on its start date"}`}.` : "Proposal declined and logged."
         };
       }
       await render(root, state);
@@ -1714,7 +1744,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     const note = String(fd.get("note") ?? "").trim() || null;
     if (date) {
       await addUserDayOverride(state.db, { kind, date, note });
-      state.notice = { type: "ok", text: `Saved ${kind} override for ${date}.` };
+      state.notice = { type: "ok", text: kind === "extra_day" ? `Extra training day added for ${date}.` : `${date} is now a rest day.` };
       state.dayOverrideFormOpen = false;
     }
     await render(root, state);

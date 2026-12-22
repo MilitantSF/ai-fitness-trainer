@@ -15,8 +15,9 @@ import {
   MAX_TARGET_MUSCLE_GROUPS,
   normalizeGoalRecord
 } from "../onboarding/goals.ts";
-import { defaultProfileDraft, renderHeightWheel, renderSplitSelector } from "./profileForm.ts";
+import { defaultProfileDraft, renderHeightWheel, parseLayout, renderSplitFields, renderWeekLockNote } from "./profileForm.ts";
 import { hasSecret } from "../secrets/store.ts";
+import { isWeekLocked, pendingScheduleChange } from "../plans/schedule.ts";
 import { getOuraRedirectUri } from "../data/oura.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
@@ -121,8 +122,11 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         weight_lb: latestWeight,
         sex: profile?.sex,
         available_days_per_week: profile?.available_days_per_week,
-        preferred_split: profile?.preferred_split
+        preferred_split: profile?.preferred_split,
+        weekday_layout: profile?.weekday_layout
       });
+    const splitTargets = normalizeGoalRecord(await getActivePrimaryGoal(state.db)).target_muscle_groups;
+    const weekChange = profile ? await pendingScheduleChange(state.db, profile.current_training_day) : null;
     const err = state.profileError;
 
     body = `
@@ -154,8 +158,14 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           </label>
           <label>Available training days / week (3–6)
             <input type="number" name="available_days_per_week" min="3" max="6" step="1" value="${escapeHtml(draft.available_days_per_week)}" />
-          </label>${renderSplitSelector(draft.available_days_per_week, draft.preferred_split)}
+          </label>${renderSplitFields({
+            days: draft.available_days_per_week,
+            split: draft.preferred_split,
+            layout: parseLayout(draft.weekday_layout),
+            targets: splitTargets
+          })}
         </div>
+        ${state.onboardingCompleted ? renderWeekLockNote(weekChange, await isWeekLocked(state.db, profile!.current_training_day)) : ""}
         <div class="btn-row nav-actions">
           <button type="button" class="btn" data-action="onb-goto" data-step="1">← Back</button>
           <button type="submit" class="btn primary">Save &amp; Continue →</button>

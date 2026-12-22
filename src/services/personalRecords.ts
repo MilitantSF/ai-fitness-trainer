@@ -23,6 +23,7 @@ import type {
   LoggedSetRecord,
   WorkoutLogRecord
 } from "../db/schema.ts";
+import { isMobilityMovement, isStretchOnlyPlan } from "../plans/movementMeta.ts";
 import type { PlannedExercise, WorkoutPlanPayload } from "../plans/types.ts";
 
 export type PrCategory = "upper" | "lower" | "core" | "cardio";
@@ -319,6 +320,8 @@ function collect(data: PrSourceData, includeInProgress: boolean): EligibleEntry[
     const log = logsById.get(m.log_id);
     if (!log) continue;
     if (!includeInProgress && log.state === "in_progress") continue;
+    // Stretching and mobility work has no records to beat.
+    if (log.counts_as_training === false || isMobilityMovement(m.movement_name, m.movement_pattern)) continue;
     const key = m.movement_key || normalizeMovementKey(m.movement_name);
     for (const s of setsByMov.get(m.id) ?? []) {
       if (!isPrEligibleSet(s, m.skipped)) continue;
@@ -462,7 +465,20 @@ export async function loadPrSourceData(db: FitnessDb): Promise<PrSourceData> {
       if (key) groupsByMovementKey.set(key, ex.primary_groups);
     }
   }
-  return { logs, movements, sets, cardio, groupsByMovementKey };
+  // What was logged wins over what was planned.
+  for (const m of movements) {
+    if (m.primary_groups && m.primary_groups.length > 0) {
+      groupsByMovementKey.set(m.movement_key || normalizeMovementKey(m.movement_name), m.primary_groups);
+    }
+  }
+  // Sessions logged before this was recorded take it from their plan.
+  const stretchPlans = new Set(plans.filter((p) => isStretchOnlyPlan(p.plan_json as WorkoutPlanPayload)).map((p) => p.id));
+  const markedLogs = logs.map((l) =>
+    l.counts_as_training === undefined && l.plan_id !== null && stretchPlans.has(l.plan_id)
+      ? { ...l, counts_as_training: false }
+      : l
+  );
+  return { logs: markedLogs, movements, sets, cardio, groupsByMovementKey };
 }
 
 export async function loadPrBadgeIndex(db: FitnessDb): Promise<PrBadgeIndex> {

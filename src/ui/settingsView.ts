@@ -18,8 +18,9 @@ import { getLatestHumeEntry } from "../data/hume.ts";
 import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
 import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
 import { escapeHtml, type AppState, type SettingsSubmenu } from "./state.ts";
-import { formatHeightFeetInches } from "./profileForm.ts";
-import { getSplitDefinition, getSplitOptionsForDays } from "../plans/splits.ts";
+import { formatHeightFeetInches, renderSplitFields, renderWeekLockNote } from "./profileForm.ts";
+import { isWeekLocked, pendingScheduleChange } from "../plans/schedule.ts";
+import { getSplitDefinition } from "../plans/splits.ts";
 import { renderParametersView } from "./parametersView.ts";
 import { renderAddEquipmentForm, renderEquipmentList } from "./equipmentPresetControls.ts";
 
@@ -80,6 +81,15 @@ export async function renderSettingsView(state: AppState): Promise<string> {
 
   const profile = profiles[0];
   const normalizedGoal = goal ? normalizeGoalRecord(goal) : null;
+  const [weekLocked, weekChange] = await Promise.all([
+    isWeekLocked(state.db, dayStatus.currentTrainingDay),
+    pendingScheduleChange(state.db, dayStatus.currentTrainingDay)
+  ]);
+  const splitTargets = normalizedGoal?.target_muscle_groups ?? [];
+  const activeSplit = getSplitDefinition(profile?.available_days_per_week, profile?.preferred_split, {
+    targets: splitTargets,
+    layout: profile?.weekday_layout
+  });
   const dailySnapshots = snapshots.filter((s) => s.kind === "daily");
   const secretSet = new Set(storedSecrets);
 
@@ -188,7 +198,9 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <dt>Training Days per Week</dt>
         <dd>${profile?.available_days_per_week ?? "Not set"}</dd>
         <dt>Training Split</dt>
-        <dd data-active-split>${escapeHtml(getSplitDefinition(profile?.available_days_per_week, profile?.preferred_split).label)}</dd>
+        <dd data-active-split>${escapeHtml(activeSplit.label)}</dd>
+        <dt>Training Weekdays</dt>
+        <dd data-active-weekdays>${escapeHtml(activeSplit.description)}</dd>
         <dt>Training Priorities</dt>
         <dd>${
           normalizedGoal
@@ -226,21 +238,21 @@ export async function renderSettingsView(state: AppState): Promise<string> {
             : "None"
         }</dd>
       </dl>
-      <p class="muscle-helper" data-target-muscle-helper>Target Muscle Focus: each selected target muscle group is scheduled for <strong>2× per week</strong> (spaced by the rest rule, whenever recovery and injuries allow). No muscle group is trained hard more than 2× per week. Change targets with Edit Priorities.</p>
+      <p class="muscle-helper" data-target-muscle-helper>Target Muscle Focus: each selected target muscle group is scheduled for <strong>2× per week</strong> (spaced by the rest rule, whenever recovery and injuries allow). On 3 days a week, automatic weekdays shift to make room for both sessions. No muscle group is trained hard more than 2× per week. Change targets with Edit Priorities.</p>
       <dl class="kv-grid">
                 <dt>Open Training Day</dt>
         <dd>${escapeHtml(dayStatus.currentTrainingDay)} (${dayStatus.hoursElapsed}h)</dd>
       </dl>
-      <label class="settings-split-quick" style="display:block;margin-top:10px">Change Training Split
-        <select data-action="change-preferred-split" aria-label="Training Split">
-          ${getSplitOptionsForDays(profile?.available_days_per_week)
-            .map((o) => {
-              const active = getSplitDefinition(profile?.available_days_per_week, profile?.preferred_split).key;
-              return '<option value="' + escapeHtml(o.key) + '" ' + (o.key === active ? "selected" : "") + '>' + escapeHtml(o.label) + "</option>";
-            })
-            .join("")}
-        </select>
-      </label>
+      <form data-form="settings-schedule" class="form-grid" style="margin-top:10px">
+        ${renderSplitFields({
+          days: profile?.available_days_per_week,
+          split: profile?.preferred_split,
+          layout: profile?.weekday_layout,
+          targets: splitTargets
+        })}
+        ${renderWeekLockNote(weekChange, weekLocked)}
+        <button type="submit" class="btn small primary">Save Schedule</button>
+      </form>
       <div class="btn-row">
         <button class="btn small" data-action="revisit-onb" data-step="2">Edit Profile</button>
         <button class="btn small" data-action="revisit-onb" data-step="3">Edit Priorities</button>

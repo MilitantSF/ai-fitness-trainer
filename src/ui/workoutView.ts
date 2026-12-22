@@ -1,5 +1,5 @@
 import { getLastMovementRecord } from "../catalog/catalog.ts";
-import { getSessionWarmup } from "../logging/logger.ts";
+import { getSessionCardio, getSessionWarmup } from "../logging/logger.ts";
 import { BODY_AREAS, LOAD_BASES, STOP_REASONS } from "../db/enums.ts";
 import { BODY_AREA_LABELS } from "../injuries/injuries.ts";
 import { escapeHtml, formatRestTime, type AppState } from "./state.ts";
@@ -50,6 +50,26 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
       </div>
     `
       : "";
+
+  const cardioState = session.log.id !== undefined ? await getSessionCardio(state.db, session.log.id) : null;
+  const cardioCard = cardioState?.cardio
+    ? `
+      <div class="card" data-workout-cardio>
+        <div class="row-between">
+          <div>
+            <span class="badge soft">Cardio</span>
+            <h3 style="margin-top:6px">${escapeHtml(cardioState.cardio.equipment_name)} · ${cardioState.cardio.minutes} min</h3>
+            <div class="param-key">${escapeHtml(cardioState.cardio.effort)} effort</div>
+          </div>
+          ${
+            cardioState.done
+              ? '<span class="badge ok">✓ Cardio done</span>'
+              : `<button class="btn small primary" data-action="complete-cardio" data-log-id="${session.log.id}">Mark Cardio Done</button>`
+          }
+        </div>
+      </div>
+    `
+    : "";
 
   const movementCards: string[] = [];
   for (const item of session.movements) {
@@ -282,6 +302,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
     </div>
     ${warmupCard}
     ${movementCards.join("")}
+    ${cardioCard}
     ${addMovementForm}
     ${finishCard}
   `;

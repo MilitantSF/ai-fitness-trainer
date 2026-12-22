@@ -1,9 +1,22 @@
 import { DEFAULT_AVAILABLE_DAYS_PER_WEEK } from "../onboarding/service.ts";
 import { escapeHtml } from "./state.ts";
+import { COVERAGE_GROUP_LABELS } from "../onboarding/goals.ts";
+import type { CoverageGroup } from "../db/enums.ts";
+import { buildWeeklyFixtureSkeleton, targetsBelowTwice } from "../plans/schedule.ts";
 import {
-  getSplitOptionsForDays,
+  SPLIT_ADDONS,
+  SPLIT_ADDON_LABELS,
+  WEEKDAYS,
+  automaticLayout,
+  buildSplitKey,
+  getSplitDefinition,
+  layoutProblem,
+  normalizeSplitDayCount,
+  parseSplitAddons,
   resolvePreferredSplit,
-  splitAfterDaysChange
+  sessionNames,
+  type SplitAddon,
+  type Weekday
 } from "../plans/splits.ts";
 
 /** Raw Profile step values as entered, kept as strings so nothing is lost on a validation error (CL-13). */
@@ -16,6 +29,8 @@ export interface ProfileDraft {
   sex: string;
   available_days_per_week: string;
   preferred_split?: string;
+  /** Comma-separated weekdays in session order, or "" for automatic. */
+  weekday_layout?: string;
 }
 
 export const HEIGHT_FEET_MIN = 4;
@@ -52,6 +67,7 @@ export function defaultProfileDraft(input: {
   sex?: string | null;
   available_days_per_week?: number | null;
   preferred_split?: string | null;
+  weekday_layout?: readonly string[] | null;
 }): ProfileDraft {
   const h = splitHeightInches(input.height_in);
   const sex = input.sex === "male" || input.sex === "female" ? input.sex : "";
@@ -66,7 +82,8 @@ export function defaultProfileDraft(input: {
     preferred_split: resolvePreferredSplit(
       input.available_days_per_week ?? DEFAULT_AVAILABLE_DAYS_PER_WEEK,
       input.preferred_split
-    )
+    ),
+    weekday_layout: (input.weekday_layout ?? []).join(",")
   };
 }
 
@@ -117,43 +134,140 @@ export function renderHeightWheel(feet: string, inches: string): string {
   `;
 }
 
-/** CL-52: Training Split selector showing only the options for the selected training days per week. */
-export function renderSplitSelector(days: string | number | null | undefined, selected: string | null | undefined): string {
-  const n = Number(days);
-  const dayCount = Number.isFinite(n) && n > 0 ? n : DEFAULT_AVAILABLE_DAYS_PER_WEEK;
-  const key = resolvePreferredSplit(dayCount, selected);
-  const options = getSplitOptionsForDays(dayCount)
-    .map(
-      (o) =>
-        '<option value="' + escapeHtml(o.key) + '" ' + (o.key === key ? "selected" : "") + '>' + escapeHtml(o.label) +
-          (o.key === "adaptive" ? "" : " — " + escapeHtml(o.description)) +
-        "</option>"
-    )
-    .join("");
-  return '<label data-split-field>Training Split<select name="preferred_split" data-split-select>' + options + '</select></label>';
+export interface SplitFieldsInput {
+  days: string | number | null | undefined;
+  split: string | null | undefined;
+  /** Weekday per session, or null/empty for automatic days. */
+  layout?: readonly string[] | null;
+  targets?: readonly CoverageGroup[];
 }
 
-/** CL-52: repopulate split options in place when Training Days per Week changes (keeps other typed values). */
+const WEEKDAY_NAMES: Record<Weekday, string> = {
+  mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday"
+};
+
+export function parseLayout(raw: string | null | undefined): string[] | null {
+  const parts = (raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return parts.length > 0 ? parts : null;
+}
+
+/**
+ * CL-52: training split and weekday controls. PPL is always the base, so 3 and 6 days show a
+ * plain summary, and 4 and 5 days add a menu for each extra day.
+ */
+export function renderSplitFields(input: SplitFieldsInput): string {
+  const n = normalizeSplitDayCount(Number(input.days) || DEFAULT_AVAILABLE_DAYS_PER_WEEK);
+  const key = resolvePreferredSplit(n, input.split);
+  const addons = parseSplitAddons(key) ?? [];
+  const targets = input.targets ?? [];
+  const custom = input.layout && input.layout.length === n ? [...input.layout] : null;
+  const problem = custom ? layoutProblem(n, custom) : null;
+  const def = getSplitDefinition(n, key, { targets, layout: custom });
+  const auto = getSplitDefinition(n, key, { targets });
+
+  const addonMenus = addons
+    .map(
+      (a, i) =>
+        `<label>Day ${i + 4} add-on<select data-addon="${i}" aria-label="Day ${i + 4} add-on">${SPLIT_ADDONS.map(
+          (o) => `<option value="${o}" ${o === a ? "selected" : ""}>${escapeHtml(SPLIT_ADDON_LABELS[o])}</option>`
+        ).join("")}</select></label>`
+    )
+    .join("");
+  const names = sessionNames(n, key);
+  const dayMenus = custom
+    ? names
+        .map(
+          (name, i) =>
+            `<label>${escapeHtml(name)}<select data-session-day="${i}" aria-label="${escapeHtml(name)} day">${WEEKDAYS.map(
+              (wd) => `<option value="${wd}" ${custom[i] === wd ? "selected" : ""}>${WEEKDAY_NAMES[wd]}</option>`
+            ).join("")}</select></label>`
+        )
+        .join("")
+    : "";
+  const short = problem
+    ? []
+    : targetsBelowTwice(buildWeeklyFixtureSkeleton("2026-01-05", n, key, targets, custom), targets);
+
+  return `<div class="split-fields" data-split-field data-days="${n}" data-targets="${targets.join(",")}">
+    <input type="hidden" name="preferred_split" value="${escapeHtml(key)}" />
+    <input type="hidden" name="weekday_layout" value="${custom ? custom.join(",") : ""}" />
+    <div class="split-summary"><span class="field-label">Training Split</span>
+      <strong data-split-label>${escapeHtml(def.label)}</strong>
+      ${problem ? "" : `<span class="param-key" data-split-summary>${escapeHtml(def.description)}</span>`}
+    </div>
+    ${addonMenus}
+    <label>Training weekdays<select data-layout-mode aria-label="Training weekdays">
+      <option value="auto" ${custom ? "" : "selected"}>Automatic (${escapeHtml(auto.description.replace(/: [^,]+/g, ""))})</option>
+      <option value="custom" ${custom ? "selected" : ""}>Choose my days</option>
+    </select></label>
+    ${dayMenus}
+    ${problem ? `<p class="inline-error" role="alert" data-layout-problem>${escapeHtml(problem)}</p>` : ""}
+    ${
+      short.length > 0
+        ? `<p class="param-key" data-layout-note>With these days, ${escapeHtml(
+            short.map((g) => COVERAGE_GROUP_LABELS[g]).join(" and ")
+          )} fits one hard session a week instead of two.${custom ? " Automatic days fit more." : ""}</p>`
+        : ""
+    }
+  </div>`;
+}
+
+/** Keeps the split controls in step with each other and with the days-per-week field. */
 export function wireSplitSelector(root: HTMLElement): void {
-  const form = root.querySelector<HTMLFormElement>('[data-form="onb-profile"]');
-  if (!form) return;
-  const daysInput = form.querySelector<HTMLInputElement>('input[name="available_days_per_week"]');
-  const select = form.querySelector<HTMLSelectElement>("select[data-split-select]");
-  if (!daysInput || !select) return;
-  let lastDays = daysInput.value;
-  const refresh = () => {
-    const raw = daysInput.value.trim();
-    const n = Number(raw);
-    if (!raw || !Number.isInteger(n) || n < 3 || n > 6) return;
-    if (raw === lastDays) return;
-    lastDays = raw;
-    const next = splitAfterDaysChange(n, select.value);
-    const tmp = document.createElement("div");
-    tmp.innerHTML = renderSplitSelector(n, next);
-    const fresh = tmp.querySelector<HTMLSelectElement>("select[data-split-select]");
-    if (fresh) select.innerHTML = fresh.innerHTML;
-    select.value = next;
-  };
-  daysInput.addEventListener("input", refresh);
-  daysInput.addEventListener("change", refresh);
+  root.querySelectorAll<HTMLElement>("[data-split-field]").forEach((field) => {
+    const form = field.closest("form");
+    if (!form) return;
+    const daysInput = form.querySelector<HTMLInputElement>('input[name="available_days_per_week"]');
+    const redraw = (days: string, addons: SplitAddon[], layout: string[] | null) => {
+      const current = form.querySelector<HTMLElement>("[data-split-field]");
+      if (!current) return;
+      const targets = (current.dataset.targets ?? "").split(",").filter(Boolean) as CoverageGroup[];
+      const tmp = document.createElement("div");
+      tmp.innerHTML = renderSplitFields({ days, split: buildSplitKey(Number(days), addons), layout, targets });
+      const fresh = tmp.querySelector<HTMLElement>("[data-split-field]");
+      if (fresh) current.replaceWith(fresh);
+    };
+    const read = () => {
+      const current = form.querySelector<HTMLElement>("[data-split-field]")!;
+      const pick = (sel: string) => [...current.querySelectorAll<HTMLSelectElement>(sel)].map((s) => s.value);
+      const mode = current.querySelector<HTMLSelectElement>("[data-layout-mode]")?.value;
+      const days = current.dataset.days ?? "3";
+      const addons = pick("select[data-addon]") as SplitAddon[];
+      const targets = (current.dataset.targets ?? "").split(",").filter(Boolean) as CoverageGroup[];
+      const chosen = pick("select[data-session-day]");
+      // Switching to custom starts from the automatic days.
+      return { days, addons, layout: mode === "custom" ? (chosen.length > 0 ? chosen : automaticLayout(Number(days), targets)) : null };
+    };
+    form.addEventListener("change", (ev) => {
+      if (!(ev.target as HTMLElement).closest("[data-split-field]")) return;
+      const { days, addons, layout } = read();
+      redraw(days, addons, layout);
+    });
+    const onDays = () => {
+      const n = Number(daysInput!.value);
+      if (!Number.isInteger(n) || n < 3 || n > 6) return;
+      const { days, addons } = read();
+      // The day count changes how many sessions there are, so weekday choices start over.
+      if (String(n) !== days) redraw(String(n), addons, null);
+    };
+    daysInput?.addEventListener("input", onDays);
+    daysInput?.addEventListener("change", onDays);
+  });
+}
+
+/** Tells the user when a schedule edit starts. Empty when edits apply right away. */
+export function renderWeekLockNote(
+  change: { starts_on: string; label: string; description: string } | null,
+  locked: boolean
+): string {
+  if (!locked) return "";
+  return `<p class="muscle-helper" data-week-lock>This week is already planned, so its days stay as they are. ${
+    change
+      ? `Your new layout starts Monday, ${escapeHtml(formatShortDate(change.starts_on))}: ${escapeHtml(change.description)}.`
+      : "Changes to your split or weekdays start next Monday."
+  }</p>`;
+}
+
+export function formatShortDate(iso: string): string {
+  return new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }

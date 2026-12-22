@@ -20,7 +20,8 @@ import {
   priorityOrderFromPrimary
 } from "./goals.ts";
 import type { EquipmentRecord, GoalRecord, ProfileRecord } from "../db/schema.ts";
-import { resolvePreferredSplit } from "../plans/splits.ts";
+import { capMinTrainingDays } from "../parameters/engine.ts";
+import { layoutProblem, resolvePreferredSplit } from "../plans/splits.ts";
 
 export const ONBOARDING_STEP_KEY = "onboarding_current_step";
 
@@ -36,6 +37,16 @@ export interface ProfileStepInput {
   experience?: string | null;
   /** CL-52: preferred split key; resolved against the saved days/week. Omit to keep the stored value. */
   preferred_split?: string | null;
+  /** Weekday per session, or null for automatic. Omit to keep the stored value. */
+  weekday_layout?: string[] | null;
+}
+
+/** Checks a weekday choice against the split. Null means automatic days. */
+function checkedLayout(days: number | null, layout: readonly string[] | null | undefined): string[] | null {
+  if (!layout || layout.length === 0) return null;
+  const problem = layoutProblem(days, layout);
+  if (problem) throw new Error(problem);
+  return [...layout];
 }
 
 /** CL-12: default available training days per week (matches min_training_days = 3). */
@@ -144,7 +155,16 @@ export async function saveProfileStep(
     input.preferred_split !== undefined ? input.preferred_split : existing.preferred_split
   );
 
+  // A stored choice made for another day count no longer fits, so it returns to automatic.
+  updated.weekday_layout =
+    input.weekday_layout !== undefined
+      ? checkedLayout(updated.available_days_per_week, input.weekday_layout)
+      : existing.weekday_layout && layoutProblem(updated.available_days_per_week, existing.weekday_layout) === null
+        ? existing.weekday_layout
+        : null;
+
   await db.put("profile", updated);
+  await capMinTrainingDays(db, updated.available_days_per_week);
 
   if (input.weight_lb !== undefined && input.weight_lb !== null) {
     await db.add("body_metrics", {
@@ -394,13 +414,20 @@ export async function completeOnboarding(
   return updated;
 }
 
-/** CL-52: quick-change the preferred training split from Settings → Profile & Goals. */
-export async function savePreferredSplit(db: FitnessDb, key: string): Promise<ProfileRecord> {
+/**
+ * CL-52: saves the split and weekday choices from Settings → Profile & Goals. A week that is
+ * already generated keeps its own copy of the schedule, so edits show up from next Monday.
+ */
+export async function saveSchedule(
+  db: FitnessDb,
+  input: { preferred_split: string; weekday_layout: string[] | null }
+): Promise<ProfileRecord> {
   const existing = (await db.getAll("profile"))[0];
   if (!existing) throw new Error("Profile not seeded yet.");
   const updated: ProfileRecord = {
     ...existing,
-    preferred_split: resolvePreferredSplit(existing.available_days_per_week, key)
+    preferred_split: resolvePreferredSplit(existing.available_days_per_week, input.preferred_split),
+    weekday_layout: checkedLayout(existing.available_days_per_week, input.weekday_layout)
   };
   await db.put("profile", updated);
   return updated;

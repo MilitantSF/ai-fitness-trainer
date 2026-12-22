@@ -1,3 +1,4 @@
+import { capMinTrainingDays } from "../parameters/engine.ts";
 import { FitnessDb } from "../db/client.ts";
 import { addDaysIso, formatIsoWithOffset } from "../db/dates.ts";
 import type {
@@ -15,7 +16,18 @@ import type {
   WeeklyPlanRecord,
   WorkoutPlanRecord
 } from "../db/schema.ts";
+import { PAIN_MODIFY_MAX } from "../injuries/policy.ts";
 import { assembleFallbackMenu } from "../plans/fallback.ts";
+import {
+  findStoredWeek,
+  loadWeekSchedule,
+  mondayOf,
+  targetAndSlotFor,
+  type WeekSchedule
+} from "../plans/schedule.ts";
+import { firstWorkingSet } from "../plans/sets.ts";
+import { normalizeSplitDayCount, resolvePreferredSplit } from "../plans/splits.ts";
+import { loadTrainingHistory } from "../plans/trainingHistory.ts";
 import { getOrCreateDailyFixturePlan } from "../plans/fixtures.ts";
 import { applyFixtureStretchingSession } from "../plans/stretching.ts";
 import type { WeeklySkeletonDay, WorkoutPlanPayload } from "../plans/types.ts";
@@ -24,8 +36,8 @@ import { callGrokResponsesApi, type GrokErrorClass } from "./client.ts";
 import type { GrokResponsePayload } from "./config.ts";
 import { renderPromptP2 } from "./prompt.ts";
 import { buildGrokRequestPayload, type GrokRequestPayload } from "./requestBuilder.ts";
-import { validateGrokResponse, type ValidationResult } from "./validators.ts";
-import { normalizeLiveResponseOrder, normalizeWholeNumberRpe } from "./normalize.ts";
+import { validateGrokResponse, type ValidationContext, type ValidationResult } from "./validators.ts";
+import { ensureOpeningWarmup, normalizeLiveResponseOrder, normalizeWholeNumberRpe } from "./normalize.ts";
 
 export interface DailyPlanResolution {
   planRecord: WorkoutPlanRecord;
@@ -46,23 +58,10 @@ function mapResponseToPlanPayload(
   const weekStart = resp.weekly_plan.week_start;
   const skeleton: WeeklySkeletonDay[] = resp.weekly_plan.days.map((d, idx) => {
     const hard = d.hard_groups ?? [];
-    let todayTarget: TodayTarget | null = null;
-    let fallbackSlot: FallbackSlot = "full body";
-    if (d.day_kind === "training") {
-      if (d.leg_focused || hard.includes("quads") || hard.includes("hamstrings")) {
-        todayTarget = "legs";
-        fallbackSlot = "legs";
-      } else if (hard.includes("chest") || hard.includes("shoulders") || hard.includes("triceps")) {
-        todayTarget = "push";
-        fallbackSlot = "push";
-      } else if (hard.includes("upper_back_lats") || hard.includes("biceps")) {
-        todayTarget = "pull";
-        fallbackSlot = "pull";
-      } else if (hard.includes("core")) {
-        todayTarget = "core";
-        fallbackSlot = "full body";
-      }
-    }
+    const { today_target: todayTarget, fallback_slot: fallbackSlot } =
+      d.day_kind === "training"
+        ? targetAndSlotFor(hard, d.day_label, d.leg_focused)
+        : { today_target: null as TodayTarget | null, fallback_slot: "full body" as FallbackSlot };
     return {
       weekday: d.weekday,
       date: addDaysIso(weekStart, idx),
@@ -70,7 +69,8 @@ function mapResponseToPlanPayload(
       day_kind: d.day_kind,
       today_target: todayTarget,
       fallback_slot: fallbackSlot,
-      hard_groups: hard
+      hard_groups: hard,
+      light_groups: d.light_groups ?? []
     };
   });
 
@@ -95,7 +95,7 @@ function mapResponseToPlanPayload(
       category: ex.category,
       movement_pattern: ex.movement_pattern,
       equipment_used: ex.equipment_used,
-      load_basis: ex.sets[0]?.load_basis ?? ex.load_basis ?? "total",
+      load_basis: firstWorkingSet(ex.sets)?.load_basis ?? ex.load_basis ?? "total",
       primary_groups: ex.primary_groups,
       secondary_groups: ex.secondary_groups,
       unilateral: ex.unilateral,
@@ -110,6 +110,43 @@ function mapResponseToPlanPayload(
 async function countAttemptsToday(db: FitnessDb, day: string): Promise<number> {
   const runs = await db.getAll("grok_runs");
   return runs.filter((r) => r.idempotency_key.includes(`:${day}:`) && !r.idempotency_key.endsWith(":repair")).length;
+}
+
+/** Order, whole-number RPE, and opening warm-up fixes, then the validators. */
+function normalizeAndValidate(
+  parsed: unknown,
+  request: GrokRequestPayload,
+  context: ValidationContext
+): ValidationResult {
+  const ordered = normalizeLiveResponseOrder(parsed);
+  const whole = normalizeWholeNumberRpe(ordered.value);
+  const warmed = ensureOpeningWarmup(whole.value, request);
+  const result = validateGrokResponse(warmed.value, request, context);
+  result.normalizations.unshift(...whole.normalizations, ...ordered.normalizations, ...warmed.normalizations);
+  return result;
+}
+
+/** What the validators need beyond the request: days already behind us, and last session's pain. */
+async function buildValidationContext(
+  db: FitnessDb,
+  schedule: WeekSchedule,
+  day: string
+): Promise<ValidationContext> {
+  const snapshot = new Map(
+    schedule.storedDays.map((d) => [d.weekday as string, { day_kind: d.day_kind as string, day_label: d.day_label }])
+  );
+  const past = new Set(schedule.days.filter((d) => d.date < day && snapshot.has(d.weekday)).map((d) => d.weekday as string));
+  const history = await db.getAll("movement_history");
+  const latest = Math.max(0, ...history.map((h) => h.log_id));
+  return {
+    pastOrStartedWeekdays: past,
+    existingWeekdaysSnapshot: snapshot,
+    lastSessionPainKeys: new Set(
+      history
+        .filter((h) => h.log_id === latest && ((h.pain_rating !== null && h.pain_rating <= PAIN_MODIFY_MAX) || (h.pain_flag_area !== null && h.pain_rating === null)))
+        .map((h) => h.movement_key)
+    )
+  };
 }
 
 /**
@@ -153,6 +190,9 @@ export async function generateLiveDailyPlan(
   }
 
   const stretchingRequested = options?.targetOverride === "stretching";
+  await applyDueProposals(db, currentTrainingDay);
+  const schedule = await loadWeekSchedule(db, currentTrainingDay);
+  const validationContext = await buildValidationContext(db, schedule, currentTrainingDay);
 
   // If already validated and not a forced retry, return stored plan.
   // CL-51: a stretching request may replace a validated (unstarted) rest plan.
@@ -255,13 +295,7 @@ export async function generateLiveDailyPlan(
     basePlanRecord.state = "generated";
     await db.put("workout_plans", basePlanRecord);
 
-    // CL-57: fix harmless main/accessory ordering slips before validation.
-    const preNorm = normalizeLiveResponseOrder(callRes.parsed);
-    // CL-61: whole-number RPE targets only.
-    const rpeNorm = normalizeWholeNumberRpe(preNorm.value);
-    let validation = validateGrokResponse(rpeNorm.value, reqPayload);
-    if (preNorm.normalizations.length > 0) validation.normalizations.unshift(...preNorm.normalizations);
-    if (rpeNorm.normalizations.length > 0) validation.normalizations.unshift(...rpeNorm.normalizations);
+    let validation = normalizeAndValidate(callRes.parsed, reqPayload, validationContext);
     const runRec: GrokRunRecord = {
       idempotency_key: reqPayload.idempotency_key,
       attempt_no: currentAttempt,
@@ -316,15 +350,7 @@ export async function generateLiveDailyPlan(
       if (repairRes.zdrConfirmed !== null) lastZdrConfirmed = repairRes.zdrConfirmed;
       let repairValidation: ValidationResult | null = null;
       if (repairRes.ok && repairRes.parsed) {
-        const repairPreNorm = normalizeLiveResponseOrder(repairRes.parsed);
-        const repairRpeNorm = normalizeWholeNumberRpe(repairPreNorm.value);
-        repairValidation = validateGrokResponse(repairRpeNorm.value, reqPayload);
-        if (repairPreNorm.normalizations.length > 0) {
-          repairValidation.normalizations.unshift(...repairPreNorm.normalizations);
-        }
-        if (repairRpeNorm.normalizations.length > 0) {
-          repairValidation.normalizations.unshift(...repairRpeNorm.normalizations);
-        }
+        repairValidation = normalizeAndValidate(repairRes.parsed, reqPayload, validationContext);
       }
       await db.add("grok_runs", {
         idempotency_key: repairInput.idempotency_key,
@@ -403,7 +429,9 @@ export async function generateLiveDailyPlan(
       cardio_note: norm.cardio_note,
       week_concern: norm.week_concern,
       recovery_override_reason: norm.recovery_override?.reason ?? null,
-      parameters_version: norm.parameters_version
+      parameters_version: norm.parameters_version,
+      // The first generation fixes this week's schedule; later profile edits start next Monday.
+      schedule: existingWeeks[0]?.schedule ?? schedule.config
     };
     const wpId = Number(await db.put("weekly_plans", wpRec));
 
@@ -489,7 +517,8 @@ export async function generateLiveDailyPlan(
         reason: norm.day_count_proposal.reason,
         status: "pending",
         decided_at: null,
-        effective_start_date: null
+        effective_start_date: null,
+        applied_at: null
       };
       await db.add("plan_proposals", propRec);
     }
@@ -530,9 +559,19 @@ export async function generateLiveDailyPlan(
   }
 
   // All attempts failed or rejected -> serve fallback plan (§2.8, §3.11)
+  // It is always today's own session: same muscles, nothing still recovering, rest stays rest (H7).
+  const scheduledToday = schedule.days.find((d) => d.date === currentTrainingDay)!;
+  const gapDays = reqPayload.parameters.rigid.min_gap_days_same_muscle;
+  const recovering = (await loadTrainingHistory(db)).days
+    .filter((d) => d.day < currentTrainingDay && d.day >= addDaysIso(currentTrainingDay, -gapDays))
+    .flatMap((d) => d.hard_groups);
   const fallbackCandidates = await assembleFallbackMenu(db, {
     day: currentTrainingDay,
-    slot: "full body"
+    slot: scheduledToday.fallback_slot,
+    dayKind: scheduledToday.day_kind,
+    scheduled: scheduledToday,
+    recovering,
+    now
   });
   const chosenFallback = fallbackCandidates[0]!.plan;
 
@@ -579,6 +618,8 @@ export async function getTodayPlanForHome(
   mode: "live" | "fixture";
   needsLiveGeneration: boolean;
 }> {
+  // A new training day can be the start date of an approved proposal.
+  await applyDueProposals(db, currentTrainingDay);
   const settings = await loadIntegrationSettings(db);
   if (settings.app_mode === "live") {
     const existing = (await db.getAll("workout_plans")).filter((p) => p.date === currentTrainingDay);
@@ -661,21 +702,23 @@ export async function decideProposal(
   if (!prop) return;
   const nowIso = formatIsoWithOffset(now);
 
+  const profile = (await db.getAll("profile"))[0];
+  const today = profile?.current_training_day ?? nowIso.slice(0, 10);
+  // A week that is already generated keeps its schedule, so the change waits for next Monday.
+  let startsOn = prop.proposed_start_date < today ? today : prop.proposed_start_date;
+  if (startsOn < addDaysIso(mondayOf(today), 7) && (await findStoredWeek(db, mondayOf(today)))) {
+    startsOn = addDaysIso(mondayOf(today), 7);
+  }
   await db.put("plan_proposals", {
     ...prop,
     status: decision,
     decided_at: nowIso,
-    effective_start_date: decision === "approved" ? prop.proposed_start_date : null
+    effective_start_date: decision === "approved" ? startsOn : null,
+    applied_at: null
   });
 
   if (decision === "approved") {
-    const profile = (await db.getAll("profile"))[0];
-    if (profile) {
-      await db.put("profile", {
-        ...profile,
-        available_days_per_week: prop.proposed_days_per_week
-      });
-    }
+    await applyDueProposals(db, today, now);
   } else {
     await db.add("user_pushback", {
       target_kind: "day_count",
@@ -683,6 +726,37 @@ export async function decideProposal(
       note: note ?? `Declined proposal for ${prop.proposed_days_per_week} days/week (${prop.proposed_split_key}).`,
       created_at: nowIso
     });
+  }
+}
+
+/**
+ * Writes an approved day-count change to the profile once its start date arrives. The new split
+ * and day count are saved together, and any custom weekday choice resets to automatic.
+ */
+export async function applyDueProposals(db: FitnessDb, day: string, now: Date = new Date()): Promise<void> {
+  const due = (await db.getAll("plan_proposals"))
+    .filter((p) => p.status === "approved" && p.applied_at === null && (p.effective_start_date ?? p.proposed_start_date) <= day)
+    .sort((a, b) => (a.decided_at ?? "").localeCompare(b.decided_at ?? ""));
+  for (const p of due) {
+    const profile = (await db.getAll("profile"))[0];
+    if (!profile) return;
+    const days = normalizeSplitDayCount(p.proposed_days_per_week);
+    const known = /^ppl_/.test(p.proposed_split_key) ? p.proposed_split_key : profile.preferred_split;
+    await db.put("profile", {
+      ...profile,
+      available_days_per_week: days,
+      preferred_split: resolvePreferredSplit(days, known),
+      weekday_layout: days === profile.available_days_per_week ? (profile.weekday_layout ?? null) : null
+    });
+    await capMinTrainingDays(db, days);
+    await db.put("plan_proposals", { ...p, applied_at: formatIsoWithOffset(now) });
+  }
+}
+
+/** A changed day must be planned again, unless its workout already started. */
+async function dropUnstartedPlans(db: FitnessDb, date: string): Promise<void> {
+  for (const p of await db.getByIndex("workout_plans", "date", date)) {
+    if (p.state === "validated" || p.state === "fallback") await db.put("workout_plans", { ...p, state: "skipped" });
   }
 }
 
@@ -695,6 +769,12 @@ export async function addUserDayOverride(
     note?: string | null;
   }
 ): Promise<UserDayOverrideRecord> {
+  // One change per date: the newest replaces any earlier one.
+  for (const old of await db.getAll("user_day_overrides")) {
+    if (old.date === input.date && old.status === "active") {
+      await db.put("user_day_overrides", { ...old, status: "cancelled" });
+    }
+  }
   const rec: UserDayOverrideRecord = {
     kind: input.kind,
     date: input.date,
@@ -704,6 +784,7 @@ export async function addUserDayOverride(
   };
   const id = Number(await db.add("user_day_overrides", rec));
   rec.id = id;
+  await dropUnstartedPlans(db, input.date);
   return rec;
 }
 
@@ -716,4 +797,5 @@ export async function cancelDayOverride(db: FitnessDb, overrideId: number): Prom
   const rec = await db.get("user_day_overrides", overrideId);
   if (!rec) return;
   await db.put("user_day_overrides", { ...rec, status: "cancelled" });
+  if (rec.status === "active") await dropUnstartedPlans(db, rec.date);
 }

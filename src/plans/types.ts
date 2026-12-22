@@ -56,6 +56,11 @@ export interface WeeklySkeletonDay {
   today_target: TodayTarget | null;
   fallback_slot: FallbackSlot;
   hard_groups: CoverageGroup[];
+  light_groups?: CoverageGroup[];
+  short_label?: string;
+  addon?: string;
+  user_extra_day?: boolean;
+  user_removed_day?: boolean;
 }
 
 export interface WorkoutPlanPayload {

@@ -2,8 +2,9 @@ import { normalizeMovementKey } from "../catalog/catalog.ts";
 import { FitnessDb } from "../db/client.ts";
 import type { CoverageGroup } from "../db/enums.ts";
 import type { WorkoutPlanRecord } from "../db/schema.ts";
-import { buildWeeklyFixtureSkeleton } from "./fixtures.ts";
-import type { PlannedExercise, WorkoutPlanPayload } from "./types.ts";
+import { isStretchOnlyPlan } from "./movementMeta.ts";
+import { loadWeekSchedule } from "./schedule.ts";
+import type { PlannedExercise, WeeklySkeletonDay, WorkoutPlanPayload } from "./types.ts";
 
 /**
  * CL-51: local bodyweight stretching / mobility session used in Fixture Mode
@@ -125,12 +126,9 @@ function buildStretchExercise(def: StretchDef, order: number): PlannedExercise {
 export function buildStretchingSessionPayload(
   day: string,
   base: WorkoutPlanPayload | null,
-  availableDaysPerWeek: number | null | undefined,
-  source: WorkoutPlanPayload["source"] = "fixture",
-  preferredSplit?: string | null,
-  targetMuscleGroups?: readonly import("../db/enums.ts").CoverageGroup[] | null
+  source: WorkoutPlanPayload["source"],
+  skeleton: WeeklySkeletonDay[]
 ): WorkoutPlanPayload {
-  const skeleton = base?.weekly_skeleton ?? buildWeeklyFixtureSkeleton(day, availableDaysPerWeek, preferredSplit, targetMuscleGroups);
   const exercises = STRETCHES.map((d, i) => buildStretchExercise(d, i + 1));
   return {
     source,
@@ -156,15 +154,13 @@ export function buildStretchingSessionPayload(
 
 /** True when a payload is a rest day with nothing programmed (CL-51 rest-day card). */
 export function isRestDayPayload(payload: WorkoutPlanPayload): boolean {
+  if (payload.day_kind === "cardio_only" && payload.cardio_session) return false;
   return payload.session_type === "rest" || payload.exercises.length === 0;
 }
 
-/** True when a payload is a mobility/recovery session with real movements. */
+/** True for an optional stretching or recovery session. A Core & Mobility day is training (H9). */
 export function isStretchingSessionPayload(payload: WorkoutPlanPayload): boolean {
-  return (
-    (payload.session_type === "mobility" || payload.session_type === "recovery") &&
-    payload.exercises.length > 0
-  );
+  return payload.exercises.length > 0 && isStretchOnlyPlan(payload);
 }
 
 /**
@@ -189,13 +185,8 @@ export async function applyFixtureStretchingSession(
   const payload = buildStretchingSessionPayload(
     day,
     base,
-    profile?.available_days_per_week,
     options?.source ?? "fixture",
-    profile?.preferred_split,
-    await (async () => {
-      const goals = await db.getAll("goals");
-      return (goals.find((g) => g.active && g.is_primary) ?? goals.find((g) => g.active) ?? goals[0])?.target_muscle_groups ?? [];
-    })()
+    (await loadWeekSchedule(db, day)).days
   );
 
   const record: WorkoutPlanRecord = {

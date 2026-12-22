@@ -191,6 +191,69 @@ describe("guardrails", () => {
     expect(out.exercises[0]!.sets[0]!.load).toBeLessThan(185);
   });
 
+  describe("advisory notes", () => {
+    const flags = (r: GrokResponsePayload, req: GrokRequestPayload) => validateGrokResponse(r, req).advisoryFlags;
+    const many = (n: number, over: Record<string, unknown> = {}, set: Record<string, unknown> = {}) =>
+      Array.from({ length: n }, (_, i) =>
+        exercise({ movement_name: "Push Up " + "abcdefghijkl"[i], movement_key: "push up " + "abcdefghijkl"[i], exercise_order: i + 1, ...over }, set)
+      );
+
+    it("leaves core add-ons out of the exercise count (V08b)", async () => {
+      const req = await request();
+      req.parameters.soft.max_exercises_per_session = 2;
+      const r = response(req);
+      const core = exercise({ movement_name: "Dead Bug", movement_key: "dead bug", exercise_order: 3, category: "accessory", movement_pattern: "core", primary_groups: ["core"] });
+      r.exercises = [...many(2), core] as never;
+      expect(flags(r, req).some((f) => f.rule === "V08b")).toBe(false);
+      r.exercises = many(3) as never;
+      expect(flags(r, req).some((f) => f.rule === "V08b")).toBe(true);
+    });
+
+    it("leaves warm-up sets out of the set total and the rest check (V17b, V16)", async () => {
+      const req = await request();
+      req.parameters.soft.session_total_sets_max = 3;
+      const r = response(req);
+      const base = exercise();
+      const warm = { ...base.sets[0]!, set_type: "warmup", rest_sec: 1 };
+      r.exercises = [{ ...base, sets: [warm, ...base.sets].map((s, i) => ({ ...s, set_number: i + 1 })) }] as never;
+      const clean = flags(r, req).filter((f) => f.rule === "V17b" || f.rule === "V16");
+      req.parameters.soft.session_total_sets_max = 2;
+      expect(clean.filter((f) => f.rule === "V17b")).toEqual([]);
+      expect(clean.filter((f) => /set #1\b/.test(f.detail))).toEqual([]);
+      expect(flags(r, req).some((f) => f.rule === "V17b")).toBe(true);
+    });
+
+    it("notes too many hard sets for one muscle in a session (V10)", async () => {
+      const req = await request();
+      req.parameters.soft.sets_per_muscle_per_session_max = 5;
+      const r = response(req);
+      r.exercises = many(2) as never;
+      expect(flags(r, req).filter((f) => f.rule === "V10" && f.detail.includes("chest"))).toHaveLength(1);
+    });
+
+    it("gives one pain note per movement and no coverage note for a muscle resting from injury (V06, V29b)", async () => {
+      await db.add("injuries", {
+        body_area: "knee_l", severity: "severe", status: "active", rating_history: [{ rated_at: MON, pain_rating: 4, context: "pre_workout" }],
+        source: "manual", created_at: MON, resolved_at: null, note: null
+      } as never);
+      const req = await request();
+      expect(req.constraints.banned_body_areas).toContain("knee_l");
+      const r = response(req);
+      r.exercises = [exercise({ movement_name: "Bodyweight Squat", movement_key: "bodyweight squat", movement_pattern: "squat", primary_groups: ["quads"], secondary_groups: ["glutes"] })] as never;
+      r.weekly_coverage = r.weekly_coverage.map((c) => (["quads", "biceps"].includes(c.muscle_group) ? { ...c, stimulus: "none", grok_assessment: "not_covered" } : c)) as never;
+      const found = flags(r, req);
+      expect(found.filter((f) => f.rule === "V06" || f.rule === "V07")).toHaveLength(1);
+      expect(found.filter((f) => f.rule === "V29b").map((f) => f.detail).join()).toMatch(/biceps/);
+      expect(found.filter((f) => f.rule === "V29b").map((f) => f.detail).join()).not.toMatch(/quads/);
+    });
+
+    it("lowers the weekly minimum for a first week that starts late", async () => {
+      const p = (await db.getAll("profile"))[0]!;
+      await db.put("profile", { ...p, current_training_day: "2026-12-16", onboarding_completed_at: "2026-12-16T08:00:00-08:00" });
+      expect((await request("2026-12-16")).constraints.weekly_days.min).toBe(2);
+    });
+  });
+
   it("rejects a training day with nothing to do (V32)", async () => {
     const req = await request();
     const r = response(req);

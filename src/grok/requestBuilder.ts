@@ -21,6 +21,68 @@ import {
 } from "./config.ts";
 import { renderRulebookLines } from "./prompt.ts";
 
+/**
+ * CL-60: lower-back coverage visibility. Lower back is NOT an 11th coverage group
+ * (COVERAGE_GROUPS stays at the spec's ten); this only tells Grok whether the lower back /
+ * spinal erectors already received direct or compound stimulus.
+ */
+export interface LowerBackCoverage {
+  covered_this_week: boolean;
+  last_hit_date: string | null;
+  stimulus_movements: string[];
+}
+
+const LOWER_BACK_DIRECT_PATTERNS: readonly RegExp[] = [
+  /\bback extensions?\b/,
+  /\bhyperextensions?\b/,
+  /\breverse hypers?( extensions?)?\b/,
+  /\bsupermans?\b/,
+  /\bbird ?dogs?\b/,
+  /\bgood mornings?\b/,
+  /\bjefferson curls?\b/
+];
+
+const LOWER_BACK_COMPOUND_PATTERNS: readonly RegExp[] = [
+  /\bdeadlifts?\b/,
+  /\brdls?\b/,
+  /\bbarbell rows?\b/,
+  /\bbent over rows?\b/,
+  /\bpendlay rows?\b/,
+  /\bt ?bar rows?\b/,
+  /\bmeadows rows?\b/,
+  /\bback squats?\b/,
+  /\bfront squats?\b/,
+  /\bsafety (squat )?bar squats?\b/,
+  /\btransformer bar squats?\b/,
+  /\bkettlebell swings?\b/,
+  /\bhip thrusts?\b/,
+  /\brack pulls?\b/,
+  /\bfarmers? (carry|carries|walks?)\b/
+];
+
+function normalizeMovementText(value: string): string {
+  return String(value ?? "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * CL-60: true when a movement (by name or key) gives the lower back / spinal erectors
+ * meaningful direct stimulus (back extension, bird-dog, good morning, ...) or compound/indirect
+ * stimulus (deadlifts/RDLs, bent-over/barbell rows, heavy squats, kettlebell swings, ...).
+ */
+export function isLowerBackStimulusMovement(movementNameOrKey: string): boolean {
+  const text = normalizeMovementText(movementNameOrKey);
+  if (!text) return false;
+  return (
+    LOWER_BACK_DIRECT_PATTERNS.some((re) => re.test(text)) ||
+    LOWER_BACK_COMPOUND_PATTERNS.some((re) => re.test(text))
+  );
+}
+
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 type Weekday = (typeof WEEKDAYS)[number];
 
@@ -211,6 +273,8 @@ export interface GrokRequestPayload {
     worked_as_primary: number;
     worked_as_secondary: number;
   }>;
+  /** CL-60: visibility only — whether lower back / spinal erectors got direct or compound stimulus this week. */
+  lower_back_coverage: LowerBackCoverage;
   user_day_overrides: Array<{
     override_id: number;
     kind: string;
@@ -427,6 +491,21 @@ export async function buildGrokRequestPayload(
     };
   });
 
+  // CL-60: lower-back coverage visibility from completed logged workouts.
+  const lowerBackHits: Array<{ date: string; name: string }> = [];
+  for (const l of workoutLogs) {
+    if (l.state !== "completed" || l.date > currentTrainingDay || l.date < historyCutoff) continue;
+    for (const m of movsByLog.get(l.id!) ?? []) {
+      if (m.skipped) continue;
+      const sets = setsByMov.get(m.id!) ?? [];
+      if (sets.length > 0 && !sets.some((st) => st.completed)) continue;
+      if (isLowerBackStimulusMovement(m.movement_name) || isLowerBackStimulusMovement(m.movement_key)) {
+        lowerBackHits.push({ date: l.date, name: m.movement_name });
+      }
+    }
+  }
+  lowerBackHits.sort((a, b) => a.date.localeCompare(b.date));
+
   // Week & skeleton context
   const weekStart = getMondayOfWeek(currentTrainingDay);
   const weekday = getWeekdayForIso(currentTrainingDay);
@@ -460,6 +539,13 @@ export async function buildGrokRequestPayload(
   const plannedDaysPerWeek = currentWeekly?.days_per_week ?? profile.available_days_per_week ?? 3;
   const trainingDaysDone = thisWeekCompletedDates.size;
   const trainingDaysLeft = Math.max(0, plannedDaysPerWeek - trainingDaysDone);
+
+  const lowerBackThisWeek = lowerBackHits.filter((h) => h.date >= weekStart);
+  const lowerBackCoverage: LowerBackCoverage = {
+    covered_this_week: lowerBackThisWeek.length > 0,
+    last_hit_date: lowerBackHits.length > 0 ? lowerBackHits[lowerBackHits.length - 1]!.date : null,
+    stimulus_movements: [...new Set(lowerBackThisWeek.map((h) => h.name))]
+  };
 
   // Muscle group history across week boundary (last 7 days)
   const muscleGroupHistory: Array<{ day: string; hard_groups: CoverageGroup[]; light_groups: CoverageGroup[] }> = [];
@@ -714,6 +800,7 @@ export async function buildGrokRequestPayload(
     },
     muscle_group_history: muscleGroupHistory,
     coverage_so_far: coverageSoFar,
+    lower_back_coverage: lowerBackCoverage,
     user_day_overrides: activeOverrides,
     proposal_context: {
       pending_proposal: pendingProposal,

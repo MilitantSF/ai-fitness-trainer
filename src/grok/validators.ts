@@ -12,7 +12,7 @@ import {
 } from "../db/enums.ts";
 import type { GrokResponsePayload } from "./config.ts";
 import { RESPONSE_SCHEMA_VERSION } from "./config.ts";
-import type { GrokRequestPayload } from "./requestBuilder.ts";
+import { isLowerBackStimulusMovement, type GrokRequestPayload } from "./requestBuilder.ts";
 
 export interface ValidationIssue {
   rule: string;
@@ -711,6 +711,41 @@ export function validateGrokResponse(
     for (const row of cov) {
       if (row.stimulus === "none" || row.grok_assessment === "not_covered") {
         advise("V29b", `Coverage group "${row.muscle_group}" has no planned work this week.`);
+      }
+    }
+  }
+
+  // CL-60 V29c (Advisory, never blocking): lower back has no direct or compound stimulus this week.
+  {
+    const lb = request.lower_back_coverage;
+    if (lb && lb.covered_this_week === false) {
+      const todayHits = (Array.isArray(resp.exercises) ? resp.exercises : []).some(
+        (ex) =>
+          ex &&
+          (isLowerBackStimulusMovement(String(ex.movement_name ?? "")) ||
+            isLowerBackStimulusMovement(String(ex.movement_key ?? "")))
+      );
+      const today = request.generated_for.day;
+      const ws = request.weekly_plan_context.week_start;
+      const posterior: string[] = ["hamstrings", "glutes", "quads", "upper_back_lats"];
+      const otherPosteriorDay = (Array.isArray(resp.weekly_plan?.days) ? resp.weekly_plan.days : []).some((d, i) => {
+        if (!d || d.day_kind !== "training") return false;
+        const idx = WEEKDAY_ORDER.indexOf(d.weekday);
+        const date = addDaysIso(ws, idx >= 0 ? idx : i);
+        // Earlier planned days this week count too: past/started days are locked in weekly_plan.days,
+        // so a Legs/Pull day earlier in the week means lower back was already programmed.
+        if (date === today) return false;
+        return [...(d.hard_groups ?? []), ...(d.light_groups ?? [])].some((g) => posterior.includes(g));
+      });
+      const banned = (request.constraints.banned_body_areas ?? []).includes("lower_back");
+      const painful = (request.constraints.pain_ratings ?? []).some(
+        (p) => p.body_area === "lower_back" && p.pain_rating <= 6
+      );
+      if (!todayHits && !otherPosteriorDay && !banned && !painful) {
+        advise(
+          "V29c",
+          "Lower back (spinal erectors) has no direct or compound posterior-chain stimulus planned for this week: nothing logged earlier this week, nothing today, and no other Pull/Legs/hinge/row/squat day is planned this week. Unless lower_back is restricted by pain or injury, include at least one movement that hits it (a compound hinge, bent-over/barbell row, or heavy squat counts; isolation is not required)."
+        );
       }
     }
   }

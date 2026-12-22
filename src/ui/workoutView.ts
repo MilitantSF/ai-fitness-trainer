@@ -3,6 +3,7 @@ import { getSessionWarmup } from "../logging/logger.ts";
 import { BODY_AREAS, LOAD_BASES, STOP_REASONS } from "../db/enums.ts";
 import { BODY_AREA_LABELS } from "../injuries/injuries.ts";
 import { escapeHtml, formatRestTime, type AppState } from "./state.ts";
+import { formatRpe, renderRpeOptions } from "../rpe.ts";
 import {
   isMovementComplete,
   movementProgress,
@@ -89,7 +90,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
                 <input type="number" step="1" min="0" max="100" value="${s.reps}" data-set-reps="${s.client_uuid}" />
               </label>
               <label>RPE
-                <input type="number" step="0.5" min="1" max="10" value="${s.rpe ?? 7}" data-set-rpe="${s.client_uuid}" />
+                <select data-set-rpe="${s.client_uuid}" aria-label="RPE (1-10)">${renderRpeOptions(s.rpe)}</select>
               </label>
               <label class="toggle-wrap">
                 <input type="checkbox" ${s.pain_flag ? "checked" : ""} data-set-pain="${s.client_uuid}" />
@@ -105,7 +106,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
     const expanded = movement.id === expandedId;
     const progress = movementProgress(item);
     const targetSummary = `${sets.length} set${sets.length === 1 ? "" : "s"}${
-      prescribed ? ` · ${prescribed.rep_min}–${prescribed.rep_max} reps @ RPE ${prescribed.rpe_target}` : ""
+      prescribed ? ` · ${prescribed.rep_min}–${prescribed.rep_max} reps @ RPE ${formatRpe(prescribed.rpe_target)}` : ""
     }`;
     const nextId = expanded && isMovementComplete(item) ? nextIncompleteMovementId(session, movement.id ?? null) : null;
     const nextEntry = nextId !== null ? session.movements.find((m) => m.movement.id === nextId) : undefined;
@@ -145,7 +146,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
           <div>
             <div class="param-key">${escapeHtml(lastHint)}${
               prescribed
-                ? ` · Target: ${prescribed.rep_min}–${prescribed.rep_max} reps @ RPE ${prescribed.rpe_target}`
+                ? ` · Target: ${prescribed.rep_min}–${prescribed.rep_max} reps @ RPE ${formatRpe(prescribed.rpe_target)}`
                 : ""
             }</div>
             ${
@@ -236,7 +237,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
             </select>
           </label>
           <label>Session RPE (1–10, optional)
-            <input type="number" name="session_rpe" min="1" max="10" step="1" />
+            <select name="session_rpe" aria-label="Session RPE (1-10, optional)">${renderRpeOptions(null, { optional: true })}</select>
           </label>
           <label style="grid-column:1/-1">Notes (optional)
             <input type="text" name="notes" placeholder="How did it feel?" />
@@ -253,7 +254,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
         <h2>Finish Workout</h2>
         <div class="form-grid">
           <label>Session RPE (1–10, optional)
-            <input type="number" name="session_rpe" min="1" max="10" step="1" placeholder="7" />
+            <select name="session_rpe" aria-label="Session RPE (1-10, optional)">${renderRpeOptions(null, { optional: true })}</select>
           </label>
           <label>Notes (optional)
             <input type="text" name="notes" placeholder="Session notes…" />

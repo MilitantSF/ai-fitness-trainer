@@ -25,7 +25,7 @@ import type { GrokResponsePayload } from "./config.ts";
 import { renderPromptP2 } from "./prompt.ts";
 import { buildGrokRequestPayload, type GrokRequestPayload } from "./requestBuilder.ts";
 import { validateGrokResponse, type ValidationResult } from "./validators.ts";
-import { normalizeLiveResponseOrder } from "./normalize.ts";
+import { normalizeLiveResponseOrder, normalizeWholeNumberRpe } from "./normalize.ts";
 
 export interface DailyPlanResolution {
   planRecord: WorkoutPlanRecord;
@@ -257,8 +257,11 @@ export async function generateLiveDailyPlan(
 
     // CL-57: fix harmless main/accessory ordering slips before validation.
     const preNorm = normalizeLiveResponseOrder(callRes.parsed);
-    let validation = validateGrokResponse(preNorm.value, reqPayload);
+    // CL-61: whole-number RPE targets only.
+    const rpeNorm = normalizeWholeNumberRpe(preNorm.value);
+    let validation = validateGrokResponse(rpeNorm.value, reqPayload);
     if (preNorm.normalizations.length > 0) validation.normalizations.unshift(...preNorm.normalizations);
+    if (rpeNorm.normalizations.length > 0) validation.normalizations.unshift(...rpeNorm.normalizations);
     const runRec: GrokRunRecord = {
       idempotency_key: reqPayload.idempotency_key,
       attempt_no: currentAttempt,
@@ -314,9 +317,13 @@ export async function generateLiveDailyPlan(
       let repairValidation: ValidationResult | null = null;
       if (repairRes.ok && repairRes.parsed) {
         const repairPreNorm = normalizeLiveResponseOrder(repairRes.parsed);
-        repairValidation = validateGrokResponse(repairPreNorm.value, reqPayload);
+        const repairRpeNorm = normalizeWholeNumberRpe(repairPreNorm.value);
+        repairValidation = validateGrokResponse(repairRpeNorm.value, reqPayload);
         if (repairPreNorm.normalizations.length > 0) {
           repairValidation.normalizations.unshift(...repairPreNorm.normalizations);
+        }
+        if (repairRpeNorm.normalizations.length > 0) {
+          repairValidation.normalizations.unshift(...repairRpeNorm.normalizations);
         }
       }
       await db.add("grok_runs", {

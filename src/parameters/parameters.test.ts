@@ -102,11 +102,15 @@ describe("Master parameters seed & engine (§3.5, §3.6, §5.2, §5.5)", () => {
       updateParameter(conn, { key: "rpe_max", value: Number.POSITIVE_INFINITY })
     ).rejects.toThrow(/finite/);
 
-    // Decimal allowed on "number" value_type (e.g., rpe_max)
-    const res = await updateParameter(conn, { key: "rpe_max", value: 8.5 });
+    // CL-61: RPE parameters are whole numbers only.
+    await expect(
+      updateParameter(conn, { key: "rpe_max", value: 8.5 })
+    ).rejects.toThrow(/integer/);
+
+    // Decimal allowed on "number" value_type (e.g., load_step_pct)
+    const res = await updateParameter(conn, { key: "load_step_pct", value: 2.5 });
     expect(res.changed).toBe(true);
-    expect(res.version).toBe(2);
-    expect(res.parameter.value).toBe(8.5);
+    expect(res.parameter.value).toBe(2.5);
 
     // Inclusive boundary values allowed (min=1, max=7)
     const atMin = await updateParameter(conn, { key: "min_training_days", value: 1 });

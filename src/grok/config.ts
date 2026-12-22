@@ -434,7 +434,7 @@ export const WORKOUT_V2_RESPONSE_SCHEMA = {
                 load: { type: "number" },
                 load_basis: { type: "string", enum: [...LOAD_BASES] },
                 rest_sec: { type: "integer" },
-                rpe_target: { type: "number" }
+                rpe_target: { type: "integer" }
               }
             }
           }

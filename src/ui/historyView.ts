@@ -2,6 +2,7 @@ import { listCompletedWorkouts, loadWorkoutSession } from "../logging/logger.ts"
 import { listHumeEntriesWithSegments } from "../data/hume.ts";
 import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
 import { escapeHtml, type AppState } from "./state.ts";
+import { formatRpe, renderRpeOptions } from "../rpe.ts";
 
 export async function renderHistoryView(state: AppState): Promise<string> {
   const [logs, humeEntries] = await Promise.all([
@@ -77,7 +78,7 @@ export async function renderHistoryView(state: AppState): Promise<string> {
                         <span class="param-key">#${s.set_number}</span>
                         <input type="number" name="load" step="0.5" min="0" value="${s.load}" aria-label="Load" style="width:74px;min-height:36px" />
                         <input type="number" name="reps" step="1" min="0" max="100" value="${s.reps}" aria-label="Reps" style="width:62px;min-height:36px" />
-                        <input type="number" name="rpe" step="0.5" min="1" max="10" value="${s.rpe ?? 7}" aria-label="RPE" style="width:62px;min-height:36px" />
+                        <select name="rpe" aria-label="RPE" style="min-height:36px">${renderRpeOptions(s.rpe)}</select>
                         ${s.pain_flag ? `<span class="badge rigid">Pain ${s.pain_rating ?? ""}/10</span>` : ""}
                         <button type="submit" class="btn small">Save</button>
                       </form>
@@ -100,7 +101,7 @@ export async function renderHistoryView(state: AppState): Promise<string> {
             <strong>${escapeHtml(log.date)}</strong>
             <span class="badge soft">${escapeHtml(log.kind)}</span>
             ${log.stop_reason ? `<span class="badge rigid">stopped: ${escapeHtml(log.stop_reason)}</span>` : ""}
-            ${log.session_rpe ? `<span class="badge">RPE ${log.session_rpe}</span>` : ""}
+            ${log.session_rpe ? `<span class="badge">RPE ${formatRpe(log.session_rpe)}</span>` : ""}
           </div>
           <button class="btn small" data-action="toggle-history" data-id="${log.id}">${
             isExpanded ? "Hide" : "Inspect / Edit"

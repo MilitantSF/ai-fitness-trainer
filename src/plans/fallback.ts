@@ -1,5 +1,6 @@
 import type { CatalogSetEntry } from "../catalog/catalog.ts";
 import { FitnessDb } from "../db/client.ts";
+import { toWholeRpe } from "../rpe.ts";
 import type {
   BodyArea,
   CoverageGroup,
@@ -409,7 +410,7 @@ export function applyFallbackWarmupOpener(
         load,
         load_basis: working.load_basis,
         rest_sec: Math.min(working.rest_sec, 60),
-        rpe_target: Math.min(working.rpe_target, 5)
+        rpe_target: toWholeRpe(Math.min(working.rpe_target, 5))
       }));
       const rest = opening.sets.map((s, i) => ({ ...s, set_number: minSets + i + 1 }));
       opening.sets = [...warmups, ...rest];
@@ -468,7 +469,7 @@ export async function assembleFallbackMenu(
   const paramMap = new Map(params.map((p) => [p.definition.key, p]));
 
   const rpeMax = paramMap.get("rpe_max")?.value ?? 9;
-  const rpeCap = Math.min(7, rpeMax);
+  const rpeCap = toWholeRpe(Math.min(7, rpeMax)); // CL-61 whole-number RPE
   const maxSets = paramMap.get("max_sets_per_exercise")?.value ?? 6;
   const minCardioMin = paramMap.get("min_cardio_minutes")?.value ?? 15;
   const windowDays = paramMap.get("fallback_window_days")?.value ?? 14;

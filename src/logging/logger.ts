@@ -6,6 +6,7 @@ import {
   type UserOverrideSummary
 } from "../catalog/catalog.ts";
 import { FitnessDb } from "../db/client.ts";
+import { toWholeRpe, toWholeRpeOrNull } from "../rpe.ts";
 import { formatIsoWithOffset } from "../db/dates.ts";
 import type { LoadBasis, SetType, StopReason, WorkoutLogKind } from "../db/enums.ts";
 import type {
@@ -120,7 +121,7 @@ export async function startWorkoutSession(
           load: s.load,
           load_basis: s.load_basis,
           completed: false,
-          rpe: s.rpe_target,
+          rpe: toWholeRpeOrNull(s.rpe_target),
           pain_flag: false,
           pain_rating: null,
           client_logged_at: ts
@@ -230,7 +231,7 @@ export async function addMovementToSession(
       load: input.load,
       load_basis: input.load_basis,
       completed: false,
-      rpe: input.rpe ?? 7,
+      rpe: input.rpe === null || input.rpe === undefined ? 7 : toWholeRpe(input.rpe),
       pain_flag: false,
       pain_rating: null,
       client_logged_at: ts
@@ -285,7 +286,7 @@ export async function upsertLoggedSet(
       load: input.load,
       load_basis: input.load_basis,
       completed: input.completed,
-      rpe: input.rpe,
+      rpe: toWholeRpeOrNull(input.rpe),
       pain_flag: cleanPainFlag,
       pain_rating: input.pain_rating,
       client_logged_at: incomingTs
@@ -321,7 +322,7 @@ export async function upsertLoggedSet(
     load: input.load,
     load_basis: input.load_basis,
     completed: input.completed,
-    rpe: input.rpe,
+    rpe: toWholeRpeOrNull(input.rpe),
     pain_flag: nextPainFlag,
     pain_rating: nextPainRating,
     client_logged_at: incomingTs
@@ -523,7 +524,7 @@ export async function syncSessionToCatalog(
         load: bestSet.load,
         load_basis: bestSet.load_basis,
         reps: bestSet.reps,
-        rpe: bestSet.rpe ?? 6.5,
+        rpe: bestSet.rpe === null || bestSet.rpe === undefined ? 7 : toWholeRpe(bestSet.rpe),
         logged_at: ts
       });
     }
@@ -573,7 +574,7 @@ export async function finishWorkoutSession(
     ...existing,
     state: "completed",
     ended_at: existing.ended_at ?? ts,
-    session_rpe: input.session_rpe !== undefined ? input.session_rpe : existing.session_rpe,
+    session_rpe: toWholeRpeOrNull(input.session_rpe !== undefined ? input.session_rpe : existing.session_rpe),
     stop_reason: nextStopReason,
     notes: input.notes !== undefined ? input.notes : existing.notes
   };

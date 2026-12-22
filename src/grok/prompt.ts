@@ -66,7 +66,7 @@ export function renderPromptP2(
     "Rules:",
     "1. Structural: only movements doable with listed equipment or bodyweight; every movement_key = normalized movement_name.",
     "2. Default: avoid banned_movement_keys and banned_body_areas. If including one deliberately, explain in the movement note; the app flags it.",
-    '3. Defaults: rpe_target <= soft.rpe_max; rest_sec inside goal.rest_range_sec when soft values are on (main for "main", accessory otherwise). Depart only with a reason.',
+    '3. Defaults: rpe_target <= soft.rpe_max; rest_sec inside goal.rest_range_sec when soft values are on (main for "main", accessory otherwise). Depart only with a reason. CL-61 WHOLE-NUMBER RPE: every rpe_target MUST be a whole-number integer from 1 to 10 (e.g. 6, 7, 8). NEVER use fractional RPE values such as 7.5 or 8.5.',
     "4. Defaults: working + backoff sets per movement <= constraints.max_sets_per_exercise; weekly sets per muscle within constraints.weekly_sets_remaining when on (primary 1.0, secondary 0.5, warm-ups 0).",
     "5. Structural: load_basis matches equipment; if available loads are listed, use one (app rounds down); load <= progression[].max_next_load, raised only when progression[].eligible_for_increase is true.",
     "6. session_type from the schema enum, chosen from recovery judgment and the day's plan. No fixed time cap; est_minutes must be a positive number.",

@@ -38,7 +38,7 @@ export async function renderParametersView(state: AppState): Promise<string> {
     for (const item of items) {
       const def = item.definition;
       const msg = state.paramMessages[def.key];
-      const step = def.value_type === "integer" ? "1" : "any";
+      const step = def.value_type === "integer" || def.unit === "rpe" ? "1" : "any";
 
       sectionsHtml += `
         <article class="param-card" data-param-key="${escapeHtml(def.key)}">

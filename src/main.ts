@@ -6,6 +6,8 @@ import {
   shareOrDownloadBackup
 } from "./backup/backup.ts";
 import { FitnessDb } from "./db/client.ts";
+import type { LoggedSetRecord } from "./db/schema.ts";
+import { toWholeRpe } from "./rpe.ts";
 import { formatIsoWithOffset } from "./db/dates.ts";
 import type {
   BodyArea,
@@ -903,6 +905,26 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     await render(root, state);
   });
 
+  // CL-61: RPE is a native <select>; picking a value fires "change" and saves it to
+  // IndexedDB immediately (without marking the set done or re-rendering, so unsaved
+  // load/reps edits in the same row are kept).
+  root.querySelectorAll<HTMLSelectElement>("select[data-set-rpe]").forEach((sel) => {
+    sel.addEventListener("change", async () => {
+      if (!state.activeSession) return;
+      const uuid = sel.dataset.setRpe!;
+      let existingSet: LoggedSetRecord | undefined;
+      for (const m of state.activeSession.movements) {
+        existingSet = m.sets.find((s) => s.client_uuid === uuid);
+        if (existingSet) break;
+      }
+      if (!existingSet) return;
+      const picked = sel.value ? Number(sel.value) : null;
+      await upsertLoggedSet(state.db, { ...existingSet, rpe: picked });
+      existingSet.rpe = picked === null ? null : toWholeRpe(picked);
+      if (existingSet.completed) await syncSessionToCatalog(state.db, state.activeSession.log.id!);
+    });
+  });
+
   root.querySelectorAll<HTMLButtonElement>('[data-action="save-set"]').forEach((btn) => {
     btn.addEventListener("click", async () => {
       if (!state.activeSession) return;
@@ -914,7 +936,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
 
       const loadEl = root.querySelector<HTMLInputElement>(`[data-set-load="${uuid}"]`);
       const repsEl = root.querySelector<HTMLInputElement>(`[data-set-reps="${uuid}"]`);
-      const rpeEl = root.querySelector<HTMLInputElement>(`[data-set-rpe="${uuid}"]`);
+      const rpeEl = root.querySelector<HTMLSelectElement>(`[data-set-rpe="${uuid}"]`);
       const painEl = root.querySelector<HTMLInputElement>(`[data-set-pain="${uuid}"]`);
       const painRatingEl = root.querySelector<HTMLInputElement>(`[data-set-pain-rating="${uuid}"]`);
 

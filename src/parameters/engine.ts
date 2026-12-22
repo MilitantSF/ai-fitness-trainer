@@ -120,6 +120,21 @@ export async function seedParametersAndProfile(
     }
   }
 
+  // CL-61: RPE parameters are whole numbers. Existing installs keep their stored
+  // definitions, so upgrade any RPE definition still typed "number" to "integer",
+  // and round any previously saved fractional RPE override to the nearest integer.
+  const rpeKeys = new Set(PARAMETER_DEFINITIONS_SEED.filter((d) => d.unit === "rpe").map((d) => d.key));
+  for (const stored of await db.getAll("parameter_definitions")) {
+    if (rpeKeys.has(stored.key) && stored.value_type !== "integer") {
+      await db.put("parameter_definitions", { ...stored, value_type: "integer" });
+    }
+  }
+  for (const override of await db.getAll("user_parameters")) {
+    if (rpeKeys.has(override.key) && typeof override.value === "number" && Number.isFinite(override.value) && !Number.isInteger(override.value)) {
+      await db.put("user_parameters", { ...override, value: Math.round(override.value) });
+    }
+  }
+
   const allProfiles = await db.getAll("profile");
   let profile = allProfiles[0];
   if (!profile) {
@@ -189,7 +204,8 @@ function validateValueAndEnabled(
     );
   }
 
-  if (def.value_type === "integer" && !Number.isInteger(value)) {
+  // CL-61: RPE parameters must be whole numbers (also covers definitions restored from an older backup).
+  if ((def.value_type === "integer" || def.unit === "rpe") && !Number.isInteger(value)) {
     throw new ParameterValidationError(
       `Parameter "${def.key}" must be an integer (fractions are not allowed; received ${value}).`
     );

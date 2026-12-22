@@ -1,4 +1,5 @@
 import { normalizeMovementKey } from "../catalog/catalog.ts";
+import { toWholeRpe } from "../rpe.ts";
 import { FitnessDb } from "../db/client.ts";
 import {
   COVERAGE_GROUPS,
@@ -371,7 +372,7 @@ export async function buildCalibrationWorkout(
       setsCount: 2,
       repMin: 8,
       repMax: 10,
-      rpeTarget: 6.5, // RPE 6-7 cap (§4.2)
+      rpeTarget: 7, // RPE 6-7 cap (§4.2); CL-61 whole-number RPE
       restSec: 90,
       order: idx + 1
     })
@@ -671,7 +672,8 @@ export async function getOrCreateDailyFixturePlan(
   const slot: FallbackSlot = isRest ? "full body" : todaySkeleton.fallback_slot;
   const patterns = SLOT_PATTERNS[slot];
   const setsCount = Math.min(isRest ? 2 : 3, maxSets);
-  const rpeTarget = Math.min(isRest ? 6.5 : 7.5, rpeMax);
+  // CL-61: whole-number RPE only.
+  const rpeTarget = toWholeRpe(Math.min(isRest ? 7 : 8, rpeMax));
 
   const repRange =
     primaryGoal === "strength"

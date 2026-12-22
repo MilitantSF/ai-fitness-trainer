@@ -78,7 +78,7 @@ function grokChosenCoreDayResponse(
     weekly_plan: {
       week_start: req.weekly_plan_context.week_start,
       days_per_week: trainingDays,
-      split: "adaptive",
+      split: "ppl_4:grok",
       reason: "Recovery and schedule left room, so Friday became a dedicated Core & Mobility day.",
       days: WEEK.map((wd) => {
         const spec = week[wd];
@@ -145,13 +145,13 @@ describe("CL-59 Grok discretion to schedule an optional dedicated Core & Mobilit
     return db;
   }
 
-  it("prompt grants Grok discretion to add an optional Core & Mobility day, especially under Grok Adaptive", async () => {
-    const d = await openSeeded(4, "adaptive");
+  it("prompt grants Grok discretion to add an optional Core & Mobility day, especially on a Let Grok Decide add-on", async () => {
+    const d = await openSeeded(4, "ppl_4:grok");
     const prompt = renderPromptP2(await getEffectiveParameters(d));
     expect(prompt).toContain("OPTIONAL DEDICATED CORE & MOBILITY DAY — GROK DISCRETION (CL-59)");
     expect(prompt).toContain("not limited to the user manually selecting a Core & Mobility split preset");
     expect(prompt).toContain("You MAY choose to schedule one dedicated Core & Mobility day on a 4-, 5-, or 6-day plan");
-    expect(prompt).toContain("especially when preferred_split.key is 'adaptive' (Let Grok Decide)");
+    expect(prompt).toContain("especially on an add-on day set to Let Grok Decide");
     expect(prompt).toContain("when a 4th, 5th, or 6th training day makes more sense as Core & Mobility than another heavy lifting day");
     expect(prompt).toContain('day_label "Core & Mobility", day_kind "training", hard_groups ["core"] (core only)');
     expect(prompt).toContain("3-5 varied core movements");
@@ -159,12 +159,12 @@ describe("CL-59 Grok discretion to schedule an optional dedicated Core & Mobilit
   });
 
   it("prompt keeps day-count, split, coverage, spacing and weekly cap rules ahead of an optional core day", async () => {
-    const d = await openSeeded(4, "adaptive");
+    const d = await openSeeded(4, "ppl_4:grok");
     const prompt = renderPromptP2(await getEffectiveParameters(d));
     expect(prompt).toContain("the weekly day count and the selected split requirements ALWAYS come first");
     expect(prompt).toContain("NEVER sacrifice a required lifting day on a 3-day split");
     expect(prompt).toContain("On a 3-day split, core stays covered through the 2-movement core add-on (CL-55) on lifting days");
-    expect(prompt).toContain("only when the day count and split leave room for it (e.g. 4-6 day weeks, or Grok Adaptive with 4-6 training days)");
+    expect(prompt).toContain("only when the day count and split leave room for it (e.g. 4-6 day weeks)");
     expect(prompt).toContain("keep all 10 coverage groups covered across the week");
     expect(prompt).toContain("parameters.rigid.min_gap_days_same_muscle full calendar days between hard sessions of the same group");
     expect(prompt).toContain("at no more than 2 hard sessions per week (V31)");
@@ -172,7 +172,7 @@ describe("CL-59 Grok discretion to schedule an optional dedicated Core & Mobilit
   });
 
   it("CL-58 warm-up rule treats a dedicated Core & Mobility day as a core/mobility day", async () => {
-    const d = await openSeeded(4, "adaptive");
+    const d = await openSeeded(4, "ppl_4:grok");
     const prompt = renderPromptP2(await getEffectiveParameters(d));
     expect(prompt).toContain("stretching/mobility-only/recovery days, or a dedicated Core & Mobility day)");
     expect(prompt).toContain("A dedicated Core & Mobility day (CL-55/CL-59) is a core/mobility day, not a major resistance day");
@@ -181,11 +181,12 @@ describe("CL-59 Grok discretion to schedule an optional dedicated Core & Mobilit
     expect(prompt).toContain("MUST open with an initial warm-up");
   });
 
-  it("validators accept a Grok-chosen Core & Mobility day on a Grok Adaptive 4-day week with no blocks or advisories", async () => {
-    const d = await openSeeded(4, "adaptive");
+  it("validators accept a Grok-chosen Core & Mobility day on a 4-day week with a Let Grok Decide add-on with no blocks or advisories", async () => {
+    const d = await openSeeded(4, "ppl_4:grok");
     const fri = await buildGrokRequestPayload(d, FRI, 1);
-    expect(fri.payload.user.preferred_split.key).toBe("adaptive");
+    expect(fri.payload.user.preferred_split.key).toBe("ppl_4:grok");
     expect(fri.payload.stretching_session_requested ?? false).toBe(false);
+    fri.payload.lower_back_coverage!.covered_this_week = true;
     const resp = grokChosenCoreDayResponse(fri.payload);
     expect(resp.day_label).toBe("Core & Mobility");
     expect(resp.day_kind).toBe("training");
@@ -204,8 +205,12 @@ describe("CL-59 Grok discretion to schedule an optional dedicated Core & Mobilit
   });
 
   it("validators still enforce spacing, the 2x/week cap and the 7-day week for a Grok-chosen core day", async () => {
-    const d = await openSeeded(4, "adaptive");
+    const d = await openSeeded(4, "ppl_4:grok");
     const fri = await buildGrokRequestPayload(d, FRI, 1);
+
+    // Past days count only from what was logged.
+    const logged = (day: string, hard: CoverageGroup[]) => ({ day, hard_groups: hard, light_groups: [], user_extra_day: false });
+    fri.payload.muscle_group_history = [logged("2026-12-17", ["quads", "core"])];
 
     // Core hard on Thursday Legs directly before the Friday Core & Mobility day -> V24 spacing breach.
     const adjacent = grokChosenCoreDayResponse(fri.payload, {
@@ -213,6 +218,8 @@ describe("CL-59 Grok discretion to schedule an optional dedicated Core & Mobilit
       thu: { label: "Legs & Core", hard: ["quads", "hamstrings", "glutes", "calves", "core"], leg: true }
     });
     expect(validateGrokResponse(adjacent, fri.payload).blockingErrors.some((e) => e.rule === "V24")).toBe(true);
+
+    fri.payload.muscle_group_history = [logged("2026-12-14", ["core"]), logged("2026-12-15", ["core"])];
 
     // Core hard on three training days -> V31 cap.
     const triple = grokChosenCoreDayResponse(fri.payload, {

@@ -65,7 +65,17 @@ function sevenDayResponse(req: GrokRequestPayload): GrokResponsePayload {
     recovery_override: null,
     flag_response: null,
     est_minutes: 45,
-    exercises: [],
+    exercises: [
+      {
+        movement_name: "Push Up", movement_key: "push up", exercise_order: 1, category: "main",
+        movement_pattern: "horizontal_push", equipment_used: ["bodyweight"], load_basis: "bodyweight",
+        primary_groups: ["chest"], secondary_groups: [], unilateral: false, note: null,
+        sets: [1, 2].map((n) => ({
+          set_number: n, set_type: "working", rep_min: 8, rep_max: 12, load: 0,
+          load_basis: "bodyweight", rest_sec: 90, rpe_target: 7
+        }))
+      }
+    ],
     grok_summary: "Balanced week.",
     anomaly_note: null
   } as unknown as GrokResponsePayload;

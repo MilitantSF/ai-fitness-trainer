@@ -8,13 +8,12 @@ import { getEffectiveParameters, seedParametersAndProfile } from "../parameters/
 import { loadEquipmentPreset } from "../equipment/homeGymPreset.ts";
 import { setSecret } from "../secrets/store.ts";
 import { setAppSetting } from "../data/settingsStore.ts";
-import { saveGoalStep, savePreferredSplit, saveProfileStep } from "../onboarding/service.ts";
+import { saveGoalStep, saveProfileStep, saveSchedule } from "../onboarding/service.ts";
 import { buildWeeklyFixtureSkeleton, syncCachedFixtureSkeletonsToProfile, getOrCreateDailyFixturePlan } from "../plans/fixtures.ts";
 import {
   getSplitDefinition,
-  getSplitOptionsForDays,
   resolvePreferredSplit,
-  splitAfterDaysChange
+  validSplitKeys
 } from "../plans/splits.ts";
 import { generateLiveDailyPlan, listPendingAdvisoryFlags } from "./planEngine.ts";
 import { renderPromptP2 } from "./prompt.ts";
@@ -24,7 +23,7 @@ import { WORKOUT_V2_RESPONSE_SCHEMA, type GrokResponsePayload } from "./config.t
 import { renderHomeView, buildHeadsUpRows } from "../ui/homeView.ts";
 import { renderOnboardingView } from "../ui/onboardingView.ts";
 import { renderSettingsView } from "../ui/settingsView.ts";
-import { defaultProfileDraft, renderSplitSelector } from "../ui/profileForm.ts";
+import { defaultProfileDraft, renderSplitFields } from "../ui/profileForm.ts";
 import type { AppState } from "../ui/state.ts";
 import { createRestTimerState } from "../ui/restTimer.ts";
 import { createWorkoutAccordionState } from "../ui/workoutAccordion.ts";
@@ -120,14 +119,14 @@ function liveResponse(req: GrokRequestPayload, uncovered: CoverageGroup[] = []):
         leg_focused: wd === "fri",
         core_addon: "none",
         core_movement: null,
-        warmup: null,
+        warmup: training[wd] ? { equipment_name: "Rogue Echo Rower", minutes: 5 } : null,
         cardio: null,
         user_extra_day: false,
         user_removed_day: false
       }))
     },
     cardio_session: null,
-    warmup: null,
+    warmup: isRest ? null : { equipment_name: "Rogue Echo Rower", minutes: 5 },
     weekly_coverage: COVERAGE_GROUPS.map((g) =>
       uncovered.includes(g)
         ? { muscle_group: g, stimulus: "none", grok_assessment: "not_covered", note: null }
@@ -187,31 +186,34 @@ describe("CL-52 dynamic training split selector", () => {
     return db;
   }
 
-  it("offers only the split options for each day count, with the expected defaults", () => {
-    expect(getSplitOptionsForDays(3).map((o) => o.key)).toEqual(["ppl_3", "full_body_3", "adaptive"]);
-    expect(getSplitOptionsForDays(4).map((o) => o.key)).toEqual(["ppl_fb_4", "ppl_goal_4", "ppl_core_4", "upper_lower_4", "adaptive"]);
-    expect(getSplitOptionsForDays(5).map((o) => o.key)).toEqual(["ppl_ul_5", "ppl_fb_goal_5", "ppl_fb_core_5", "bro_5", "adaptive"]);
-    expect(getSplitOptionsForDays(6).map((o) => o.key)).toEqual(["ppl_2x_6", "adaptive"]);
+  it("is PPL on every day count, with add-ons on 4 and 5 days only", () => {
     expect(getSplitDefinition(3, null).key).toBe("ppl_3");
-    expect(getSplitDefinition(4, undefined).key).toBe("ppl_fb_4");
-    expect(getSplitDefinition(5, null).key).toBe("ppl_ul_5");
     expect(getSplitDefinition(6, null).key).toBe("ppl_2x_6");
-    // mismatched key for the day count falls back to that count's default
+    expect(validSplitKeys(3)).toEqual(["ppl_3"]);
+    expect(validSplitKeys(6)).toEqual(["ppl_2x_6"]);
+    expect(validSplitKeys(4)).toHaveLength(5);
+    expect(validSplitKeys(5)).toHaveLength(25);
+    for (const n of [4, 5]) for (const k of validSplitKeys(n)) expect(k).toMatch(new RegExp("^ppl_" + n + ":"));
+    // A key for another day count falls back to this count's default.
     expect(resolvePreferredSplit(6, "ppl_3")).toBe("ppl_2x_6");
-    expect(resolvePreferredSplit(4, "upper_lower_4")).toBe("upper_lower_4");
-    expect(resolvePreferredSplit(3, "adaptive")).toBe("adaptive");
-    expect(splitAfterDaysChange(5, "adaptive")).toBe("adaptive");
-    expect(splitAfterDaysChange(5, "full_body_3")).toBe("ppl_ul_5");
+    expect(resolvePreferredSplit(3, "ppl_4:cardio")).toBe("ppl_3");
   });
 
-  it("every non-adaptive split template passes the 2-full-calendar-day V24 spacing check incl. Sunday->Monday wrap", () => {
+  it("migrates every older split key to a PPL key", () => {
+    const old = ["ppl_3", "full_body_3", "adaptive", "ppl_fb_4", "ppl_goal_4", "ppl_core_4", "ppl_4:cardio", "ppl_ul_5", "ppl_fb_goal_5", "ppl_fb_core_5", "bro_5", "ppl_2x_6"];
+    for (const n of [3, 4, 5, 6]) for (const k of old) expect(validSplitKeys(n)).toContain(resolvePreferredSplit(n, k));
+    expect(resolvePreferredSplit(3, "full_body_3")).toBe("ppl_3");
+    expect(resolvePreferredSplit(4, "adaptive")).toBe("ppl_4:grok");
+    expect(resolvePreferredSplit(4, "ppl_core_4")).toBe("ppl_4:core_mobility");
+  });
+
+  it("every split template passes the 2-full-calendar-day V24 spacing check incl. Sunday->Monday wrap", () => {
     let checked = 0;
     for (const n of [3, 4, 5, 6]) {
-      for (const split of getSplitOptionsForDays(n)) {
-        if (split.key === "adaptive") continue;
+      for (const split of validSplitKeys(n).map((k) => getSplitDefinition(n, k))) {
         checked++;
         expect(split.day_template).toHaveLength(7);
-        expect(split.day_template.filter((d) => d.day_kind === "training")).toHaveLength(n);
+        expect(split.day_template.filter((d) => d.day_kind !== "rest")).toHaveLength(n);
         for (const g of COVERAGE_GROUPS) {
           const idx = split.day_template
             .map((d, i) => (d.day_kind === "training" && d.hard_groups.includes(g) ? i : -1))
@@ -225,60 +227,56 @@ describe("CL-52 dynamic training split selector", () => {
         }
       }
     }
-    expect(checked).toBe(11);
+    expect(checked).toBe(32);
   });
 
-  it("builds split-aware offline skeletons (PPL vs Upper/Lower vs Full Body vs Body-Part)", () => {
+  it("builds split-aware offline skeletons for PPL and its add-ons", () => {
     const labels = (days: number, key: string) =>
       buildWeeklyFixtureSkeleton(MON, days, key).map((d) => d.day_label);
     expect(labels(3, "ppl_3")).toEqual([
       "Push (Chest, Shoulders, Triceps)", "Rest Day", "Pull (Back & Biceps)", "Rest Day", "Legs & Core", "Rest Day", "Rest Day"
     ]);
-    expect(labels(3, "full_body_3")).toEqual([
-      "Full Body A", "Rest Day", "Full Body B", "Rest Day", "Full Body C", "Rest Day", "Rest Day"
-    ]);
-    expect(labels(3, null as unknown as string)[0]).toBe("Push (Chest, Shoulders, Triceps)");
-    expect(labels(4, "upper_lower_4")).toEqual([
-      "Upper A", "Lower A", "Rest Day", "Upper B", "Lower B", "Rest Day", "Rest Day"
-    ]);
-    expect(labels(4, "ppl_fb_4")[4]).toBe("Full Body (Light / Pump)");
-    expect(labels(5, "bro_5")).toEqual(["Chest", "Back", "Legs & Core", "Rest Day", "Shoulders", "Arms & Core", "Rest Day"]);
-    expect(labels(5, "ppl_ul_5").slice(4, 6)).toEqual(["Upper Body", "Lower Body & Core"]);
+    // A stored 3-day Full Body choice is PPL now.
+    expect(labels(3, "full_body_3")).toEqual(labels(3, "ppl_3"));
+    expect(labels(4, "ppl_4:full_body")).toContain("Full Body (Upper Focus)");
+    expect(labels(4, "ppl_4:cardio").filter((l) => /cardio/i.test(l))).toHaveLength(1);
     expect(labels(6, "ppl_2x_6").slice(0, 6)).toEqual([
       "Push (Chest, Shoulders, Triceps)", "Pull (Back & Biceps)", "Legs & Core",
       "Push (Chest, Shoulders, Triceps)", "Pull (Back & Biceps)", "Legs & Core"
     ]);
-    // adaptive uses the day count default template
-    expect(labels(4, "adaptive")).toEqual(labels(4, "ppl_fb_4"));
   });
 
   it("renders dynamic split options on Onboarding Step 2 and Settings -> Profile & Goals", async () => {
     const d = await openSeeded();
     const profile = (await d.getAll("profile"))[0]!;
-    await d.put("profile", { ...profile, available_days_per_week: 5, preferred_split: "bro_5" });
+    await d.put("profile", { ...profile, available_days_per_week: 5, preferred_split: "ppl_5:cardio+calisthenics" });
 
     const onb = await renderOnboardingView(await makeState(d, { onboardingStep: 2, onboardingCompleted: false }));
     expect(onb).toContain("Training Split");
-    expect(onb).toContain('data-split-select');
-    expect(onb).toContain('value="bro_5" selected');
-    expect(onb).toContain('value="ppl_ul_5"');
-    expect(onb).not.toContain('value="ppl_3"');
-    expect(onb).not.toContain('value="ppl_2x_6"');
+    expect(onb.match(/data-addon=/g)).toHaveLength(2);
+    expect(onb).toContain('value="cardio" selected');
+    expect(onb).toContain('value="calisthenics" selected');
+    expect(onb).not.toContain("data-week-lock");
 
-    const draftHtml = renderSplitSelector("3", "adaptive");
-    expect(draftHtml).toContain('value="adaptive" selected');
-    expect(draftHtml).toContain("Let Grok Decide");
-    expect(defaultProfileDraft({ available_days_per_week: 4 }).preferred_split).toBe("ppl_fb_4");
+    // 3 and 6 days show a summary only.
+    for (const days of [3, 6]) {
+      const html = renderSplitFields({ days, split: null });
+      expect(html).not.toContain("data-addon=");
+      expect(html).toContain("data-split-summary");
+    }
+    const four = renderSplitFields({ days: 4, split: "ppl_4:grok" });
+    expect(four.match(/data-addon=/g)).toHaveLength(1);
+    for (const label of ["Full Body", "Core &amp; Mobility", "Calisthenics", "Cardio", "Let Grok Decide"]) expect(four).toContain(">" + label + "<");
+    expect(defaultProfileDraft({ available_days_per_week: 4 }).preferred_split).toBe("ppl_4:full_body");
 
     const settings = await renderSettingsView(await makeState(d, { tab: "settings", settingsSubmenu: "profile" }));
     expect(settings).toContain("<dt>Training Split</dt>");
-    expect(settings).toContain('data-action="change-preferred-split"');
-    expect(settings).toContain('value="bro_5" selected');
-    expect(settings).toContain("Body-Part Split");
+    expect(settings).toContain('data-form="settings-schedule"');
+    expect(settings).toContain('value="cardio" selected');
     expect(settings).toContain("data-target-muscle-helper");
   });
 
-  it("saves preferred_split from the profile step and Settings quick-change, keeping it valid for the day count", async () => {
+  it("saves preferred_split from the profile step and Settings, keeping it valid for the day count", async () => {
     const d = await openSeeded();
     await saveProfileStep(d, {
       name: "Alex",
@@ -286,11 +284,11 @@ describe("CL-52 dynamic training split selector", () => {
       height_in: 70,
       sex: "male",
       available_days_per_week: 4,
-      preferred_split: "upper_lower_4"
+      preferred_split: "ppl_4:cardio"
     });
-    expect((await d.getAll("profile"))[0]!.preferred_split).toBe("upper_lower_4");
-    await savePreferredSplit(d, "ppl_goal_4");
-    expect((await d.getAll("profile"))[0]!.preferred_split).toBe("ppl_goal_4");
+    expect((await d.getAll("profile"))[0]!.preferred_split).toBe("ppl_4:cardio");
+    await saveSchedule(d, { preferred_split: "ppl_4:calisthenics", weekday_layout: null });
+    expect((await d.getAll("profile"))[0]!.preferred_split).toBe("ppl_4:calisthenics");
     // changing days without choosing a split resets a mismatched key to the new default
     await saveProfileStep(d, {
       name: "Alex",
@@ -302,7 +300,7 @@ describe("CL-52 dynamic training split selector", () => {
     expect((await d.getAll("profile"))[0]!.preferred_split).toBe("ppl_2x_6");
 
     await getOrCreateDailyFixturePlan(d, MON);
-    await savePreferredSplit(d, "adaptive");
+    await saveSchedule(d, { preferred_split: "ppl_2x_6", weekday_layout: null });
     await syncCachedFixtureSkeletonsToProfile(d);
     const plan = (await d.getAll("workout_plans"))[0]!;
     const sk = (plan.plan_json as { weekly_skeleton: Array<{ day_kind: string }> }).weekly_skeleton;
@@ -312,17 +310,17 @@ describe("CL-52 dynamic training split selector", () => {
   it("request builder and prompt send preferred_split and the full-week weekly_coverage instructions", async () => {
     const d = await openSeeded();
     const profile = (await d.getAll("profile"))[0]!;
-    await d.put("profile", { ...profile, available_days_per_week: 4, preferred_split: "upper_lower_4" });
+    await d.put("profile", { ...profile, available_days_per_week: 4, preferred_split: "ppl_4:cardio" });
     const { payload, parameters } = await buildGrokRequestPayload(d, MON, 1);
-    expect(payload.user.preferred_split.key).toBe("upper_lower_4");
+    expect(payload.user.preferred_split.key).toBe("ppl_4:cardio");
     expect(payload.user.preferred_split.day_template).toHaveLength(7);
-    expect(payload.user.preferred_split.day_template[0]!.day_label).toBe("Upper A");
-    expect(payload.weekly_plan_context.current_split_key).toBe("upper_lower_4");
-    expect((payload.weekly_plan_context.today_day as { day_label: string }).day_label).toBe("Upper A");
+    expect(payload.user.preferred_split.day_template[0]!.day_label).toBe("Push (Chest, Shoulders, Triceps)");
+    expect(payload.weekly_plan_context.current_split_key).toBe("ppl_4:cardio");
+    expect((payload.weekly_plan_context.today_day as { day_label: string }).day_label).toBe("Push (Chest, Shoulders, Triceps)");
 
     const prompt = renderPromptP2(parameters);
     expect(prompt).toContain("TRAINING SPLIT (CL-52)");
-    expect(prompt).toContain("profile.preferred_split");
+    expect(prompt).toContain("user.preferred_split");
     expect(prompt).toContain("ENTIRE 7-day Monday-Sunday week");
     expect(prompt).toContain("TARGET MUSCLE FOCUS (CL-54)");
     expect(prompt).toContain("exactly 2 hard sessions per week");
@@ -412,6 +410,41 @@ describe("CL-53 / CL-54 flags, coverage and target muscle focus", () => {
     expect((html.match(/data-heads-up-row=/g) ?? []).length).toBe(1);
   });
 
+  it("hides the live workout button on rest days and on Settings explains a locked week", async () => {
+    const d = await openSeeded("2026-12-15");
+    await setSecret(d, "xai_api_key", "xai-test-key-123456");
+    await setAppSetting(d, "app_mode", "live");
+    const rest = await renderHomeView(await makeState(d));
+    expect(rest).toContain("Rest Day");
+    expect(rest).not.toContain('data-action="generate-live-plan"');
+    expect(rest).toContain('data-action="generate-stretching-session"');
+
+    const profile = (await d.getAll("profile"))[0]!;
+    await d.put("profile", { ...profile, current_training_day: MON });
+    expect(await renderHomeView(await makeState(d))).toContain('data-action="generate-live-plan"');
+
+    const settings = () => makeState(d, { tab: "settings", settingsSubmenu: "profile" }).then(renderSettingsView);
+    expect(await settings()).not.toContain("data-week-lock");
+    const fetchImpl: typeof fetch = async (_u, init) =>
+      ok(liveResponse(JSON.parse((JSON.parse(String(init?.body)) as { input: string }).input) as GrokRequestPayload));
+    expect((await generateLiveDailyPlan(d, MON, { fetchImpl, forceRetry: true })).usedFallback).toBe(false);
+    expect(await settings()).toContain("Changes to your split or weekdays start next Monday");
+    await saveSchedule(d, { preferred_split: "ppl_3", weekday_layout: ["fri", "wed", "mon"] });
+    const locked = await settings();
+    expect(locked).toContain("Your new layout starts Monday, Dec 21: Mon: Legs, Wed: Pull, Fri: Push.");
+    expect(locked).toContain('name="weekday_layout" value="fri,wed,mon"');
+  });
+
+  it("shows a cardio day on Home with a start button", async () => {
+    const d = await openSeeded("2026-12-18");
+    const profile = (await d.getAll("profile"))[0]!;
+    await d.put("profile", { ...profile, available_days_per_week: 4, preferred_split: "ppl_4:cardio" });
+    const html = await renderHomeView(await makeState(d));
+    expect(html).toContain("data-home-cardio");
+    expect(html).toContain('data-action="start-today-workout"');
+    expect(html).not.toContain("generate-stretching-session");
+  });
+
   it("goal save keeps target muscles available to the skeleton", async () => {
     const d = await openSeeded();
     await saveGoalStep(d, {
@@ -436,14 +469,14 @@ describe("CL-55 core & mobility split options", () => {
   });
 
   it("adds 4-day and 5-day Core & Mobility splits with today_target core and valid spacing", () => {
-    const four = getSplitDefinition(4, "ppl_core_4");
+    const four = getSplitDefinition(4, "ppl_4:core_mobility");
     expect(four.label).toBe("PPL + Core & Mobility");
     expect(four.day_template.map((d) => d.day_label)).toEqual([
-      "Push (Chest, Shoulders, Triceps)", "Pull (Back & Biceps)", "Rest Day", "Legs", "Core & Mobility", "Rest Day", "Rest Day"
+      "Push (Chest, Shoulders, Triceps)", "Pull (Back & Biceps)", "Rest Day", "Legs & Core", "Core & Mobility", "Rest Day", "Rest Day"
     ]);
     expect(four.day_template[4]!.today_target).toBe("core");
     expect(four.day_template[4]!.hard_groups).toEqual(["core"]);
-    const five = getSplitDefinition(5, "ppl_fb_core_5");
+    const five = getSplitDefinition(5, "ppl_5:full_body+core_mobility");
     expect(five.label).toBe("PPL + Full Body + Core & Mobility");
     expect(five.day_template[5]!.today_target).toBe("core");
     expect(five.day_template[5]!.hard_groups).toEqual(["core"]);
@@ -485,7 +518,7 @@ describe("CL-55 core & mobility split options", () => {
 
     // Monday: Push day with a 2-movement core add-on.
     const mon = await buildGrokRequestPayload(db, MON, 1);
-    expect(mon.payload.user.preferred_split.key).toBe("ppl_core_4");
+    expect(mon.payload.user.preferred_split.key).toBe("ppl_4:core_mobility");
     const monResp = liveResponse(mon.payload);
     monResp.weekly_plan.days[0]!.core_addon = "light";
     monResp.weekly_plan.days[0]!.core_movement = "anti_extension";

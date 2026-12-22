@@ -35,18 +35,18 @@ describe("CL-61 whole-number integer RPE (1-10) everywhere", () => {
     return db;
   }
 
-  it("toWholeRpe rounds to nearest integer and clamps to 1..10", () => {
-    expect(toWholeRpe(7.5)).toBe(8);
+  it("toWholeRpe rounds down and clamps to 1..10", () => {
+    expect(toWholeRpe(7.5)).toBe(7);
     expect(toWholeRpe(8.2)).toBe(8);
-    expect(toWholeRpe(6.5)).toBe(7);
+    expect(toWholeRpe(6.5)).toBe(6);
     expect(toWholeRpe(0)).toBe(1);
     expect(toWholeRpe(12)).toBe(10);
-    expect(formatRpe(7.5)).toBe("8");
+    expect(formatRpe(7.5)).toBe("7");
     expect(formatRpe(8)).toBe("8");
     expect(formatRpe(null)).toBe("7");
   });
 
-  it("normalize.ts rounds fractional rpe_target values (7.5 -> 8, 8.2 -> 8) and clamps to 1..10", () => {
+  it("normalize.ts rounds fractional rpe_target values (7.5 -> 7, 8.2 -> 8) and clamps to 1..10", () => {
     const raw = {
       exercises: [
         { sets: [{ rpe_target: 7.5 }, { rpe_target: 8.2 }, { rpe_target: 0.4 }, { rpe_target: 11 }] },
@@ -55,7 +55,7 @@ describe("CL-61 whole-number integer RPE (1-10) everywhere", () => {
     };
     const out = normalizeWholeNumberRpe(raw);
     const ex = (out.value as typeof raw).exercises;
-    expect(ex[0]!.sets.map((s) => s.rpe_target)).toEqual([8, 8, 1, 10]);
+    expect(ex[0]!.sets.map((s) => s.rpe_target)).toEqual([7, 8, 1, 10]);
     expect(ex[1]!.sets[0]!.rpe_target).toBe(6);
     expect(out.normalizations).toHaveLength(1);
     expect(raw.exercises[0]!.sets[0]!.rpe_target).toBe(7.5); // input not mutated
@@ -103,13 +103,13 @@ describe("CL-61 whole-number integer RPE (1-10) everywhere", () => {
     // Simulate an old fractional prescription stored before CL-61.
     for (const ex of plan.exercises) for (const s of ex.sets) s.rpe_target = 6.5;
     const session = await startWorkoutSession(d, { plan_id: null, date: "2026-12-18", kind: "calibration", plan });
-    for (const m of session.movements) for (const s of m.sets) expect(s.rpe).toBe(7);
+    for (const m of session.movements) for (const s of m.sets) expect(s.rpe).toBe(6);
 
     const first = session.movements[0]!.sets[0]!;
     const updated = await upsertLoggedSet(d, { ...first, rpe: 8.2, completed: true });
     expect(updated.rpe).toBe(8);
     const again = await upsertLoggedSet(d, { ...first, rpe: 7.5, completed: true, client_logged_at: "2099-01-01T00:00:00.000Z" });
-    expect(again.rpe).toBe(8);
+    expect(again.rpe).toBe(7);
 
     const mov = await addMovementToSession(d, session.log.id!, {
       movement_name: "Test Curl",
@@ -120,10 +120,10 @@ describe("CL-61 whole-number integer RPE (1-10) everywhere", () => {
       rpe: 9.6
     });
     const added = (await loadWorkoutSession(d, session.log.id!))!.movements.find((m) => m.movement.id === mov.id)!;
-    expect(added.sets[0]!.rpe).toBe(10);
+    expect(added.sets[0]!.rpe).toBe(9);
 
     const finished = await finishWorkoutSession(d, session.log.id!, { session_rpe: 6.5 });
-    expect(finished.session_rpe).toBe(7);
+    expect(finished.session_rpe).toBe(6);
   });
 
   it("RPE pickers are native selects with whole numbers 1-10 and anchor labels", async () => {
@@ -179,6 +179,6 @@ describe("CL-61 whole-number integer RPE (1-10) everywhere", () => {
     await d.put("user_parameters", { key: "rpe_max", value: 8.5, enabled: true, reason: null, updated_at: "2026-12-01T00:00:00.000Z" });
     await seedParametersAndProfile(d);
     expect((await d.get("parameter_definitions", "rpe_max"))!.value_type).toBe("integer");
-    expect((await d.get("user_parameters", "rpe_max"))!.value).toBe(9);
+    expect((await d.get("user_parameters", "rpe_max"))!.value).toBe(8);
   });
 });

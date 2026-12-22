@@ -1,25 +1,23 @@
-import type { CatalogSetEntry } from "../catalog/catalog.ts";
+import { getAvailableLoadsForEquipment, type CatalogSetEntry } from "../catalog/catalog.ts";
 import { FitnessDb } from "../db/client.ts";
 import { toWholeRpe } from "../rpe.ts";
-import type {
-  BodyArea,
-  CoverageGroup,
-  FallbackSlot,
-  GoalType
-} from "../db/enums.ts";
-import type {
-  EquipmentRecord,
-  MovementHistoryRecord
-} from "../db/schema.ts";
-import { getFlaggedInjuries } from "../injuries/injuries.ts";
+import type { CoverageGroup, FallbackSlot, GoalType } from "../db/enums.ts";
+import type { EquipmentRecord, MovementHistoryRecord } from "../db/schema.ts";
+import { PAIN_AVOID_MAX, buildInjuryPolicy, type InjuryPolicy } from "../injuries/policy.ts";
 import { getEffectiveParameters } from "../parameters/engine.ts";
 import {
+  PATTERN_GROUPS,
+  applyInjuryPolicyToExercises,
   detectEquipmentCapabilities,
   getActiveEquipment,
   isEquipmentOwned,
+  patternsForDay,
   pickMovementForPattern
 } from "./fixtures.ts";
-import type { FallbackCandidate, PlannedExercise, WorkoutPlanPayload } from "./types.ts";
+import { inferMovementMeta, isMobilityMovement, movementMetaFromPlans, type MovementMeta } from "./movementMeta.ts";
+import { workingSetsOf } from "./sets.ts";
+import { hardAndLightGroups } from "./trainingHistory.ts";
+import type { FallbackCandidate, PlannedExercise, PlannedSet, WeeklySkeletonDay, WorkoutPlanPayload } from "./types.ts";
 
 /**
  * Exact §3.11 safe-standard slot patterns.
@@ -28,77 +26,45 @@ export const SAFE_STANDARD_SLOTS: Record<FallbackSlot, readonly string[]> = {
   push: ["horizontal_push", "vertical_push", "triceps"],
   pull: ["horizontal_pull", "vertical_pull", "biceps"],
   legs: ["squat", "hinge", "lunge"],
-  upper: ["horizontal_push", "horizontal_pull", "vertical_push"],
+  upper: ["horizontal_push", "horizontal_pull", "vertical_push", "biceps", "triceps"],
   lower: ["squat", "hinge", "lunge"],
   "full body": ["squat", "hinge", "horizontal_push", "horizontal_pull", "core"]
 };
 
-const BODY_AREA_CONFLICTS: Partial<Record<BodyArea, readonly string[]>> = {
-  shoulder_l: ["horizontal_push", "vertical_push", "vertical_pull"],
-  shoulder_r: ["horizontal_push", "vertical_push", "vertical_pull"],
-  elbow_l: ["triceps", "biceps", "horizontal_push", "horizontal_pull"],
-  elbow_r: ["triceps", "biceps", "horizontal_push", "horizontal_pull"],
-  knee_l: ["squat", "lunge"],
-  knee_r: ["squat", "lunge"],
-  lower_back: ["hinge", "squat"],
-  hip_l: ["squat", "hinge", "lunge"],
-  hip_r: ["squat", "hinge", "lunge"],
-  chest: ["horizontal_push"],
-  upper_back: ["horizontal_pull", "vertical_pull"],
-  core: ["core"]
-};
-
-function inferPatternFromName(name: string): string {
-  const n = name.toLowerCase();
-  if (/squat|leg press/i.test(n)) return "squat";
-  if (/deadlift|rdl|hinge|bridge|hip thrust/i.test(n)) return "hinge";
-  if (/lunge|split squat|step.?up/i.test(n)) return "lunge";
-  if (/bench|floor press|push.?up|chest press|fly/i.test(n)) return "horizontal_push";
-  if (/overhead press|shoulder press|arnold|pike/i.test(n)) return "vertical_push";
-  if (/pulldown|pull.?up|chin.?up/i.test(n)) return "vertical_pull";
-  if (/row/i.test(n)) return "horizontal_pull";
-  if (/tricep|pushdown|skull/i.test(n)) return "triceps";
-  if (/curl|bicep/i.test(n)) return "biceps";
-  if (/calf|calves/i.test(n)) return "calves";
-  return "core";
+/** Muscle groups and pattern: stored on the row, else from the plan that used it, else the name. */
+function metaForRow(row: MovementHistoryRecord, known: ReadonlyMap<string, MovementMeta>): MovementMeta {
+  const inferred = inferMovementMeta(row.movement_name);
+  if (row.primary_groups && row.primary_groups.length > 0) {
+    return {
+      pattern: inferred.pattern !== "other" ? inferred.pattern : (row.movement_pattern ?? "other"),
+      primary: row.primary_groups,
+      secondary: row.secondary_groups ?? []
+    };
+  }
+  const planned = known.get(row.movement_key);
+  if (planned) return { ...planned, pattern: inferred.pattern !== "other" ? inferred.pattern : planned.pattern };
+  return inferred.primary.length > 0 ? inferred : { ...inferred, primary: ["core"] };
 }
 
-function inferGroupsForPattern(pattern: string): CoverageGroup[] {
-  switch (pattern) {
-    case "horizontal_push":
-      return ["chest", "triceps"];
-    case "vertical_push":
-      return ["shoulders", "triceps"];
-    case "triceps":
-      return ["triceps"];
-    case "horizontal_pull":
-    case "vertical_pull":
-      return ["upper_back_lats", "biceps"];
-    case "biceps":
-      return ["biceps"];
-    case "squat":
-    case "lunge":
-      return ["quads", "glutes"];
-    case "hinge":
-      return ["hamstrings", "glutes"];
-    case "calves":
-      return ["calves"];
-    default:
-      return ["core"];
-  }
+function workingEntries(row: MovementHistoryRecord): Array<Partial<CatalogSetEntry>> {
+  const sets = (Array.isArray(row.sets) ? row.sets : []) as Array<Partial<CatalogSetEntry>>;
+  const working = sets.filter((s) => s.set_type !== "warmup");
+  return working.length > 0 ? working : sets;
 }
 
-function conflictsWithInjuries(
-  pattern: string,
-  flaggedAreas: ReadonlySet<BodyArea>
-): boolean {
-  for (const area of flaggedAreas) {
-    const blockedPatterns = BODY_AREA_CONFLICTS[area];
-    if (blockedPatterns && blockedPatterns.includes(pattern)) {
-      return true;
-    }
+/** Repeats the rep range last prescribed, or the reps last logged when there was no prescription. */
+function repRangeFor(row: MovementHistoryRecord): { min: number; max: number } {
+  const p = row.prescribed as { rep_min?: unknown; rep_max?: unknown } | null;
+  if (p && typeof p.rep_min === "number" && typeof p.rep_max === "number" && p.rep_min >= 1 && p.rep_max >= p.rep_min) {
+    return { min: p.rep_min, max: p.rep_max };
   }
-  return false;
+  const reps = workingEntries(row).flatMap((s) => (typeof s.reps === "number" && s.reps > 0 ? [s.reps] : []));
+  if (reps.length > 0) return { min: Math.min(...reps), max: Math.max(...reps) };
+  return { min: 8, max: 10 };
+}
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(to + "T12:00:00Z") - Date.parse(from + "T12:00:00Z")) / 86_400_000);
 }
 
 function buildMobilityFallback(day: string, goalType: GoalType): WorkoutPlanPayload {
@@ -225,27 +191,46 @@ export function resolveFallbackLoad(
   return earlier ? earlier.top_load : 0;
 }
 
-function buildHistoryCandidates(
-  windowDays: number,
-  maxItems: number,
-  targetGroups: readonly CoverageGroup[],
-  allHistory: readonly MovementHistoryRecord[],
-  activeEquipment: readonly EquipmentRecord[],
-  flaggedAreas: ReadonlySet<BodyArea>,
-  rpeCap: number,
-  maxSets: number,
-  day: string,
-  goalType: GoalType,
-  slot: FallbackSlot,
-  tier: "history_menu" | "widened_history",
-  now: Date
-): FallbackCandidate[] {
-  const cutoffMs = now.getTime() - windowDays * 24 * 60 * 60 * 1000;
-  const targetSet = new Set(targetGroups);
+interface HistoryContext {
+  day: string;
+  slot: FallbackSlot;
+  goalType: GoalType;
+  targetGroups: readonly CoverageGroup[];
+  history: readonly MovementHistoryRecord[];
+  known: ReadonlyMap<string, MovementMeta>;
+  equipment: readonly EquipmentRecord[];
+  policy: InjuryPolicy;
+  rpeCap: number;
+  maxSets: number;
+  maxItems: number;
+  /** Groups still recovering. Movements that train them first are left out. */
+  excluded: ReadonlySet<CoverageGroup>;
+  /** On an automatic fallback, only muscles that belong to today. Null for the manual menu. */
+  allowed: ReadonlySet<CoverageGroup> | null;
+  now: Date;
+}
 
-  // Group completed history records by log_id
+function hardGroupsOf(exercises: readonly PlannedExercise[], planned: readonly CoverageGroup[]): CoverageGroup[] {
+  return hardAndLightGroups(
+    exercises.map((e) => ({
+      category: e.category,
+      primary: e.primary_groups,
+      secondary: e.secondary_groups,
+      working_rpes: workingSetsOf(e.sets).map((s) => s.rpe_target)
+    })),
+    planned
+  ).hard;
+}
+
+function buildHistoryCandidates(
+  ctx: HistoryContext,
+  windowDays: number,
+  tier: "history_menu" | "widened_history"
+): FallbackCandidate[] {
+  const cutoffMs = ctx.now.getTime() - windowDays * 24 * 60 * 60 * 1000;
+  const targetSet = new Set(ctx.targetGroups);
   const byLogId = new Map<number, MovementHistoryRecord[]>();
-  for (const row of allHistory) {
+  for (const row of ctx.history) {
     if (row.skipped) continue;
     const rowMs = Date.parse(`${row.date}T12:00:00Z`);
     if (Number.isNaN(rowMs) || rowMs < cutoffMs) continue;
@@ -253,103 +238,82 @@ function buildHistoryCandidates(
     list.push(row);
     byLogId.set(row.log_id, list);
   }
-
   const sessions = [...byLogId.entries()]
-    .map(([logId, rows]) => ({
-      logId,
-      date: rows[0]!.date,
-      rows
-    }))
+    .map(([logId, rows]) => ({ logId, date: rows[0]!.date, rows }))
     .sort((a, b) => b.date.localeCompare(a.date) || b.logId - a.logId);
 
   const candidates: FallbackCandidate[] = [];
-
   for (const session of sessions) {
-    if (candidates.length >= maxItems) break;
-
-    const sessionGroups = new Set<CoverageGroup>();
-    const validExercises: PlannedExercise[] = [];
-
+    if (candidates.length >= ctx.maxItems) break;
+    const groups = new Set<CoverageGroup>();
+    const built: PlannedExercise[] = [];
     for (const row of session.rows) {
-      // Strictly drop movements whose equipment is no longer owned (§3.11)
-      if (!isEquipmentOwned(row.equipment_used, activeEquipment)) {
-        continue;
-      }
-      const pattern = inferPatternFromName(row.movement_name);
-      // Drop movements conflicting with active injury/pain area (§3.11)
-      if (conflictsWithInjuries(pattern, flaggedAreas)) {
-        continue;
-      }
-      if (row.pain_rating !== null && row.pain_rating <= 6) {
-        continue;
-      }
-
-      const groups = inferGroupsForPattern(pattern);
-      for (const g of groups) sessionGroups.add(g);
-
-      const setsCount = Math.min(Math.max(row.sets.length, 1), maxSets);
-      validExercises.push({
+      const meta = metaForRow(row, ctx.known);
+      // A stretching session is not a workout to repeat (H7).
+      if (isMobilityMovement(row.movement_name, meta.pattern)) continue;
+      // Strictly drop movements whose equipment is no longer owned (§3.11).
+      if (!isEquipmentOwned(row.equipment_used, ctx.equipment)) continue;
+      if (row.pain_rating !== null && row.pain_rating <= PAIN_AVOID_MAX) continue;
+      if (meta.primary.some((g) => ctx.excluded.has(g))) continue;
+      if (ctx.allowed && !meta.primary.some((g) => ctx.allowed!.has(g))) continue;
+      for (const g of [...meta.primary, ...meta.secondary]) groups.add(g);
+      const reps = repRangeFor(row);
+      const load = resolveFallbackLoad(row, ctx.history); // never increased (§3.11)
+      built.push({
         movement_name: row.movement_name,
         movement_key: row.movement_key,
-        exercise_order: validExercises.length + 1,
-        category: validExercises.length < 2 ? "main" : "accessory",
-        movement_pattern: pattern,
+        exercise_order: built.length + 1,
+        category: built.length < 2 ? "main" : "accessory",
+        movement_pattern: meta.pattern,
         equipment_used: row.equipment_used,
         load_basis: row.load_basis,
-        primary_groups: groups,
-        secondary_groups: [],
+        primary_groups: [...meta.primary],
+        secondary_groups: [...meta.secondary],
         unilateral: false,
         note: "From your past workout history (load held at latest logged weight).",
-        sets: Array.from({ length: setsCount }, (_, idx) => ({
+        sets: Array.from({ length: Math.min(Math.max(workingEntries(row).length, 1), ctx.maxSets) }, (_, idx) => ({
           set_number: idx + 1,
-          set_type: "working",
-          rep_min: 8,
-          rep_max: 10,
-          load: resolveFallbackLoad(row, allHistory), // never increased (§3.11)
+          set_type: "working" as const,
+          rep_min: reps.min,
+          rep_max: reps.max,
+          load,
           load_basis: row.load_basis,
           rest_sec: 90,
-          rpe_target: rpeCap
+          rpe_target: ctx.rpeCap
         }))
       });
     }
+    const exercises = applyInjuryPolicyToExercises(built, ctx.policy, ctx.equipment);
+    if (exercises.length === 0) continue;
 
-    if (validExercises.length === 0) continue;
-
-    // Match by muscle-group profile; a past full-body session (>= 4 distinct groups) matches any day (§3.11)
-    const isFullBody = sessionGroups.size >= 4;
-    const overlapsTarget =
-      targetSet.size === 0 || [...sessionGroups].some((g) => targetSet.has(g));
-    if (!isFullBody && !overlapsTarget) {
-      continue;
-    }
-
-    const plan: WorkoutPlanPayload = {
-      source: "fallback",
-      fallback_tier: tier,
-      day,
-      goal_type: goalType,
-      session_type: goalType,
-      day_label: `Past Session (${session.date})`,
-      day_kind: "training",
-      today_target: null,
-      fallback_slot: slot,
-      hard_groups: [...sessionGroups],
-      est_minutes: Math.max(15, validExercises.length * 8),
-      warmup: null,
-      cardio_session: null,
-      exercises: validExercises,
-      grok_summary: `Fallback from your ${session.date} workout using currently owned equipment (RPE ≤ ${rpeCap}).`
-    };
+    // A past full-body session (4+ groups) matches any day (§3.11).
+    const overlaps = targetSet.size === 0 || [...groups].some((g) => targetSet.has(g));
+    if (groups.size < 4 && !overlaps) continue;
 
     candidates.push({
       id: `${tier}-${session.logId}`,
-      label: `Repeat ${session.date} (${validExercises.length} movements)`,
-      subtitle: validExercises.map((e) => e.movement_name).slice(0, 3).join(", "),
+      label: `Repeat ${session.date} (${exercises.length} movements)`,
+      subtitle: exercises.map((e) => e.movement_name).slice(0, 3).join(", "),
       tier,
-      plan
+      plan: {
+        source: "fallback",
+        fallback_tier: tier,
+        day: ctx.day,
+        goal_type: ctx.goalType,
+        session_type: ctx.goalType,
+        day_label: `Past Session (${session.date})`,
+        day_kind: "training",
+        today_target: null,
+        fallback_slot: ctx.slot,
+        hard_groups: hardGroupsOf(exercises, []),
+        est_minutes: Math.max(15, exercises.length * 8),
+        warmup: null,
+        cardio_session: null,
+        exercises,
+        grok_summary: `Fallback from your ${session.date} workout using currently owned equipment (RPE ≤ ${ctx.rpeCap}).`
+      }
     });
   }
-
   return candidates;
 }
 
@@ -360,6 +324,47 @@ export interface FallbackWarmupSettings {
   warmupMinSets: number;
   warmupMaxPct: number;
   warmupFromLoadLb: number;
+  /** Loads the movement can actually be set to, lightest first. */
+  loadsFor?: (exercise: PlannedExercise) => number[] | null;
+}
+
+/** Share of the working weight for each warm-up set, lightest first. */
+export function warmupRamp(count: number, maxFirstPct: number): number[] {
+  const steps = count <= 1 ? [50] : count === 2 ? [50, 75] : [40, 60, 80];
+  while (steps.length < count) steps.push(85);
+  return steps.map((p, i) => (i === 0 ? Math.min(p, maxFirstPct) : p));
+}
+
+/** Ramped warm-up sets before `working`. Empty when nothing lighter can be loaded. */
+export function buildWarmupSets(
+  working: PlannedSet,
+  minSets: number,
+  maxFirstPct: number,
+  options: readonly number[] | null
+): PlannedSet[] {
+  if (minSets <= 0 || working.load_basis === "bodyweight" || working.load <= 0) return [];
+  const count = Math.max(minSets, working.load >= 155 ? 3 : working.load >= 95 ? 2 : 1);
+  const lighter = options?.filter((o) => o < working.load) ?? null;
+  if (options && lighter!.length === 0) return [];
+  const loads = warmupRamp(count, Math.min(100, Math.max(0, maxFirstPct))).map((pct) => {
+    const raw = (working.load * pct) / 100;
+    // The lightest loadable weight is the floor: an empty bar, or the smallest dumbbell.
+    if (lighter) return lighter.filter((o) => o <= raw).pop() ?? lighter[0]!;
+    const step = raw >= 2.5 ? 2.5 : 0.5;
+    return Math.floor(raw / step) * step;
+  });
+  const distinct = minSets >= count ? loads : loads.filter((l, i) => loads.indexOf(l) === i);
+  const reps = [[8, 10], [5, 6], [3, 4], [2, 3]];
+  return distinct.map((load, i) => ({
+    set_number: i + 1,
+    set_type: "warmup" as const,
+    rep_min: reps[Math.min(i, 3)]![0]!,
+    rep_max: reps[Math.min(i, 3)]![1]!,
+    load,
+    load_basis: working.load_basis,
+    rest_sec: Math.min(working.rest_sec, 60),
+    rpe_target: toWholeRpe(Math.min(working.rpe_target, 5))
+  }));
 }
 
 /**
@@ -373,7 +378,7 @@ export function applyFallbackWarmupOpener(
   plan: WorkoutPlanPayload,
   settings: FallbackWarmupSettings
 ): WorkoutPlanPayload {
-  if (plan.day_kind !== "training" || plan.exercises.length === 0) return plan;
+  if (plan.day_kind !== "training" || plan.exercises.length === 0 || plan.today_target === "core") return plan;
   if (plan.fallback_tier === "mobility_recovery" || plan.fallback_tier === "rest_day" || plan.fallback_tier === "cardio_only") {
     return plan;
   }
@@ -393,32 +398,24 @@ export function applyFallbackWarmupOpener(
   const minSets = Math.max(0, Math.floor(settings.warmupMinSets));
   if (opening && minSets > 0 && !opening.sets.some((s) => s.set_type === "warmup")) {
     const working = opening.sets.find((s) => s.set_type !== "warmup") ?? opening.sets[0];
-    if (
-      working &&
-      working.load_basis !== "bodyweight" &&
-      working.load >= settings.warmupFromLoadLb &&
-      working.load > 0
-    ) {
-      const pct = Math.min(100, Math.max(0, settings.warmupMaxPct));
-      let load = Math.floor((working.load * pct) / 100 / 2.5) * 2.5;
-      if (load <= 0) load = Math.floor(((working.load * pct) / 100) * 2) / 2;
-      const warmups = Array.from({ length: minSets }, (_, i) => ({
-        set_number: i + 1,
-        set_type: "warmup" as const,
-        rep_min: Math.max(working.rep_min, 8),
-        rep_max: Math.max(working.rep_max, 10),
-        load,
-        load_basis: working.load_basis,
-        rest_sec: Math.min(working.rest_sec, 60),
-        rpe_target: toWholeRpe(Math.min(working.rpe_target, 5))
-      }));
-      const rest = opening.sets.map((s, i) => ({ ...s, set_number: minSets + i + 1 }));
-      opening.sets = [...warmups, ...rest];
+    if (working && working.load >= settings.warmupFromLoadLb) {
+      const warmups = buildWarmupSets(working, minSets, settings.warmupMaxPct, settings.loadsFor?.(opening) ?? null);
+      opening.sets = [...warmups, ...opening.sets].map((s, i) => ({ ...s, set_number: i + 1 }));
     }
   }
 
   const est = plan.est_minutes + (warmup && !plan.warmup ? warmup.minutes : 0);
   return { ...plan, warmup, exercises, est_minutes: est };
+}
+
+function restDayCandidate(day: string, goalType: GoalType): FallbackCandidate {
+  return {
+    id: "rest-day-fallback",
+    label: "Rest Day & Light Stretching",
+    subtitle: "Fallback rest day",
+    tier: "rest_day",
+    plan: buildRestDayFallback(day, goalType)
+  };
 }
 
 /**
@@ -438,6 +435,10 @@ export async function assembleFallbackMenu(
     slot: FallbackSlot;
     targetGroups?: CoverageGroup[];
     dayKind?: "training" | "cardio_only" | "rest";
+    /** Set when the app picks the fallback itself: today's real session from the week schedule. */
+    scheduled?: WeeklySkeletonDay;
+    /** Groups trained hard too recently to train hard again today. */
+    recovering?: readonly CoverageGroup[];
     now?: Date;
   }
 ): Promise<FallbackCandidate[]> {
@@ -449,9 +450,10 @@ export async function assembleFallbackMenu(
     calibrations,
     params,
     goals,
-    flaggedInjuries,
+    injuries,
     recoveryCalls,
-    logs
+    logs,
+    plans
   ] = await Promise.all([
     db.getAll("equipment"),
     db.getAll("movement_history"),
@@ -459,9 +461,10 @@ export async function assembleFallbackMenu(
     db.getAll("calibration_results"),
     getEffectiveParameters(db),
     db.getAll("goals"),
-    getFlaggedInjuries(db),
+    db.getAll("injuries"),
     db.getAll("recovery_calls"),
-    db.getAll("workout_logs")
+    db.getAll("workout_logs"),
+    db.getAll("workout_plans")
   ]);
 
   const activeEquipment = getActiveEquipment(equipment);
@@ -477,16 +480,30 @@ export async function assembleFallbackMenu(
   const menuItems = paramMap.get("fallback_menu_items")?.value ?? 5;
 
   const goalType: GoalType = goals.find((g) => g.is_primary && g.active)?.goal_type ?? "strength";
-  const flaggedAreas = new Set<BodyArea>(flaggedInjuries.map((i) => i.body_area));
+  const policy = buildInjuryPolicy(injuries);
+  const known = movementMetaFromPlans(plans);
+  const dayKind = options.dayKind ?? options.scheduled?.day_kind;
+  // Red recovery and symptom stops expire: they only steer today and tomorrow.
+  const isRecent = (date: string) => {
+    const age = daysBetween(date, options.day);
+    return age >= 0 && age <= 1;
+  };
 
   // Check if red recovery or recent symptom stop_reason is active (§3.11 item 3)
-  const latestRecovery = [...recoveryCalls].sort((a, b) => b.day.localeCompare(a.day))[0];
+  const latestRecovery = recoveryCalls
+    .filter((r) => r.day <= options.day)
+    .sort((a, b) => b.day.localeCompare(a.day) || (b.id ?? 0) - (a.id ?? 0))[0];
   const recentSymptomStop = [...logs]
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 1)
-    .some((l) => l.stop_reason === "symptom");
+    .some((l) => l.stop_reason === "symptom" && isRecent(l.date));
 
-  if (latestRecovery?.level === "red" || recentSymptomStop) {
+  // A rest day stays a rest day, whatever failed.
+  if (dayKind === "rest") {
+    return [restDayCandidate(options.day, goalType)];
+  }
+
+  if ((latestRecovery?.level === "red" && isRecent(latestRecovery.day)) || recentSymptomStop) {
     const mob = buildMobilityFallback(options.day, goalType);
     return [
       {
@@ -500,7 +517,7 @@ export async function assembleFallbackMenu(
   }
 
   // Tier 4: Cardio-only day fallback (§3.11)
-  if (options.dayKind === "cardio_only") {
+  if (dayKind === "cardio_only") {
     const cardioMinutes = Math.max(20, minCardioMin);
     const equipName = caps.rower?.name ?? caps.cardio?.name ?? "bodyweight";
     const cardioPlan: WorkoutPlanPayload = {
@@ -536,107 +553,98 @@ export async function assembleFallbackMenu(
     ];
   }
 
+  const scheduled = options.scheduled;
+  const recovering = new Set(options.recovering ?? []);
+  const scheduledGroups = scheduled ? [...scheduled.hard_groups, ...(scheduled.light_groups ?? [])] : [];
+  const slotPatterns = scheduled ? patternsForDay(scheduled) : SAFE_STANDARD_SLOTS[options.slot];
   const targetGroups =
     options.targetGroups && options.targetGroups.length > 0
       ? options.targetGroups
-      : SAFE_STANDARD_SLOTS[options.slot].flatMap((p) => inferGroupsForPattern(p));
+      : scheduled && scheduled.hard_groups.length > 0
+        ? scheduled.hard_groups
+        : SAFE_STANDARD_SLOTS[options.slot].flatMap((p) => PATTERN_GROUPS[p] ?? []);
 
-  const results: FallbackCandidate[] = [];
-
-  // Tier 1: History menu (last fallback_window_days)
-  const tier1 = buildHistoryCandidates(
-    windowDays,
-    menuItems,
+  const context: HistoryContext = {
+    day: options.day,
+    slot: options.slot,
+    goalType,
     targetGroups,
     history,
-    activeEquipment,
-    flaggedAreas,
+    known,
+    equipment: activeEquipment,
+    policy,
     rpeCap,
     maxSets,
-    options.day,
-    goalType,
-    options.slot,
-    "history_menu",
+    maxItems: menuItems,
+    excluded: recovering,
+    allowed: scheduledGroups.length > 0 ? new Set(scheduledGroups) : null,
     now
-  );
-  results.push(...tier1);
-
-  // Tier 2: Widen to fallback_widen_to_days if Tier 1 had no matches
+  };
+  // Tier 1: history inside fallback_window_days. Tier 2: a wider window when that finds nothing.
+  const results = buildHistoryCandidates(context, windowDays, "history_menu");
   if (results.length === 0 && widenDays > windowDays) {
-    const tier2 = buildHistoryCandidates(
-      widenDays,
-      menuItems,
-      targetGroups,
-      history,
-      activeEquipment,
-      flaggedAreas,
-      rpeCap,
-      maxSets,
-      options.day,
-      goalType,
-      options.slot,
-      "widened_history",
-      now
-    );
-    results.push(...tier2);
+    results.push(...buildHistoryCandidates(context, widenDays, "widened_history"));
   }
 
   // Tier 3: Safe-standard template for the requested slot (always offered as a reliable option)
   const progMap = new Map(progressions.map((p) => [p.movement_key, p]));
   const calMap = new Map(calibrations.map((c) => [c.movement_key, c]));
   const setsCount = Math.min(3, maxSets);
-  const slotPatterns = SAFE_STANDARD_SLOTS[options.slot];
-
-  const safeExercises: PlannedExercise[] = [];
+  const drafts: PlannedExercise[] = [];
   for (const pattern of slotPatterns) {
-    if (conflictsWithInjuries(pattern, flaggedAreas)) {
-      continue;
-    }
-
-    // Prefer a movement from the user's catalog matching this pattern & currently owned equipment
-    const catalogMatch = history
-      .filter((h) => !h.skipped && isEquipmentOwned(h.equipment_used, activeEquipment))
-      .filter((h) => inferPatternFromName(h.movement_name) === pattern)
-      .sort((a, b) => b.date.localeCompare(a.date))[0];
-
-    if (catalogMatch) {
-      safeExercises.push({
-        movement_name: catalogMatch.movement_name,
-        movement_key: catalogMatch.movement_key,
-        exercise_order: safeExercises.length + 1,
-        category: safeExercises.length < 2 ? "main" : "accessory",
-        movement_pattern: pattern,
-        equipment_used: catalogMatch.equipment_used,
-        load_basis: catalogMatch.load_basis,
-        primary_groups: inferGroupsForPattern(pattern),
-        secondary_groups: [],
+    const generated = pickMovementForPattern(pattern, caps, progMap, calMap, {
+      setsCount,
+      repMin: pattern === "core_plank" ? 20 : 8,
+      repMax: pattern === "core_plank" ? 40 : 10,
+      rpeTarget: rpeCap,
+      restSec: 90,
+      order: drafts.length + 1
+    });
+    // Prefer a movement from the user's own history that matches this slot and owned equipment.
+    const past = pattern.startsWith("mobility")
+      ? undefined
+      : history
+          .filter((h) => !h.skipped && isEquipmentOwned(h.equipment_used, activeEquipment))
+          .filter((h) => h.pain_rating === null || h.pain_rating > PAIN_AVOID_MAX)
+          .filter((h) => metaForRow(h, known).pattern === pattern && !drafts.some((d) => d.movement_key === h.movement_key))
+          .sort((a, b) => b.date.localeCompare(a.date))[0];
+    if (past) {
+      const meta = metaForRow(past, known);
+      const reps = repRangeFor(past);
+      const load = resolveFallbackLoad(past, history);
+      drafts.push({
+        ...generated,
+        movement_name: past.movement_name,
+        movement_key: past.movement_key,
+        equipment_used: past.equipment_used,
+        load_basis: past.load_basis,
+        primary_groups: [...meta.primary],
+        secondary_groups: [...meta.secondary],
         unilateral: false,
         note: "Safe-standard slot filled from your movement history.",
-        sets: Array.from({ length: setsCount }, (_, idx) => ({
-          set_number: idx + 1,
-          set_type: "working",
-          rep_min: 8,
-          rep_max: 10,
-          load: resolveFallbackLoad(catalogMatch, history),
-          load_basis: catalogMatch.load_basis,
-          rest_sec: 90,
-          rpe_target: rpeCap
-        }))
+        sets: generated.sets.map((s) => ({ ...s, rep_min: reps.min, rep_max: reps.max, load, load_basis: past.load_basis }))
       });
-    } else {
-      const generated = pickMovementForPattern(pattern, caps, progMap, calMap, {
-        setsCount,
-        repMin: 8,
-        repMax: 10,
-        rpeTarget: rpeCap,
-        restSec: 90,
-        order: safeExercises.length + 1
-      });
-      if (isEquipmentOwned(generated.equipment_used, activeEquipment)) {
-        safeExercises.push(generated);
-      }
+    } else if (
+      isEquipmentOwned(generated.equipment_used, activeEquipment) &&
+      !drafts.some((d) => d.movement_key === generated.movement_key)
+    ) {
+      drafts.push(generated);
     }
   }
+  const ready = drafts
+    .filter((e) => !e.primary_groups.some((g) => recovering.has(g)))
+    .map((e) => {
+      // On an automatic fallback, muscles today only touches lightly stay easy.
+      const light = scheduled && scheduled.hard_groups.length > 0 && !e.primary_groups.some((g) => scheduled.hard_groups.includes(g));
+      return light
+        ? { ...e, category: "accessory" as const, sets: e.sets.slice(0, 2).map((s) => ({ ...s, rpe_target: Math.min(6, s.rpe_target) })) }
+        : e;
+    });
+  const safeExercises = applyInjuryPolicyToExercises(
+    [...ready.filter((e) => e.category === "main"), ...ready.filter((e) => e.category !== "main")],
+    policy,
+    activeEquipment
+  );
 
   if (safeExercises.length > 0) {
     const safePlan: WorkoutPlanPayload = {
@@ -645,11 +653,11 @@ export async function assembleFallbackMenu(
       day: options.day,
       goal_type: goalType,
       session_type: goalType,
-      day_label: `Safe Standard — ${options.slot.toUpperCase()}`,
+      day_label: scheduled ? `${scheduled.day_label} (Safe Standard)` : `Safe Standard — ${options.slot.toUpperCase()}`,
       day_kind: "training",
-      today_target: null,
+      today_target: scheduled?.today_target ?? null,
       fallback_slot: options.slot,
-      hard_groups: [...new Set(safeExercises.flatMap((e) => e.primary_groups))],
+      hard_groups: hardGroupsOf(safeExercises, scheduled?.hard_groups ?? []),
       est_minutes: Math.max(15, safeExercises.length * 8),
       warmup: null,
       cardio_session: null,
@@ -674,7 +682,8 @@ export async function assembleFallbackMenu(
         ? 50
         : paramMap.get("warmup_max_pct_of_working_load")?.value ?? 50,
     warmupFromLoadLb:
-      paramMap.get("warmup_from_load_lb")?.enabled === false ? 30 : paramMap.get("warmup_from_load_lb")?.value ?? 30
+      paramMap.get("warmup_from_load_lb")?.enabled === false ? 30 : paramMap.get("warmup_from_load_lb")?.value ?? 30,
+    loadsFor: (ex) => getAvailableLoadsForEquipment(ex.equipment_used, activeEquipment, ex.load_basis)
   };
   for (const c of results) {
     c.plan = applyFallbackWarmupOpener(c.plan, warmupSettings);
@@ -682,14 +691,7 @@ export async function assembleFallbackMenu(
 
   // Tier 5: Rest day with stretching list if nothing passed
   if (results.length === 0) {
-    const rest = buildRestDayFallback(options.day, goalType);
-    results.push({
-      id: "rest-day-fallback",
-      label: "Rest Day & Light Stretching",
-      subtitle: "Fallback rest day",
-      tier: "rest_day",
-      plan: rest
-    });
+    results.push(restDayCandidate(options.day, goalType));
   }
 
   return results;

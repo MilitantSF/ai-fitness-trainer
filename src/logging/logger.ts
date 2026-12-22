@@ -1,5 +1,6 @@
 import {
   normalizeMovementKey,
+  recomputeProgressionForMovement,
   upsertMovementHistoryAndProgression,
   type CatalogSetEntry,
   type PrescribedSummary,
@@ -15,7 +16,9 @@ import type {
   LoggedSetRecord,
   WorkoutLogRecord
 } from "../db/schema.ts";
-import type { PlannedWarmup } from "../plans/types.ts";
+import { inferMovementMeta, isStretchOnlyPlan } from "../plans/movementMeta.ts";
+import { firstWorkingSet, workingSetsOf } from "../plans/sets.ts";
+import type { PlannedCardio, PlannedWarmup } from "../plans/types.ts";
 import type { PlannedExercise, WorkoutPlanPayload } from "../plans/types.ts";
 
 export const PENDING_EXPORT_RESPONSE_KEY = "phase1_pending_workout_export";
@@ -51,6 +54,10 @@ export interface StartSessionInput {
   now?: Date;
 }
 
+function toPrescribed(set: PrescribedSummary): PrescribedSummary {
+  return { load: set.load, rep_min: set.rep_min, rep_max: set.rep_max, rpe_target: set.rpe_target };
+}
+
 function makeUuid(): string {
   return globalThis.crypto.randomUUID();
 }
@@ -82,7 +89,13 @@ export async function startWorkoutSession(
     ended_at: null,
     session_rpe: null,
     stop_reason: null,
-    notes: null
+    notes: null,
+    ...(input.plan
+      ? {
+          counts_as_training: !isStretchOnlyPlan(input.plan),
+          planned_hard_groups: [...(input.plan.hard_groups ?? [])]
+        }
+      : {})
   };
 
   const logId = Number(await db.add("workout_logs", log));
@@ -97,6 +110,7 @@ export async function startWorkoutSession(
 
   if (input.plan) {
     for (const ex of input.plan.exercises) {
+      const target = firstWorkingSet(ex.sets);
       const movRec: LoggedMovementRecord = {
         log_id: logId,
         movement_key: ex.movement_key,
@@ -107,7 +121,13 @@ export async function startWorkoutSession(
         substituted_for_key: null,
         pain_flag_area: null,
         pain_rating: null,
-        prescribed_rest_sec: ex.sets[0]?.rest_sec ?? null
+        prescribed_rest_sec: target?.rest_sec ?? null,
+        equipment_used: [...(ex.equipment_used ?? [])],
+        prescribed: target ? toPrescribed(target) : null,
+        primary_groups: [...(ex.primary_groups ?? [])],
+        secondary_groups: [...(ex.secondary_groups ?? [])],
+        movement_pattern: ex.movement_pattern ?? null,
+        category: ex.category ?? null
       };
       const movId = Number(await db.add("logged_movements", movRec));
       for (const s of ex.sets) {
@@ -139,7 +159,44 @@ export async function startWorkoutSession(
     });
   }
 
+  if (input.plan?.cardio_session) {
+    await db.put("onboarding_responses", {
+      question_key: `${SESSION_CARDIO_KEY_PREFIX}${logId}`,
+      answer: { ...input.plan.cardio_session },
+      answered_at: ts
+    });
+  }
+
   return loadWorkoutSession(db, logId);
+}
+
+export const SESSION_CARDIO_KEY_PREFIX = "session_cardio_";
+
+export interface SessionCardioState {
+  cardio: PlannedCardio | null;
+  done: boolean;
+}
+
+/** The planned cardio for a session, stored at start so sessions without a saved plan keep it. */
+export async function getSessionCardio(db: FitnessDb, logId: number): Promise<SessionCardioState> {
+  const stored = await db.get("onboarding_responses", `${SESSION_CARDIO_KEY_PREFIX}${logId}`);
+  const rows = await db.getByIndex("logged_cardio", "log_id", logId);
+  return {
+    cardio: (stored?.answer as PlannedCardio | undefined) ?? null,
+    done: rows.some((r) => r.kind === "dedicated")
+  };
+}
+
+export async function markSessionCardioDone(db: FitnessDb, logId: number): Promise<void> {
+  const { cardio, done } = await getSessionCardio(db, logId);
+  if (!cardio || done) return;
+  await db.add("logged_cardio", {
+    log_id: logId,
+    equipment_name: cardio.equipment_name,
+    kind: "dedicated",
+    minutes: cardio.minutes,
+    effort: cardio.effort
+  });
 }
 
 function parseStoredWarmup(answer: unknown): PlannedWarmup | null {
@@ -358,6 +415,16 @@ export async function updateLoggedMovement(
     movement_name = patch.substitute_name.trim();
     movement_key = normalizeMovementKey(movement_name);
   }
+  // A swap to a movement we recognize takes that movement's muscles; otherwise the original's stand.
+  const swapped = movement_key !== existing.movement_key ? inferMovementMeta(movement_name) : null;
+  const swappedMeta =
+    swapped && swapped.primary.length > 0
+      ? {
+          primary_groups: swapped.primary,
+          secondary_groups: swapped.secondary,
+          movement_pattern: swapped.pattern
+        }
+      : {};
 
   // Sticky movement-level pain flag
   let pain_flag_area = patch.pain_flag_area !== undefined ? patch.pain_flag_area : existing.pain_flag_area;
@@ -374,6 +441,7 @@ export async function updateLoggedMovement(
 
   const updated: LoggedMovementRecord = {
     ...existing,
+    ...swappedMeta,
     movement_name,
     movement_key,
     substituted_for_key,
@@ -421,15 +489,10 @@ export async function loadWorkoutSession(
           (mov.substituted_for_key !== null && pe.movement_key === mov.substituted_for_key)
       ) ?? null;
 
-    const firstPlannedSet = planned?.sets[0];
+    const firstPlannedSet = planned ? firstWorkingSet(planned.sets) : undefined;
     const prescribed: PrescribedSummary | null = firstPlannedSet
-      ? {
-          load: firstPlannedSet.load,
-          rep_min: firstPlannedSet.rep_min,
-          rep_max: firstPlannedSet.rep_max,
-          rpe_target: firstPlannedSet.rpe_target
-        }
-      : null;
+      ? toPrescribed(firstPlannedSet)
+      : (mov.prescribed ?? null);
 
     const storedRest = mov.prescribed_rest_sec;
     const plannedRest = firstPlannedSet?.rest_sec;
@@ -444,12 +507,85 @@ export async function loadWorkoutSession(
       movement: mov,
       sets,
       prescribed,
-      equipment_used: planned?.equipment_used ?? ["bodyweight"],
+      equipment_used: planned?.equipment_used ?? mov.equipment_used ?? ["bodyweight"],
       prescribedRestSec: restCandidate
     });
   }
 
   return { log, movements };
+}
+
+/** Compares only working sets with the prescription; warm-up sets are lighter by design. */
+function summarizeOverride(
+  completed: readonly LoggedSetRecord[],
+  prescribed: PrescribedSummary | null,
+  substitutedFor: string | null
+): UserOverrideSummary {
+  const working = workingSetsOf(completed);
+  return {
+    load_changed: prescribed ? working.some((s) => s.load !== prescribed.load) : false,
+    reps_changed: prescribed
+      ? working.some((s) => s.reps < prescribed.rep_min || s.reps > prescribed.rep_max)
+      : false,
+    substituted_for: substitutedFor
+  };
+}
+
+export const PRESCRIPTION_REPAIR_KEY = "history_prescription_repair_v1";
+
+/**
+ * One-time repair: history saved before this version could store a warm-up set as the
+ * prescription, which made every session look like a missed or an easy target. Rebuilds the
+ * prescription and rest time from the stored plan, then recalculates progression.
+ */
+export async function repairWarmupPrescriptions(db: FitnessDb, now: Date = new Date()): Promise<number> {
+  if (await db.get("onboarding_responses", PRESCRIPTION_REPAIR_KEY)) return 0;
+  const [plans, logs, movements, history] = await Promise.all([
+    db.getAll("workout_plans"),
+    db.getAll("workout_logs"),
+    db.getAll("logged_movements"),
+    db.getAll("movement_history")
+  ]);
+  const planById = new Map(plans.map((p) => [p.id, p.plan_json as WorkoutPlanPayload | null]));
+  const logById = new Map(logs.map((l) => [l.id, l]));
+  let repaired = 0;
+
+  for (const mov of movements) {
+    const log = logById.get(mov.log_id);
+    const plan = log && log.plan_id !== null ? planById.get(log.plan_id) : null;
+    const planned = plan?.exercises?.find(
+      (e) => e.movement_key === mov.movement_key || e.movement_key === mov.substituted_for_key
+    );
+    if (!log || !planned || planned.sets[0]?.set_type !== "warmup") continue;
+    const target = firstWorkingSet(planned.sets);
+    if (!target || target.set_type === "warmup") continue;
+    if (mov.prescribed_rest_sec !== target.rest_sec) {
+      await db.put("logged_movements", { ...mov, prescribed_rest_sec: target.rest_sec });
+    }
+    if (log.kind === "calibration") continue;
+    const row = history.find((h) => h.log_id === mov.log_id && h.movement_key === mov.movement_key);
+    if (!row) continue;
+    const sets = await db.getByIndex("logged_sets", "logged_movement_id", mov.id!);
+    const prescribed = toPrescribed(target);
+    await db.put("movement_history", {
+      ...row,
+      prescribed: { ...prescribed },
+      user_override: {
+        ...summarizeOverride(sets.filter((s) => s.completed), prescribed, mov.substituted_for_key)
+      }
+    });
+    repaired += 1;
+  }
+  // Every movement is recalculated so older next-load suggestions use real loadable weights.
+  for (const key of new Set(history.map((h) => h.movement_key))) {
+    await recomputeProgressionForMovement(db, key);
+  }
+  await db.put("onboarding_responses", {
+    question_key: PRESCRIPTION_REPAIR_KEY,
+    answer: { repaired },
+    answered_at: formatIsoWithOffset(now)
+  });
+  return repaired;
 }
 
 /**
@@ -478,18 +614,7 @@ export async function syncSessionToCatalog(
       pain_rating: s.pain_rating
     }));
 
-    const loadChanged = prescribed
-      ? completedSets.some((s) => s.load !== prescribed.load)
-      : false;
-    const repsChanged = prescribed
-      ? completedSets.some((s) => s.reps < prescribed.rep_min || s.reps > prescribed.rep_max)
-      : false;
-
-    const userOverride: UserOverrideSummary = {
-      load_changed: loadChanged,
-      reps_changed: repsChanged,
-      substituted_for: movement.substituted_for_key
-    };
+    const userOverride = summarizeOverride(completedSets, prescribed, movement.substituted_for_key);
 
     // Derive movement-level pain rating from movement or lowest set pain rating
     const setPainRatings = sets
@@ -498,7 +623,7 @@ export async function syncSessionToCatalog(
     const effectivePainRating =
       movement.pain_rating ?? (setPainRatings.length > 0 ? Math.min(...setPainRatings) : null);
 
-    const primaryLoadBasis: LoadBasis = sets[0]?.load_basis ?? "bodyweight";
+    const primaryLoadBasis: LoadBasis = firstWorkingSet(sets)?.load_basis ?? "bodyweight";
 
     const { history } = await upsertMovementHistoryAndProgression(db, {
       movement_name: movement.movement_name,
@@ -513,7 +638,10 @@ export async function syncSessionToCatalog(
       too_easy: movement.too_easy,
       skipped: movement.skipped,
       pain_flag_area: movement.pain_flag_area,
-      pain_rating: effectivePainRating
+      pain_rating: effectivePainRating,
+      primary_groups: movement.primary_groups,
+      secondary_groups: movement.secondary_groups,
+      movement_pattern: movement.movement_pattern
     });
 
     if (session.log.kind === "calibration" && !movement.skipped && completedSets.length > 0) {
@@ -579,6 +707,11 @@ export async function finishWorkoutSession(
     notes: input.notes !== undefined ? input.notes : existing.notes
   };
   await db.put("workout_logs", updated);
+
+  // A cardio-only session has nothing else to tick, so finishing it is what logs the cardio.
+  if ((await db.getByIndex("logged_movements", "log_id", logId)).length === 0) {
+    await markSessionCardioDone(db, logId);
+  }
 
   if (updated.plan_id !== null) {
     const planRec = await db.get("workout_plans", updated.plan_id);

@@ -5,9 +5,9 @@
 export const RPE_MIN = 1;
 export const RPE_MAX = 10;
 
-/** Rounds a finite RPE to the nearest whole number and clamps it to 1..10. */
+/** Rounds a finite RPE down to a whole number, so effort is never raised, and clamps it to 1..10. */
 export function toWholeRpe(value: number): number {
-  return Math.min(RPE_MAX, Math.max(RPE_MIN, Math.round(value)));
+  return Math.min(RPE_MAX, Math.max(RPE_MIN, Math.floor(value)));
 }
 
 /** Same as toWholeRpe, but passes null/undefined/non-finite values through as null. */

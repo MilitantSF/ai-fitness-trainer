@@ -11,8 +11,13 @@ import { getFlaggedInjuries } from "../injuries/injuries.ts";
 import { getActivePrimaryGoal, listActiveEquipment } from "../onboarding/service.ts";
 import { normalizeGoalRecord } from "../onboarding/goals.ts";
 import { getEffectiveParameters, type EffectiveParameter } from "../parameters/engine.ts";
-import { buildWeeklyFixtureSkeleton } from "../plans/fixtures.ts";
-import { getSplitDefinition } from "../plans/splits.ts";
+import { barWeight, barbellTotals, isBarbell, isPlateSet, platePairs } from "../equipment/loads.ts";
+import { PAIN_AVOID_MAX, buildInjuryPolicy } from "../injuries/policy.ts";
+import { inferMovementMeta, movementMetaFromPlans } from "../plans/movementMeta.ts";
+import { loadWeekSchedule, mondayOf, pendingScheduleChange } from "../plans/schedule.ts";
+import { getSplitDefinition, resolvePreferredSplit } from "../plans/splits.ts";
+import { loadTrainingHistory } from "../plans/trainingHistory.ts";
+import type { WeeklySkeletonDay } from "../plans/types.ts";
 import {
   EIGHT_COACHES,
   METHODOLOGY_VERSION,
@@ -126,16 +131,19 @@ export interface GrokRequestPayload {
       restrictions: string[];
     }>;
     days_per_week: number;
-    /** CL-52: user's chosen training split for their days/week ("adaptive" = Let Grok Decide). */
+    /** CL-52: user's chosen training split for their days/week (PPL plus any add-on days). */
     preferred_split: {
       key: string;
       label: string;
       description: string;
+      /** True when the user picked the weekdays. Grok must keep them. */
+      user_chosen_days: boolean;
       day_template: Array<{
         weekday: string;
         day_label: string;
         day_kind: string;
         hard_groups: string[];
+        light_groups: string[];
       }>;
     };
   };
@@ -166,6 +174,11 @@ export interface GrokRequestPayload {
       increment_lb: number;
       load_options_lb: number[];
     }> | null;
+    /** Barbells only: the empty bar, and every total the owned plates can make. */
+    bar_weight_lb?: number;
+    loadable_totals_lb?: number[];
+    /** Plate sets only: pairs owned per plate size. */
+    plate_pairs?: Record<string, number> | null;
   }>;
   today_target: TodayTarget | null;
   /** CL-51: true only when the user tapped Generate Stretching Session (today_target "stretching" alone is also the default rest-day skeleton target). */
@@ -215,6 +228,8 @@ export interface GrokRequestPayload {
     consecutive_successes: number;
     consecutive_misses: number;
     eligible_for_increase: boolean;
+    /** Next loadable weight on this equipment. Use this when eligible. */
+    next_suggested_load: number | null;
     max_next_load: number;
   }>;
   readings: ReadingsSnapshot;
@@ -230,6 +245,8 @@ export interface GrokRequestPayload {
     weekly_sets_remaining: Record<CoverageGroup, number> | null;
     banned_movement_keys: string[];
     banned_body_areas: string[];
+    /** Areas rated 7-8: keep the movement, lighter. */
+    modify_body_areas: string[];
     weekly_days: { min: number; max: number | null };
     cardio_plan: {
       dedicated_session_min_minutes: number;
@@ -257,10 +274,21 @@ export interface GrokRequestPayload {
     current_weekly_plan: unknown | null;
     previous_week_days_per_week: number | null;
     today_day: unknown | null;
+    /** True once this week was generated. Its day order is fixed until next Monday. */
+    week_locked: boolean;
+    /** The week's sessions before today's user overrides. Binding when week_locked is true. */
+    week_days: WeekDaySummary[];
+    /** A saved schedule change that starts next Monday, or null. */
+    next_week_schedule: { starts_on: string; label: string; description: string } | null;
     training_days_done_this_week: number;
     training_days_left_this_week: number;
     current_split_key: string;
     split_started_week: string;
+    /** Completed working sets per muscle, last week and this week so far. */
+    volume?: {
+      last_week_sets: Partial<Record<CoverageGroup, number>>;
+      this_week_sets: Partial<Record<CoverageGroup, number>>;
+    };
     weeks_on_current_split: number;
     progress: {
       adherence_pct: number;
@@ -272,6 +300,8 @@ export interface GrokRequestPayload {
     day: string;
     hard_groups: CoverageGroup[];
     light_groups: CoverageGroup[];
+    /** True only when the user added this day by hand. */
+    user_extra_day: boolean;
   }>;
   coverage_so_far: Array<{
     muscle_group: CoverageGroup;
@@ -293,6 +323,8 @@ export interface GrokRequestPayload {
   proposal_context: {
     pending_proposal: unknown | null;
     last_declined_proposal: unknown | null;
+    /** Approved, waiting for its start date. */
+    approved_upcoming: { days_per_week: number; split_key: string; starts_on: string } | null;
   };
   user_pushback: Array<{
     target_kind: string;
@@ -309,6 +341,17 @@ export interface GrokRequestPayload {
   }>;
 }
 
+function barbellFields(
+  bar: Parameters<typeof barbellTotals>[0],
+  plates: Parameters<typeof barbellTotals>[1]
+): { bar_weight_lb: number; loadable_totals_lb?: number[] } {
+  const totals = barbellTotals(bar, plates);
+  return {
+    bar_weight_lb: barWeight(bar),
+    ...(totals?.exact ? { loadable_totals_lb: totals.totals } : {})
+  };
+}
+
 function getWeekdayForIso(isoDate: string): Weekday {
   const [y, m, d] = isoDate.split("-").map(Number);
   const dt = new Date(Date.UTC(y ?? 2026, (m ?? 1) - 1, d ?? 1));
@@ -316,11 +359,28 @@ function getWeekdayForIso(isoDate: string): Weekday {
   return WEEKDAYS[idx]!;
 }
 
-function getMondayOfWeek(isoDate: string): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  const dt = new Date(Date.UTC(y ?? 2026, (m ?? 1) - 1, d ?? 1));
-  const offset = (dt.getUTCDay() + 6) % 7;
-  return addDaysIso(isoDate, -offset);
+export interface WeekDaySummary {
+  weekday: Weekday;
+  date: string;
+  day_label: string;
+  day_kind: string;
+  today_target: TodayTarget | null;
+  hard_groups: CoverageGroup[];
+  light_groups: CoverageGroup[];
+}
+
+/** "Let Grok Decide" days are sent open; the offline stand-in is only for offline plans. */
+function summarizeDay(d: WeeklySkeletonDay): WeekDaySummary {
+  const open = d.addon === "grok" && !d.user_extra_day;
+  return {
+    weekday: d.weekday,
+    date: d.date,
+    day_label: open ? "Let Grok Decide" : d.day_label,
+    day_kind: d.day_kind,
+    today_target: open ? null : d.today_target,
+    hard_groups: open ? [] : [...d.hard_groups],
+    light_groups: open ? [] : [...(d.light_groups ?? [])]
+  };
 }
 
 function computeAgeYears(birthDate: string | null, now: Date): number | null {
@@ -358,12 +418,15 @@ export async function buildGrokRequestPayload(
     loggedCardio,
     workoutPlans,
     weeklyPlans,
-    weeklyPlanDays,
     overrides,
     proposals,
     pushbacks,
     flags,
-    trendsBundle
+    trendsBundle,
+    schedule,
+    trained,
+    recoveryCalls,
+    scheduleChange
   ] = await Promise.all([
     db.getAll("profile"),
     getActivePrimaryGoal(db),
@@ -379,12 +442,15 @@ export async function buildGrokRequestPayload(
     db.getAll("logged_cardio"),
     db.getAll("workout_plans"),
     db.getAll("weekly_plans"),
-    db.getAll("weekly_plan_days"),
     db.getAll("user_day_overrides"),
     db.getAll("plan_proposals"),
     db.getAll("user_pushback"),
     db.getAll("validator_flags"),
-    computeSevenDayTrendsAndReadings(db, currentTrainingDay, now)
+    computeSevenDayTrendsAndReadings(db, currentTrainingDay, now),
+    loadWeekSchedule(db, currentTrainingDay),
+    loadTrainingHistory(db),
+    db.getAll("recovery_calls"),
+    pendingScheduleChange(db, currentTrainingDay)
   ]);
 
   const profile = profiles[0]!;
@@ -488,9 +554,10 @@ export async function buildGrokRequestPayload(
   const loadStepPct = paramVal("load_step_pct") ?? 5;
   const sessionsAtTop = paramVal("load_step_sessions_at_top") ?? 2;
   const progression = progressionRecords.map((p) => {
-    const eligible = p.consecutive_successes >= sessionsAtTop;
+    const eligible = p.load_basis !== "bodyweight" && p.last_load > 0 && p.consecutive_successes >= sessionsAtTop;
+    // The cap is never below the next weight the equipment can actually be set to (H3).
     const maxNext = eligible
-      ? Math.round(p.last_load * (1 + loadStepPct / 100) * 10) / 10
+      ? Math.max(Math.round(p.last_load * (1 + loadStepPct / 100) * 10) / 10, p.next_suggested_load ?? 0)
       : p.last_load;
     return {
       movement_key: p.movement_key,
@@ -498,6 +565,7 @@ export async function buildGrokRequestPayload(
       consecutive_successes: p.consecutive_successes,
       consecutive_misses: p.consecutive_misses,
       eligible_for_increase: eligible,
+      next_suggested_load: p.next_suggested_load,
       max_next_load: maxNext
     };
   });
@@ -518,14 +586,13 @@ export async function buildGrokRequestPayload(
   lowerBackHits.sort((a, b) => a.date.localeCompare(b.date));
 
   // CL-62: compact personal records derived from logged sets/cardio (no separate store).
+  const metaByKey = movementMetaFromPlans(workoutPlans);
   const prGroupsByKey = new Map<string, CoverageGroup[]>();
-  for (const p of workoutPlans) {
-    const planPayload = p.plan_json as { exercises?: Array<{ movement_key?: string; movement_name?: string; primary_groups?: CoverageGroup[] }> } | null;
-    for (const ex of planPayload?.exercises ?? []) {
-      if (!ex || !Array.isArray(ex.primary_groups) || ex.primary_groups.length === 0) continue;
-      const key = ex.movement_key ?? "";
-      if (key) prGroupsByKey.set(key, ex.primary_groups);
-    }
+  for (const m of loggedMovements) {
+    const groups = m.primary_groups?.length
+      ? m.primary_groups
+      : (metaByKey.get(m.movement_key) ?? inferMovementMeta(m.movement_name)).primary;
+    if (groups.length > 0) prGroupsByKey.set(m.movement_key, groups);
   }
   const personalRecords = buildPersonalRecordsForGrok(
     derivePersonalRecords({
@@ -538,38 +605,79 @@ export async function buildGrokRequestPayload(
   );
 
   // Week & skeleton context
-  const weekStart = getMondayOfWeek(currentTrainingDay);
+  const weekStart = schedule.week_start;
   const weekday = getWeekdayForIso(currentTrainingDay);
   const sortedWeeklyPlans = [...weeklyPlans].sort((a, b) => b.week_start.localeCompare(a.week_start));
   const currentWeekly = sortedWeeklyPlans.find((w) => w.week_start === weekStart) ?? null;
   const prevWeekly = sortedWeeklyPlans.find((w) => w.week_start < weekStart) ?? null;
-
-  const currentWeekDays = currentWeekly
-    ? weeklyPlanDays.filter((d) => d.weekly_plan_id === currentWeekly.id)
-    : [];
-  const todayDayFromPlan = currentWeekDays.find((d) => d.weekday === weekday) ?? null;
-  const skeleton = buildWeeklyFixtureSkeleton(
-    currentTrainingDay,
-    profile.available_days_per_week,
-    profile.preferred_split,
-    normalizedGoal.target_muscle_groups
-  );
-  const splitDef = getSplitDefinition(profile.available_days_per_week, profile.preferred_split);
-  const todaySkeleton = skeleton.find((d) => d.weekday === weekday) ?? null;
-
+  const splitDef = getSplitDefinition(schedule.config.days_per_week, schedule.config.preferred_split, {
+    targets: schedule.config.target_muscle_groups,
+    layout: schedule.config.weekday_layout
+  });
+  const weekDays = schedule.days.map(summarizeDay);
+  const todayDay = weekDays.find((d) => d.weekday === weekday) ?? null;
   const todayTarget: TodayTarget | null =
-    options?.todayTargetOverride !== undefined
-      ? options.todayTargetOverride
-      : todaySkeleton?.today_target ?? null;
+    options?.todayTargetOverride !== undefined ? options.todayTargetOverride : (todayDay?.today_target ?? null);
 
-  const thisWeekCompletedDates = new Set(
-    workoutLogs
-      .filter((l) => l.state === "completed" && l.date >= weekStart && l.date <= currentTrainingDay)
-      .map((l) => l.date)
+  const trainedDates = [...new Set(trained.sessions.map((s) => s.date))].sort();
+  const doneThisWeek = new Set(trainedDates.filter((d) => d >= weekStart && d <= currentTrainingDay));
+  const isTraining = (d: { day_kind: string }) => d.day_kind !== "rest";
+  const trainingDaysDone = doneThisWeek.size;
+  const trainingDaysLeft = weekDays.filter(
+    (d) => isTraining(d) && d.date >= currentTrainingDay && !doneThisWeek.has(d.date)
+  ).length;
+
+  // Adherence: finished weeks when there are any, else what was due so far this week.
+  const pastWeeks = sortedWeeklyPlans.filter((w) => w.week_start < weekStart).slice(0, 4);
+  let plannedCount = 0;
+  let doneCount = 0;
+  if (pastWeeks.length > 0) {
+    for (const w of pastWeeks) {
+      plannedCount += w.days_per_week;
+      doneCount += Math.min(
+        w.days_per_week,
+        trainedDates.filter((d) => mondayOf(d) === w.week_start).length
+      );
+    }
+  } else {
+    plannedCount = weekDays.filter(
+      (d) => isTraining(d) && (d.date < currentTrainingDay || doneThisWeek.has(d.date))
+    ).length;
+    doneCount = Math.min(plannedCount, trainingDaysDone);
+  }
+  const adherencePct = plannedCount === 0 ? 100 : Math.round((doneCount / plannedCount) * 100);
+
+  // Consecutive weeks on this same split, counting this one.
+  const splitOf = (w: (typeof weeklyPlans)[number]) =>
+    w.schedule?.preferred_split ?? resolvePreferredSplit(w.days_per_week, w.split_key);
+  let weeksOnSplit = 1;
+  let splitStarted = weekStart;
+  for (;;) {
+    const before = addDaysIso(splitStarted, -7);
+    const w = weeklyPlans.find((x) => x.week_start === before);
+    if (!w || splitOf(w) !== splitDef.key) break;
+    splitStarted = before;
+    weeksOnSplit += 1;
+  }
+
+  // The rigid minimum can never ask for more lifting days than this week has room for.
+  const startDates = [profile.onboarding_completed_at?.slice(0, 10), trainedDates[0]].filter(
+    (d): d is string => Boolean(d)
   );
-  const plannedDaysPerWeek = currentWeekly?.days_per_week ?? profile.available_days_per_week ?? 3;
-  const trainingDaysDone = thisWeekCompletedDates.size;
-  const trainingDaysLeft = Math.max(0, plannedDaysPerWeek - trainingDaysDone);
+  const firstDay = startDates.length > 0 ? startDates.sort()[0]! : null;
+  const isFirstWeek = firstDay !== null && firstDay > weekStart && mondayOf(firstDay) === weekStart;
+  const liftingDays = splitDef.day_template.filter((d) => d.day_kind === "training").length;
+  const roomThisWeek = isFirstWeek
+    ? splitDef.day_template.filter(
+        (d, i) => d.day_kind === "training" && addDaysIso(weekStart, i) >= firstDay
+      ).length
+    : liftingDays;
+  const effectiveMinDays = Math.min(
+    rigidParams.min_training_days,
+    schedule.config.days_per_week,
+    liftingDays,
+    roomThisWeek
+  );
 
   const lowerBackThisWeek = lowerBackHits.filter((h) => h.date >= weekStart);
   const lowerBackCoverage: LowerBackCoverage = {
@@ -579,29 +687,17 @@ export async function buildGrokRequestPayload(
   };
 
   // Muscle group history across week boundary (last 7 days)
-  const muscleGroupHistory: Array<{ day: string; hard_groups: CoverageGroup[]; light_groups: CoverageGroup[] }> = [];
-  const weekDaysByPlanId = new Map<number, typeof weeklyPlanDays>();
-  for (const wd of weeklyPlanDays) {
-    const arr = weekDaysByPlanId.get(wd.weekly_plan_id) ?? [];
-    arr.push(wd);
-    weekDaysByPlanId.set(wd.weekly_plan_id, arr);
-  }
-  for (const wp of sortedWeeklyPlans.slice(0, 2)) {
-    const days = weekDaysByPlanId.get(wp.id!) ?? [];
-    for (const d of days) {
-      const idx = WEEKDAYS.indexOf(d.weekday as Weekday);
-      if (idx < 0) continue;
-      const iso = addDaysIso(wp.week_start, idx);
-      if (iso < currentTrainingDay && iso >= addDaysIso(currentTrainingDay, -7) && d.day_kind === "training") {
-        muscleGroupHistory.push({
-          day: iso,
-          hard_groups: d.hard_groups,
-          light_groups: d.light_groups
-        });
-      }
-    }
-  }
-  muscleGroupHistory.sort((a, b) => a.day.localeCompare(b.day));
+  const userExtraDates = new Set(
+    overrides.filter((o) => o.status === "active" && o.kind === "extra_day").map((o) => o.date)
+  );
+  const muscleGroupHistory = trained.days
+    .filter((d) => d.day < currentTrainingDay && d.day >= addDaysIso(currentTrainingDay, -7))
+    .map((d) => ({
+      day: d.day,
+      hard_groups: d.hard_groups,
+      light_groups: d.light_groups,
+      user_extra_day: userExtraDates.has(d.day)
+    }));
 
   // Coverage so far Monday to yesterday
   const coverageCounts = new Map<CoverageGroup, { primary: number; secondary: number }>();
@@ -620,28 +716,41 @@ export async function buildGrokRequestPayload(
 
   // Pain ratings & banned areas
   const painRatings: Array<{ body_area: string; pain_rating: number; rated_at: string }> = [];
-  const bannedBodyAreas: string[] = [];
+  const policy = buildInjuryPolicy(flaggedInjuries);
   for (const inj of flaggedInjuries) {
-    const latestRating = inj.rating_history[inj.rating_history.length - 1];
-    if (latestRating) {
-      painRatings.push({
-        body_area: inj.body_area,
-        pain_rating: latestRating.pain_rating,
-        rated_at: latestRating.rated_at
-      });
-      if (latestRating.pain_rating <= 6) {
-        bannedBodyAreas.push(inj.body_area);
-      }
-    } else if (inj.severity === "severe" || inj.severity === "moderate") {
-      bannedBodyAreas.push(inj.body_area);
-    }
+    const latest = inj.rating_history[inj.rating_history.length - 1];
+    if (latest) painRatings.push({ body_area: inj.body_area, pain_rating: latest.pain_rating, rated_at: latest.rated_at });
   }
 
+  // A movement stays flagged until it is next done without pain.
+  const latestByKey = new Map<string, (typeof movementHistory)[number]>();
+  for (const h of [...movementHistory].sort((a, b) => a.date.localeCompare(b.date) || a.log_id - b.log_id)) {
+    if (!h.skipped || h.pain_rating !== null) latestByKey.set(h.movement_key, h);
+  }
+  const bannedMovementKeys = [...latestByKey.values()]
+    .filter((h) => h.date >= historyCutoff && h.pain_rating !== null && h.pain_rating <= PAIN_AVOID_MAX)
+    .map((h) => h.movement_key);
+
+  // What the user reported in the last two days, and any deload Grok called this week.
+  const userReports = workoutLogs
+    .filter(
+      (l) =>
+        l.state === "completed" &&
+        l.date <= currentTrainingDay &&
+        l.date >= addDaysIso(currentTrainingDay, -1) &&
+        (l.stop_reason === "symptom" || l.stop_reason === "pain")
+    )
+    .map((l) => ({
+      kind: String(l.stop_reason),
+      detail: l.notes?.trim() || `Workout stopped early (${l.stop_reason}).`,
+      since: l.date
+    }));
+  const lastRecovery = recoveryCalls
+    .filter((c) => c.day < currentTrainingDay && c.day >= weekStart)
+    .sort((a, b) => b.day.localeCompare(a.day) || (b.id ?? 0) - (a.id ?? 0))[0];
+
   // Days away since last completed workout
-  const allCompleted = workoutLogs
-    .filter((l) => l.state === "completed")
-    .sort((a, b) => b.date.localeCompare(a.date));
-  const lastLogDate = allCompleted[0]?.date ?? null;
+  const lastLogDate = trainedDates[trainedDates.length - 1] ?? null;
   const daysAway = lastLogDate
     ? Math.max(0, Math.round((Date.parse(currentTrainingDay) - Date.parse(lastLogDate)) / (24 * 60 * 60 * 1000)))
     : 0;
@@ -653,8 +762,16 @@ export async function buildGrokRequestPayload(
       .filter((p) => p.status === "declined")
       .sort((a, b) => (b.decided_at ?? "").localeCompare(a.decided_at ?? ""))[0] ?? null;
 
-  const activeOverrides = overrides
-    .filter((o) => o.status === "active" && o.date >= weekStart)
+  const approved = proposals
+    .filter((p) => p.status === "approved" && p.applied_at === null)
+    .sort((a, b) => (b.decided_at ?? "").localeCompare(a.decided_at ?? ""))[0];
+
+  // This week only, newest per date. Next week's changes are sent when that week is planned.
+  const overridesByDate = new Map(
+    overrides.filter((o) => o.status === "active" && mondayOf(o.date) === weekStart).map((o) => [o.date, o])
+  );
+  const activeOverrides = [...overridesByDate.values()]
+    .sort((a, b) => a.date.localeCompare(b.date))
     .map((o) => ({
       override_id: o.id ?? 0,
       kind: o.kind,
@@ -677,11 +794,23 @@ export async function buildGrokRequestPayload(
     }));
 
   const weeklyMax = paramVal("weekly_sets_per_muscle_max");
+  const setsBetween = (from: string, before: string) => {
+    const out: Partial<Record<CoverageGroup, number>> = {};
+    for (const d of trained.days) {
+      if (d.day < from || d.day >= before) continue;
+      for (const g of COVERAGE_GROUPS) if (d.sets_by_group[g]) out[g] = (out[g] ?? 0) + d.sets_by_group[g]!;
+    }
+    return out;
+  };
+  const volume = {
+    last_week_sets: setsBetween(addDaysIso(weekStart, -7), weekStart),
+    this_week_sets: setsBetween(weekStart, currentTrainingDay)
+  };
   const weeklySetsRemaining =
     weeklyMax !== null
-      ? Object.fromEntries(
-          COVERAGE_GROUPS.map((g) => [g, Math.max(0, weeklyMax - (coverageCounts.get(g)?.primary ?? 0) * 3)])
-        ) as Record<CoverageGroup, number>
+      ? (Object.fromEntries(
+          COVERAGE_GROUPS.map((g) => [g, Math.max(0, weeklyMax - (volume.this_week_sets[g] ?? 0))])
+        ) as Record<CoverageGroup, number>)
       : null;
 
   const userId = `user-${profile.id ?? 1}`;
@@ -720,16 +849,19 @@ export async function buildGrokRequestPayload(
         status: inj.status,
         restrictions: inj.restrictions
       })),
-      days_per_week: profile.available_days_per_week ?? 3,
+      days_per_week: schedule.config.days_per_week,
       preferred_split: {
         key: splitDef.key,
         label: splitDef.label,
         description: splitDef.description,
-        day_template: splitDef.day_template.map((d) => ({
+        user_chosen_days: schedule.config.weekday_layout !== null,
+        // The same week the app shows, so the template and today_day always agree.
+        day_template: weekDays.map((d) => ({
           weekday: d.weekday,
           day_label: d.day_label,
           day_kind: d.day_kind,
-          hard_groups: [...d.hard_groups]
+          hard_groups: d.hard_groups,
+          light_groups: d.light_groups
         }))
       }
     },
@@ -751,7 +883,9 @@ export async function buildGrokRequestPayload(
       load_options_lb: e.load_options_lb,
       load_basis: e.load_basis,
       is_cardio: e.is_cardio,
-      load_modes: e.load_modes ?? null
+      load_modes: e.load_modes ?? null,
+      ...(isBarbell(e) ? barbellFields(e, equipmentList.filter(isPlateSet)) : {}),
+      ...(isPlateSet(e) ? { plate_pairs: platePairs(e) } : {})
     })),
     today_target: todayTarget,
     ...(options?.todayTargetOverride === "stretching" ? { stretching_session_requested: true } : {}),
@@ -784,18 +918,19 @@ export async function buildGrokRequestPayload(
     readings: trendsBundle.readings,
     trends_7d: trendsBundle.trends_7d,
     status: {
-      user_reports: [],
-      deload_active: false,
+      user_reports: userReports,
+      deload_active: lastRecovery?.deload === true,
       days_away: daysAway
     },
     constraints: {
       rpe_max: paramVal("rpe_max"),
       max_sets_per_exercise: paramVal("max_sets_per_exercise"),
       weekly_sets_remaining: weeklySetsRemaining,
-      banned_movement_keys: [],
-      banned_body_areas: bannedBodyAreas,
+      banned_movement_keys: bannedMovementKeys,
+      banned_body_areas: [...policy.avoid],
+      modify_body_areas: [...policy.modify],
       weekly_days: {
-        min: rigidParams.min_training_days,
+        min: effectiveMinDays,
         max: paramVal("max_training_days")
       },
       cardio_plan: {
@@ -804,7 +939,7 @@ export async function buildGrokRequestPayload(
         soft_target_sessions_per_week: paramVal("cardio_sessions_per_week"),
         cardio_equipment: equipmentList.filter((e) => e.is_cardio).map((e) => e.name)
       },
-      pain_policy: "1-10 feel-good scale: 9-10 clears, 7-8 modify (-15-20% load, RPE<=6, written reason), 1-6 avoid by default or flagged modification with reason.",
+      pain_policy: "1-10 feel-good scale: 9-10 clears, 7-8 modify (-15-20% load, RPE<=6, written reason), 1-6 avoid the aggravating movement.",
       pain_ratings: painRatings
     },
     parameters: {
@@ -815,16 +950,20 @@ export async function buildGrokRequestPayload(
     weekly_plan_context: {
       week_start: weekStart,
       week_dates: WEEKDAYS.map((wd, i) => ({ weekday: wd, date: addDaysIso(weekStart, i) })),
-      current_weekly_plan: currentWeekly,
+      current_weekly_plan: currentWeekly ? { ...currentWeekly, days: schedule.storedDays } : null,
       previous_week_days_per_week: prevWeekly?.days_per_week ?? null,
-      today_day: todayDayFromPlan ?? todaySkeleton,
+      today_day: todayDay,
+      week_locked: schedule.locked,
+      week_days: schedule.base.map(summarizeDay),
+      next_week_schedule: scheduleChange,
       training_days_done_this_week: trainingDaysDone,
       training_days_left_this_week: trainingDaysLeft,
       current_split_key: splitDef.key,
-      split_started_week: currentWeekly?.week_start ?? weekStart,
-      weeks_on_current_split: Math.max(1, sortedWeeklyPlans.length),
+      split_started_week: splitStarted,
+      volume,
+      weeks_on_current_split: weeksOnSplit,
       progress: {
-        adherence_pct: Math.min(100, Math.round((trainingDaysDone / Math.max(1, plannedDaysPerWeek)) * 100)),
+        adherence_pct: adherencePct,
         main_lifts_progressed: progression.filter((p) => p.eligible_for_increase).length,
         significant_progress: progression.filter((p) => p.eligible_for_increase).length >= 2
       }
@@ -836,7 +975,14 @@ export async function buildGrokRequestPayload(
     user_day_overrides: activeOverrides,
     proposal_context: {
       pending_proposal: pendingProposal,
-      last_declined_proposal: lastDeclinedProposal
+      last_declined_proposal: lastDeclinedProposal,
+      approved_upcoming: approved
+        ? {
+            days_per_week: approved.proposed_days_per_week,
+            split_key: approved.proposed_split_key,
+            starts_on: approved.effective_start_date ?? approved.proposed_start_date
+          }
+        : null
     },
     user_pushback: pushbacks.slice(-20).map((pb) => ({
       target_kind: pb.target_kind,

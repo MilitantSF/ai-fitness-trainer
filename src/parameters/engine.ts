@@ -120,19 +120,23 @@ export async function seedParametersAndProfile(
     }
   }
 
-  // CL-61: RPE parameters are whole numbers. Existing installs keep their stored
-  // definitions, so upgrade any RPE definition still typed "number" to "integer",
-  // and round any previously saved fractional RPE override to the nearest integer.
-  const rpeKeys = new Set(PARAMETER_DEFINITIONS_SEED.filter((d) => d.unit === "rpe").map((d) => d.key));
-  for (const stored of await db.getAll("parameter_definitions")) {
-    if (rpeKeys.has(stored.key) && stored.value_type !== "integer") {
-      await db.put("parameter_definitions", { ...stored, value_type: "integer" });
-    }
+  // Existing installs keep their stored definitions, so refresh the parts the app owns
+  // (limits, type, copy) and bring saved overrides back inside those limits.
+  const seedByKey = new Map(PARAMETER_DEFINITIONS_SEED.map((d) => [d.key, d]));
+  for (const stored of existingDefs) {
+    const seed = seedByKey.get(stored.key);
+    if (!seed) continue;
+    const { label, description, enforcement, value_type, min_value, max_value } = seed;
+    const next = { ...stored, label, description, enforcement, value_type, min_value, max_value };
+    if (JSON.stringify(next) !== JSON.stringify(stored)) await db.put("parameter_definitions", next);
   }
   for (const override of await db.getAll("user_parameters")) {
-    if (rpeKeys.has(override.key) && typeof override.value === "number" && Number.isFinite(override.value) && !Number.isInteger(override.value)) {
-      await db.put("user_parameters", { ...override, value: Math.round(override.value) });
-    }
+    const seed = seedByKey.get(override.key);
+    if (!seed || !Number.isFinite(override.value)) continue;
+    // CL-61: whole-number RPE. Rounding down never makes a limit looser.
+    const whole = seed.unit === "rpe" ? Math.floor(override.value) : override.value;
+    const value = Math.min(seed.max_value, Math.max(seed.min_value, whole));
+    if (value !== override.value) await db.put("user_parameters", { ...override, value });
   }
 
   const allProfiles = await db.getAll("profile");
@@ -252,6 +256,15 @@ export async function updateParameter(
 
   validateValueAndEnabled(def, nextValue, nextEnabled);
 
+  if (def.key === "min_training_days") {
+    const available = (await db.getAll("profile"))[0]?.available_days_per_week;
+    if (available != null && nextValue > available) {
+      throw new ParameterValidationError(
+        `Minimum training days can't be more than the ${available} days a week you set in your profile.`
+      );
+    }
+  }
+
   // Ignore no-op edits (unchanged value & enabled)
   if (nextValue === current.value && nextEnabled === current.enabled) {
     const profiles = await db.getAll("profile");
@@ -368,6 +381,18 @@ export async function resetParameterToDefault(
     },
     now
   );
+}
+
+/** Lowers the weekly minimum when the profile's day count drops below it. */
+export async function capMinTrainingDays(db: FitnessDb, availableDays: number | null): Promise<void> {
+  if (availableDays === null || !(await db.get("parameter_definitions", "min_training_days"))) return;
+  const current = await getEffectiveParameter(db, "min_training_days");
+  if (current.value <= availableDays) return;
+  await updateParameter(db, {
+    key: "min_training_days",
+    value: availableDays,
+    reason: `Lowered to match ${availableDays} days a week in your profile`
+  });
 }
 
 export async function getParameterChanges(

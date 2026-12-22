@@ -99,6 +99,8 @@ export interface ProfileRecord {
   available_days_per_week: number | null;
   /** CL-52: preferred training split key for the chosen days/week (see src/plans/splits.ts). Optional on legacy records. */
   preferred_split?: string | null;
+  /** Weekday of each session in split order (Push, Pull, Legs, then the rest). Null = automatic. */
+  weekday_layout?: string[] | null;
   parameters_version: number;
   onboarding_completed_at: string | null;
   current_training_day: string;
@@ -211,6 +213,10 @@ export interface MovementHistoryRecord {
   skipped: boolean;
   pain_flag_area: string | null;
   pain_rating: number | null;
+  /** Muscle groups and pattern from the plan that produced this row. Absent on older rows. */
+  primary_groups?: CoverageGroup[];
+  secondary_groups?: CoverageGroup[];
+  movement_pattern?: string | null;
 }
 
 export interface ProgressionStateRecord {
@@ -252,6 +258,14 @@ export interface WorkoutPlanRecord {
   grok_summary: string | null;
 }
 
+/** The schedule settings a week was generated with. Later edits apply from the next week. */
+export interface WeekScheduleConfig {
+  days_per_week: number;
+  preferred_split: string;
+  weekday_layout: string[] | null;
+  target_muscle_groups: CoverageGroup[];
+}
+
 export interface WeeklyPlanRecord {
   id?: number;
   week_start: string;
@@ -262,6 +276,7 @@ export interface WeeklyPlanRecord {
   week_concern: string | null;
   recovery_override_reason: string | null;
   parameters_version: number;
+  schedule?: WeekScheduleConfig;
 }
 
 export interface WeeklyPlanDayRecord {
@@ -292,6 +307,8 @@ export interface PlanProposalRecord {
   status: ProposalStatus;
   decided_at: string | null;
   effective_start_date: string | null;
+  /** When an approved change was written to the profile. Null while it waits for its start date. */
+  applied_at?: string | null;
 }
 
 export interface UserDayOverrideRecord {
@@ -323,6 +340,10 @@ export interface WorkoutLogRecord {
   session_rpe: number | null;
   stop_reason: StopReason | null;
   notes: string | null;
+  /** False for stretching and recovery sessions, which never count as training days. */
+  counts_as_training?: boolean;
+  /** Muscle groups the plan meant to train hard. */
+  planned_hard_groups?: CoverageGroup[];
 }
 
 export interface LoggedMovementRecord {
@@ -341,6 +362,13 @@ export interface LoggedMovementRecord {
    * so calibration / fallback / unplanned sessions (plan_id null) keep it too.
    */
   prescribed_rest_sec?: number | null;
+  /** Copied from the plan at start, so sessions without a stored plan keep them too. */
+  equipment_used?: string[];
+  prescribed?: { load: number; rep_min: number; rep_max: number; rpe_target: number } | null;
+  primary_groups?: CoverageGroup[];
+  secondary_groups?: CoverageGroup[];
+  movement_pattern?: string | null;
+  category?: "main" | "accessory" | null;
 }
 
 export interface LoggedSetRecord {

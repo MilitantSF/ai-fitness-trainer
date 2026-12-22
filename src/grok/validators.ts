@@ -7,10 +7,23 @@ import {
   RECOVERY_LEVELS,
   SESSION_TYPES,
   SET_TYPES,
+  BODY_AREAS,
   isEnumValue,
+  type BodyArea,
   type CoverageGroup
 } from "../db/enums.ts";
+import { availableLoads } from "../equipment/loads.ts";
+import {
+  BODY_AREA_TO_GROUPS,
+  MODIFIED_RPE_MAX,
+  injuryActionForMovement,
+  type InjuryPolicy
+} from "../injuries/policy.ts";
+import { inferMovementMeta, isMobilityMovement } from "../plans/movementMeta.ts";
+import { workingSetsOf } from "../plans/sets.ts";
+import { hardAndLightGroups } from "../plans/trainingHistory.ts";
 import type { GrokResponsePayload } from "./config.ts";
+import { isWarmupOnly } from "./normalize.ts";
 import { RESPONSE_SCHEMA_VERSION } from "./config.ts";
 import { isLowerBackStimulusMovement, type GrokRequestPayload } from "./requestBuilder.ts";
 
@@ -20,6 +33,12 @@ export interface ValidationIssue {
   origin: "grok_output" | "user_override";
   movement_key: string | null;
   detail: string;
+}
+
+export interface ValidationContext {
+  pastOrStartedWeekdays?: Set<string>;
+  existingWeekdaysSnapshot?: Map<string, { day_kind: string; day_label: string }>;
+  lastSessionPainKeys?: Set<string>;
 }
 
 export interface ValidationResult {
@@ -60,24 +79,28 @@ const MEDICAL_CLAIM_PATTERNS: readonly RegExp[] = [
   /\b(diagnos(e|is|ed)|prescrib(e|ed|ing) medication|cure(s|d)?|treat(s|ment)? (your|this) (disease|condition|injury)|medical advice|consult a doctor for diagnosis)\b/gi
 ];
 
-const BODY_AREA_TO_GROUPS: Record<string, CoverageGroup[]> = {
-  shoulder_l: ["shoulders", "chest", "upper_back_lats"],
-  shoulder_r: ["shoulders", "chest", "upper_back_lats"],
-  elbow_l: ["biceps", "triceps"],
-  elbow_r: ["biceps", "triceps"],
-  wrist_l: ["biceps", "triceps", "shoulders"],
-  wrist_r: ["biceps", "triceps", "shoulders"],
-  upper_back: ["upper_back_lats", "shoulders"],
-  lower_back: ["hamstrings", "glutes", "core", "quads"],
-  hip_l: ["glutes", "quads", "hamstrings"],
-  hip_r: ["glutes", "quads", "hamstrings"],
-  knee_l: ["quads", "hamstrings", "glutes", "calves"],
-  knee_r: ["quads", "hamstrings", "glutes", "calves"],
-  ankle_l: ["calves", "quads"],
-  ankle_r: ["calves", "quads"],
-  chest: ["chest"],
-  core: ["core"]
-};
+/** Movements counted in seconds or steps, where a "rep" number above 100 is normal. */
+const TIMED_MOVEMENT = /\b(hold|holds|plank|planks|stretch|hang|hangs|carry|carries|walk|wall sit|isometric|l sit|hollow)\b/;
+function isTimedMovement(name: string, pattern: unknown): boolean {
+  return TIMED_MOVEMENT.test(normalizeMovementKey(name)) || isMobilityMovement(name, String(pattern ?? ""));
+}
+
+/** One dumbbell held with both hands, one arm at a time, or added to a bodyweight lift. */
+const SINGLE_IMPLEMENT =
+  /\b(goblet|single|one arm|1 arm|suitcase|pullover|landmine|weighted|pull up|chin up|dip|dips|push up|sit up|crunch|russian twist|woodchop|wood chop|hip thrust|glute bridge|overhead (triceps )?extension|calf raise|swing|around the world|halo|plank)\b/;
+
+function isSafelyModified(ex: GrokResponsePayload["exercises"][number], lastLoad: number | undefined): boolean {
+  const working = workingSetsOf(Array.isArray(ex.sets) ? ex.sets : []);
+  return (
+    Boolean(ex.note?.trim()) &&
+    working.every(
+      (s) =>
+        s.rpe_target <= MODIFIED_RPE_MAX &&
+        // 15% less, with room for rounding to the nearest loadable weight.
+        (!lastLoad || s.load_basis === "bodyweight" || s.load <= lastLoad * 0.87)
+    )
+  );
+}
 
 function normEquip(name: string): string {
   return name
@@ -106,11 +129,7 @@ function roundDownToAvailable(load: number, options: number[]): number {
 export function validateGrokResponse(
   rawParsed: unknown,
   request: GrokRequestPayload,
-  context?: {
-    pastOrStartedWeekdays?: Set<string>;
-    existingWeekdaysSnapshot?: Map<string, { day_kind: string; day_label: string }>;
-    lastSessionPainKeys?: Set<string>;
-  }
+  context?: ValidationContext
 ): ValidationResult {
   const blockingErrors: ValidationIssue[] = [];
   const advisoryFlags: ValidationIssue[] = [];
@@ -225,13 +244,18 @@ export function validateGrokResponse(
       todayEntry.cardio = null;
       normalizations.push('CL-51: today weekly_plan.days entry kept as day_kind "rest" for the optional stretching session.');
     }
+    if (todayEntry?.cardio) todayEntry.cardio = null;
     if (resp.cardio_session) {
       resp.cardio_session = null;
       normalizations.push("CL-51: removed cardio_session from optional stretching session on a rest day.");
     }
   }
 
-  // V17a: est_minutes positive
+  // V17a: est_minutes positive. A rest day may say 0 minutes.
+  if (resp.day_kind === "rest" && resp.est_minutes === 0) {
+    resp.est_minutes = 1;
+    normalizations.push("V17a: set est_minutes to 1 on a rest day.");
+  }
   if (typeof resp.est_minutes !== "number" || !Number.isFinite(resp.est_minutes) || resp.est_minutes <= 0) {
     block("V17a", `est_minutes must be a positive number, got ${String(resp.est_minutes)}.`);
   }
@@ -241,7 +265,13 @@ export function validateGrokResponse(
   const cardioEquipNorm = new Set(request.equipment.filter((e) => e.is_cardio).map((e) => normEquip(e.name)));
   const progressionByKey = new Map(request.progression.map((p) => [p.movement_key, p]));
   const bannedKeys = new Set(request.constraints.banned_movement_keys);
-  const bannedAreas = new Set(request.constraints.banned_body_areas);
+  const asAreas = (list: readonly string[] | undefined) =>
+    new Set((list ?? []).filter((a): a is BodyArea => isEnumValue(BODY_AREAS, a)));
+  const injuryPolicy: InjuryPolicy = {
+    avoid: asAreas(request.constraints.banned_body_areas),
+    modify: asAreas(request.constraints.modify_body_areas)
+  };
+  const suspended = new Set<string>([...injuryPolicy.avoid].flatMap((a) => BODY_AREA_TO_GROUPS[a]));
   const soft = request.parameters.soft;
   const rigid = request.parameters.rigid;
 
@@ -302,28 +332,33 @@ export function validateGrokResponse(
       }
     }
 
-    // V06: Movement loads an active-injury body area (Advisory)
+    // V06 / V07: movements that load a painful area. One advisory per movement (T14).
+    const pattern = inferMovementMeta(ex.movement_name).pattern;
     const exGroups = new Set<CoverageGroup>([...(ex.primary_groups ?? []), ...(ex.secondary_groups ?? [])]);
-    for (const inj of request.user.injuries) {
-      const mapped = BODY_AREA_TO_GROUPS[inj.body_area] ?? [];
-      if (mapped.some((g) => exGroups.has(g))) {
-        advise("V06", `"${ex.movement_name}" loads active injury area "${inj.body_area}".`, ex.movement_key);
-      }
-    }
-
-    // V07: Pain-flagged last session or restricted area (Advisory)
-    if (context?.lastSessionPainKeys?.has(ex.movement_key)) {
+    const loadsArea = (area: BodyArea) => {
+      if (isMobilityMovement(ex.movement_name, ex.movement_pattern)) return false;
+      const only: InjuryPolicy = { avoid: new Set([area]), modify: new Set() };
+      if (pattern !== "other") return injuryActionForMovement(only, String(ex.movement_pattern ?? ""), ex.movement_name) === "avoid";
+      return BODY_AREA_TO_GROUPS[area].some((g) => exGroups.has(g));
+    };
+    const avoidHits = [...injuryPolicy.avoid].filter(loadsArea);
+    const modifyHits = [...injuryPolicy.modify].filter(loadsArea);
+    if (avoidHits.length > 0) {
+      advise("V06", `"${ex.movement_name}" loads an area rated 1-6 (${avoidHits.join(", ")}). Avoid it until the rating improves.`, ex.movement_key);
+    } else if (modifyHits.length > 0 && !isSafelyModified(ex, progressionByKey.get(ex.movement_key)?.last_load)) {
+      advise(
+        "V06",
+        `"${ex.movement_name}" loads an area rated 7-8 (${modifyHits.join(", ")}) without the lighter version: 15-20% less load, RPE 6 or below, and a reason in the note.`,
+        ex.movement_key
+      );
+    } else if (context?.lastSessionPainKeys?.has(ex.movement_key)) {
       advise("V07", `"${ex.movement_name}" was pain-flagged in the previous session.`, ex.movement_key);
-    }
-    for (const area of bannedAreas) {
-      const mapped = BODY_AREA_TO_GROUPS[area] ?? [];
-      if (mapped.some((g) => exGroups.has(g))) {
-        advise("V07", `"${ex.movement_name}" targets restricted pain area "${area}".`, ex.movement_key);
-      }
     }
 
     // V23: Default order — main before accessory (Advisory)
-    if (ex.category === "accessory") seenAccessory = true;
+    if (isWarmupOnly(ex)) {
+      // A warm-up-only opener is not an accessory.
+    } else if (ex.category === "accessory") seenAccessory = true;
     else if (ex.category === "main" && seenAccessory) {
       advise("V23", `Main movement "${ex.movement_name}" appears after an accessory movement.`, ex.movement_key);
     }
@@ -333,7 +368,8 @@ export function validateGrokResponse(
     if (sets.length < 1 || sets.length > 20) {
       block("V01", `Movement "${ex.movement_name}" must have 1–20 sets.`, ex.movement_key);
     }
-    totalSessionSets += sets.length;
+    totalSessionSets += workingSetsOf(sets).length;
+    const timed = isTimedMovement(ex.movement_name, ex.movement_pattern);
 
     let workingBackoffCount = 0;
     const prog = progressionByKey.get(ex.movement_key);
@@ -351,13 +387,19 @@ export function validateGrokResponse(
         typeof s.rep_min !== "number" ||
         typeof s.rep_max !== "number" ||
         s.rep_min < 1 ||
-        s.rep_max > 100 ||
+        s.rep_max > (timed ? 600 : 100) ||
         s.rep_min > s.rep_max
       ) {
         block("V09a", `Invalid rep range (${s.rep_min}–${s.rep_max}) on "${ex.movement_name}".`, ex.movement_key);
       }
       if (typeof s.load !== "number" || s.load < 0 || s.load > 1500) {
         block("V01", `Load out of wide sanity bounds (0–1500) on "${ex.movement_name}".`, ex.movement_key);
+      }
+      if (typeof s.rpe_target !== "number" || !Number.isFinite(s.rpe_target) || s.rpe_target < 1 || s.rpe_target > 10) {
+        block("V01", `rpe_target on "${ex.movement_name}" set #${s.set_number} must be a number from 1 to 10.`, ex.movement_key);
+      }
+      if (typeof s.rest_sec !== "number" || !Number.isFinite(s.rest_sec) || s.rest_sec < 0) {
+        block("V01", `rest_sec on "${ex.movement_name}" set #${s.set_number} must be 0 or more seconds.`, ex.movement_key);
       }
 
       // V15: load_basis enum + matches equipment's basis (supporting multi-station load_modes!)
@@ -375,7 +417,13 @@ export function validateGrokResponse(
             allowedBases.add(eq.load_basis);
           }
         }
-        if (allowedBases.size > 0 && !allowedBases.has(s.load_basis)) {
+        // H8: "total" also describes one dumbbell, or weight added to a bodyweight lift.
+        const singleTotal =
+          s.load_basis === "total" &&
+          (allowedBases.has("bodyweight") ||
+            (allowedBases.has("per_hand") &&
+              (ex.unilateral === true || SINGLE_IMPLEMENT.test(normalizeMovementKey(ex.movement_name)))));
+        if (allowedBases.size > 0 && !allowedBases.has(s.load_basis) && !singleTotal) {
           block(
             "V15",
             `load_basis "${s.load_basis}" on "${ex.movement_name}" does not match equipment basis (${[...allowedBases].join("/")}).`,
@@ -386,20 +434,10 @@ export function validateGrokResponse(
 
       // V14: Normalise load to available load_options_lb (including matching load_modes station); never rejects
       if (s.load > 0 && matchedEquipRecords.length > 0) {
-        const availablePools: number[] = [];
-        for (const eq of matchedEquipRecords) {
-          if (eq.load_modes && eq.load_modes.length > 0) {
-            for (const mode of eq.load_modes) {
-              if (mode.load_basis === s.load_basis && mode.load_options_lb.length > 0) {
-                availablePools.push(...mode.load_options_lb);
-              }
-            }
-          } else if (eq.load_options_lb && eq.load_options_lb.length > 0) {
-            availablePools.push(...eq.load_options_lb);
-          }
-        }
-        if (availablePools.length > 0) {
-          const rounded = roundDownToAvailable(s.load, availablePools);
+        // Barbell lifts use bar-plus-plates totals. Unknown plate counts are never clamped (H1).
+        const available = availableLoads(matchedEquipRecords, s.load_basis, request.equipment);
+        if (available?.exact) {
+          const rounded = roundDownToAvailable(s.load, available.options);
           if (rounded !== s.load) {
             normalizations.push(`V14: rounded "${ex.movement_name}" set #${s.set_number} from ${s.load} to ${rounded} lb.`);
             s.load = rounded;
@@ -417,7 +455,7 @@ export function validateGrokResponse(
         advise("V12", `"${ex.movement_name}" set #${s.set_number} rpe_target (${s.rpe_target}) exceeds rpe_max (${rpeMax}).`, ex.movement_key);
       }
       const maxReps = soft.max_reps_per_set;
-      if (maxReps !== null && maxReps !== undefined && s.rep_max > maxReps) {
+      if (maxReps !== null && maxReps !== undefined && !timed && s.rep_max > maxReps) {
         advise("V12", `"${ex.movement_name}" rep_max (${s.rep_max}) exceeds max_reps_per_set (${maxReps}).`, ex.movement_key);
       }
 
@@ -440,7 +478,7 @@ export function validateGrokResponse(
 
       // V16: Rest range when soft values are on (Advisory)
       const restRange = ex.category === "main" ? request.goal.rest_range_sec.main : request.goal.rest_range_sec.accessory;
-      if (restRange && (s.rest_sec < restRange[0] || s.rest_sec > restRange[1])) {
+      if (s.set_type !== "warmup" && restRange && (s.rest_sec < restRange[0] || s.rest_sec > restRange[1])) {
         advise(
           "V16",
           `"${ex.movement_name}" rest_sec (${s.rest_sec}s) outside [${restRange[0]}, ${restRange[1]}]s.`,
@@ -460,9 +498,69 @@ export function validateGrokResponse(
     }
   }
 
-  // V08b: max_exercises_per_session (Advisory, off by default)
-  if (soft.max_exercises_per_session !== null && soft.max_exercises_per_session !== undefined && exercises.length > soft.max_exercises_per_session) {
-    advise("V08b", `Session has ${exercises.length} movements (max_exercises_per_session = ${soft.max_exercises_per_session}).`);
+  // V10 / V11 / V12: per-muscle volume and special-case effort caps, one advisory per rule.
+  const sessionSets: Partial<Record<CoverageGroup, number>> = {};
+  for (const ex of exercises) {
+    const n = Array.isArray(ex.sets) ? workingSetsOf(ex.sets).length : 0;
+    for (const g of new Set(ex.primary_groups ?? [])) sessionSets[g] = (sessionSets[g] ?? 0) + n;
+  }
+  const groupsOver = (limit: (g: CoverageGroup) => number | null | undefined) =>
+    COVERAGE_GROUPS.filter((g) => {
+      const max = limit(g);
+      return max !== null && max !== undefined && (sessionSets[g] ?? 0) > max;
+    });
+  const overSession = groupsOver(() => soft.sets_per_muscle_per_session_max);
+  if (overSession.length > 0) {
+    advise("V10", `More than ${soft.sets_per_muscle_per_session_max} hard sets this session for: ${overSession.join(", ")}.`);
+  }
+  const overWeek = groupsOver((g) => request.constraints.weekly_sets_remaining?.[g]);
+  if (overWeek.length > 0) {
+    advise("V11", `Goes past weekly_sets_per_muscle_max (${soft.weekly_sets_per_muscle_max}) for: ${overWeek.join(", ")}.`);
+  }
+  const volume = request.weekly_plan_context.volume;
+  if (volume) {
+    const riseSets = soft.volume_rise_sets;
+    const risePct = soft.volume_rise_pct;
+    const rising = COVERAGE_GROUPS.filter((g) => {
+      const last = volume.last_week_sets[g] ?? 0;
+      const planned = (volume.this_week_sets[g] ?? 0) + (sessionSets[g] ?? 0);
+      if (last === 0 || (sessionSets[g] ?? 0) === 0) return false;
+      const bySets = riseSets !== null && riseSets !== undefined && planned > last + riseSets;
+      const byPct = risePct !== null && risePct !== undefined && planned > last * (1 + risePct / 100);
+      // Both must be passed: 20% of a small week is less than one set.
+      return riseSets == null || risePct == null ? bySets || byPct : bySets && byPct;
+    });
+    if (rising.length > 0) advise("V11", `Weekly sets rise faster than your limit for: ${rising.join(", ")}.`);
+  }
+  const effortOver = (test: (ex: (typeof exercises)[number]) => number | null | undefined) =>
+    exercises.filter((ex) => {
+      const cap = test(ex);
+      return cap !== null && cap !== undefined && workingSetsOf(Array.isArray(ex.sets) ? ex.sets : []).some((s) => s.rpe_target > cap);
+    });
+  const doneBefore = new Set(request.movement_history_catalog.map((h) => h.movement_key));
+  const newTooHard =
+    doneBefore.size === 0 ? [] : effortOver((ex) => (doneBefore.has(ex.movement_key) ? null : soft.new_exercise_rpe_max));
+  if (newTooHard.length > 0) {
+    advise("V12", `New exercises above RPE ${soft.new_exercise_rpe_max}: ${newTooHard.map((e) => e.movement_name).join(", ")}.`);
+  }
+  const highRep = soft.high_rep_threshold;
+  if (highRep !== null && highRep !== undefined) {
+    const tooHard = effortOver((ex) =>
+      !isTimedMovement(ex.movement_name, ex.movement_pattern) && ex.sets.some((s) => s.rep_max >= highRep) ? soft.high_rep_rpe_max : null
+    );
+    if (tooHard.length > 0) {
+      advise("V12", `High-rep sets above RPE ${soft.high_rep_rpe_max}: ${tooHard.map((e) => e.movement_name).join(", ")}.`);
+    }
+  }
+
+  // V08b: max_exercises_per_session (Advisory, off by default). Core add-ons and mobility are on top.
+  const isCoreExtra = (ex: (typeof exercises)[number]) =>
+    isWarmupOnly(ex) ||
+    isMobilityMovement(ex.movement_name, ex.movement_pattern) ||
+    ((ex.primary_groups ?? []).length > 0 && ex.primary_groups.every((g) => g === "core"));
+  const liftCount = exercises.filter((ex) => !isCoreExtra(ex)).length;
+  if (soft.max_exercises_per_session !== null && soft.max_exercises_per_session !== undefined && liftCount > soft.max_exercises_per_session) {
+    advise("V08b", `Session has ${liftCount} movements (max_exercises_per_session = ${soft.max_exercises_per_session}).`);
   }
 
   // V17b: session_total_sets_max (Advisory, off by default)
@@ -506,7 +604,33 @@ export function validateGrokResponse(
   } else {
     let trainingDayCount = 0;
     let coreSessionsCount = 0;
-    const overrideByWeekday = new Map(request.user_day_overrides.map((o) => [o.weekday, o]));
+    // Overrides belong to a date, so next week's Friday never touches this Friday (H12).
+    const planWeekStart = request.weekly_plan_context.week_start;
+    const today = request.generated_for.day;
+    const dateOf = (i: number) => addDaysIso(planWeekStart, i);
+    const overrideByDate = new Map(request.user_day_overrides.map((o) => [o.date, o]));
+    const lockedDays = request.weekly_plan_context.week_days ?? [];
+    const orderIsFixed = request.weekly_plan_context.week_locked || request.user.preferred_split.user_chosen_days;
+    const hasRecoveryReason = Boolean(resp.recovery_override && resp.recovery_override.reason?.trim().length > 0);
+
+    // Structure: today's sections must describe the same day, with something to do on it.
+    const todayEntry = days.find((d) => d.weekday === request.generated_for.weekday);
+    if (!stretchingRequested) {
+      if (todayEntry && todayEntry.day_kind !== resp.day_kind) {
+        block("V32", `Today is "${resp.day_kind}" but its weekly_plan.days entry says "${todayEntry.day_kind}".`);
+      }
+      if (resp.day_kind === "training" && exercises.length === 0) {
+        block("V32", "A training day must list its exercises.");
+      }
+      if (resp.day_kind === "cardio_only" && !resp.cardio_session) {
+        block("V32", "A cardio day must include a cardio_session.");
+      }
+    }
+    // The opener is written once, at the top level, and copied to today's entry (CL-58).
+    if (todayEntry && JSON.stringify(todayEntry.warmup ?? null) !== JSON.stringify(resp.warmup ?? null)) {
+      todayEntry.warmup = resp.warmup ? { ...resp.warmup } : null;
+      normalizations.push("CL-58: matched today's weekly_plan warm-up to the session warm-up.");
+    }
 
     for (let i = 0; i < 7; i++) {
       const d = days[i]!;
@@ -516,7 +640,7 @@ export function validateGrokResponse(
       }
 
       // Past or started days not rewritten
-      if (context?.pastOrStartedWeekdays?.has(d.weekday)) {
+      if (context?.pastOrStartedWeekdays?.has(d.weekday) && !overrideByDate.has(dateOf(i))) {
         const prev = context.existingWeekdaysSnapshot?.get(d.weekday);
         if (prev && prev.day_kind !== d.day_kind) {
           block("V19a", `Past or started day "${d.weekday}" was rewritten (${prev.day_kind} -> ${d.day_kind}).`);
@@ -563,19 +687,51 @@ export function validateGrokResponse(
       }
 
       if (d.warmup) {
+        if (!equipByNorm.has(normEquip(String(d.warmup.equipment_name ?? "")))) {
+          block("V28a", `Day "${d.weekday}" warm-up equipment "${d.warmup.equipment_name}" is not owned.`);
+        }
         if (d.warmup.minutes <= 0 || d.warmup.minutes > rigid.max_warmup_minutes) {
           block("V28a", `Day "${d.weekday}" warmup (${d.warmup.minutes} min) violates rigid bounds (0 < m <= ${rigid.max_warmup_minutes}).`);
         }
       }
 
-      // V30a: Override day checks
+      const iso = dateOf(i);
+      const matchingOverride = overrideByDate.get(iso);
+      // V33: day order is fixed once the week is generated, or when the user chose the days.
+      const locked = lockedDays[i];
+      const isStretchToday = stretchingRequested && iso === today;
+      if (orderIsFixed && locked && iso >= today && !matchingOverride && !isStretchToday) {
+        const why = request.weekly_plan_context.week_locked
+          ? "this week is already generated and changes start next Monday"
+          : "the user chose these weekdays";
+        const wasTraining = locked.day_kind === "training";
+        if (!wasTraining && d.day_kind === "training") {
+          block("V33", `Day "${d.weekday}" must stay "${locked.day_label}": ${why}.`);
+        } else if (wasTraining && d.day_kind !== "training" && !hasRecoveryReason) {
+          block("V33", `Day "${d.weekday}" (${locked.day_label}) was dropped without recovery_override.reason: ${why}.`);
+        } else if (
+          wasTraining &&
+          d.day_kind === "training" &&
+          locked.hard_groups.length > 0 &&
+          (d.hard_groups ?? []).some((g) => g !== "core") &&
+          !(d.hard_groups ?? []).some((g) => locked.hard_groups.includes(g))
+        ) {
+          block("V33", `Day "${d.weekday}" moved from "${locked.day_label}" to "${d.day_label}": ${why}.`);
+        }
+      }
+
+      // V30a: Override day checks, against the overrides the user actually saved.
+      if (matchingOverride?.kind === "remove_day" && iso >= today && d.day_kind !== "rest" && !d.user_removed_day) {
+        block("V30a", `The user removed "${d.weekday}"; it must be day_kind "rest".`);
+      }
+      if (matchingOverride?.kind === "remove_day" && d.day_kind === "rest" && !d.user_removed_day) d.user_removed_day = true;
+      if (matchingOverride?.kind === "extra_day" && d.day_kind === "training" && !d.user_extra_day) d.user_extra_day = true;
       if (d.user_extra_day && d.user_removed_day) {
         block("V30a", `Day "${d.weekday}" cannot be both user_extra_day and user_removed_day.`);
       }
       if (d.user_removed_day && d.day_kind !== "rest") {
         block("V30a", `User-removed day "${d.weekday}" must be day_kind "rest".`);
       }
-      const matchingOverride = overrideByWeekday.get(d.weekday);
       if (d.user_extra_day && matchingOverride?.kind !== "extra_day") {
         block("V30a", `Day "${d.weekday}" marked user_extra_day without matching active extra_day override.`);
       }
@@ -595,7 +751,7 @@ export function validateGrokResponse(
     // V19b: days_per_week above max_training_days or stated availability (Advisory)
     const maxDays = soft.max_training_days;
     if (maxDays !== null && maxDays !== undefined && trainingDayCount > maxDays) {
-      const hasExtra = days.some((d) => d.user_extra_day);
+      const hasExtra = days.some((_, i) => overrideByDate.get(dateOf(i))?.kind === "extra_day");
       advise(
         hasExtra ? "V30b" : "V19b",
         `Planned training days (${trainingDayCount}) exceed max_training_days (${maxDays}).`,
@@ -606,21 +762,22 @@ export function validateGrokResponse(
       advise("V19b", `Planned training days (${trainingDayCount}) exceed stated availability (${request.user.days_per_week}).`);
     }
 
+    // The minimum is prorated for a first partial week and never exceeds the days available.
+    const minTrainingDays = Math.min(request.parameters.rigid.min_training_days, request.constraints.weekly_days.min);
     // V19c: RIGID min_training_days unless recovery_override with reason (or user_removed_day -> V30b)
-    if (trainingDayCount < rigid.min_training_days) {
-      const userRemoved = days.some((d) => d.user_removed_day);
-      const hasOverrideReason = Boolean(resp.recovery_override && resp.recovery_override.reason.trim().length > 0);
+    if (trainingDayCount < minTrainingDays) {
+      const userRemoved = days.some((_, i) => overrideByDate.get(dateOf(i))?.kind === "remove_day");
       if (userRemoved) {
         advise(
           "V30b",
-          `User-removed day brought training days (${trainingDayCount}) below min_training_days (${rigid.min_training_days}).`,
+          `User-removed day brought training days (${trainingDayCount}) below min_training_days (${minTrainingDays}).`,
           null,
           "user_override"
         );
-      } else if (!hasOverrideReason) {
+      } else if (!hasRecoveryReason) {
         block(
           "V19c",
-          `Planned training days (${trainingDayCount}) below RIGID min_training_days (${rigid.min_training_days}) without recovery_override.reason.`
+          `Planned training days (${trainingDayCount}) below RIGID min_training_days (${minTrainingDays}) without recovery_override.reason.`
         );
       }
     }
@@ -630,50 +787,81 @@ export function validateGrokResponse(
       advise("V27b", `Weekly core sessions (${coreSessionsCount}) exceed core_sessions_per_week_max (${soft.core_sessions_per_week_max}).`);
     }
 
-    // V24: RIGID min_gap_days_same_muscle across week boundary (Grok output)
-    const hardEvents: Array<{ date: string; group: CoverageGroup; fromUserOverride: boolean }> = [];
-    for (const h of request.muscle_group_history) {
-      for (const g of h.hard_groups) {
-        hardEvents.push({ date: h.day, group: g, fromUserOverride: false });
+    // V24 (2-day gap) and V31 (twice a week). Past days count only as they were really trained;
+    // today counts what the exercises train, not just what Grok declared (H4, D1).
+    //
+    // Only a day the USER added turns a breach into an advisory (H5). That is read from the
+    // overrides saved in the app. Grok's own user_extra_day flag is never trusted here.
+    const userExtraDates = new Set([
+      ...request.user_day_overrides.filter((o) => o.kind === "extra_day").map((o) => o.date),
+      ...request.muscle_group_history.filter((h) => h.user_extra_day).map((h) => h.day)
+    ]);
+    const hardDates = new Map<CoverageGroup, Set<string>>();
+    const addHard = (g: CoverageGroup, date: string) => {
+      const set = hardDates.get(g) ?? new Set<string>();
+      set.add(date);
+      hardDates.set(g, set);
+    };
+    for (const h of request.muscle_group_history) for (const g of h.hard_groups) addHard(g, h.day);
+    days.forEach((d, i) => {
+      const iso = dateOf(i);
+      if (iso < today || (d.day_kind !== "training" && iso !== today)) return;
+      if (d.day_kind === "training") for (const g of d.hard_groups ?? []) addHard(g, iso);
+      if (iso === today && resp.day_kind === "training") {
+        const declared = [...(d.hard_groups ?? []), ...(resp.today_groups?.hard_groups ?? [])];
+        const actual = hardAndLightGroups(
+          exercises
+            .filter((ex) => !isMobilityMovement(ex.movement_name, ex.movement_pattern))
+            .map((ex) => ({
+              category: ex.category,
+              primary: ex.primary_groups ?? [],
+              secondary: ex.secondary_groups ?? [],
+              working_rpes: workingSetsOf(Array.isArray(ex.sets) ? ex.sets : []).map((s) => s.rpe_target)
+            })),
+          declared
+        );
+        for (const g of new Set([...declared, ...actual.hard])) addHard(g, iso);
       }
-    }
-    const weekStart = resp.weekly_plan.week_start || request.weekly_plan_context.week_start;
-    for (let i = 0; i < 7; i++) {
-      const d = days[i]!;
-      if (d.day_kind !== "training") continue;
-      const iso = addDaysIso(weekStart, i);
-      for (const g of d.hard_groups ?? []) {
-        hardEvents.push({ date: iso, group: g, fromUserOverride: Boolean(d.user_extra_day) });
+    });
+    const minGap = rigid.min_gap_days_same_muscle;
+    const gapBreaches = (dates: string[]) =>
+      dates.slice(1).flatMap((curr, i) => {
+        const prev = dates[i]!;
+        const full = Math.round((Date.parse(curr) - Date.parse(prev)) / 86_400_000) - 1;
+        return full < minGap ? [{ prev, curr, full }] : [];
+      });
+    for (const [group, set] of hardDates) {
+      const all = [...set].sort();
+      // Judged first without the user's extra days, so one can never hide a breach between two others.
+      for (const b of gapBreaches(all.filter((d) => !userExtraDates.has(d)))) {
+        block(
+          "V24",
+          `RIGID spacing breach: "${group}" trained hard on ${b.prev} and ${b.curr} (${b.full} full days between < ${minGap}).`
+        );
       }
-    }
-    const byGroup = new Map<CoverageGroup, Array<{ date: string; fromUserOverride: boolean }>>();
-    for (const ev of hardEvents) {
-      const list = byGroup.get(ev.group) ?? [];
-      if (!list.some((x) => x.date === ev.date)) list.push({ date: ev.date, fromUserOverride: ev.fromUserOverride });
-      byGroup.set(ev.group, list);
-    }
-    for (const [group, events] of byGroup.entries()) {
-      events.sort((a, b) => a.date.localeCompare(b.date));
-      for (let i = 1; i < events.length; i++) {
-        const prev = events[i - 1]!;
-        const curr = events[i]!;
-        const diffDays = Math.round((Date.parse(curr.date) - Date.parse(prev.date)) / (24 * 60 * 60 * 1000));
-        const fullDaysBetween = diffDays - 1;
-        if (fullDaysBetween < rigid.min_gap_days_same_muscle) {
-          if (curr.fromUserOverride) {
-            advise(
-              "V30b",
-              `User-added day hits "${group}" hard with only ${fullDaysBetween} full day(s) gap (min_gap_days_same_muscle = ${rigid.min_gap_days_same_muscle}).`,
-              null,
-              "user_override"
-            );
-          } else {
-            block(
-              "V24",
-              `RIGID spacing breach: "${group}" trained hard on ${prev.date} and ${curr.date} (${fullDaysBetween} full days between < ${rigid.min_gap_days_same_muscle}).`
-            );
-          }
-        }
+      for (const b of gapBreaches(all)) {
+        if (!userExtraDates.has(b.prev) && !userExtraDates.has(b.curr)) continue;
+        advise(
+          "V30b",
+          `Your added day puts "${group}" hard on ${b.prev} and ${b.curr}, ${b.full} full day(s) apart (recommended: ${minGap}).`,
+          null,
+          "user_override"
+        );
+      }
+      const thisWeek = all.filter((d) => d >= planWeekStart && d <= dateOf(6));
+      const withoutExtra = thisWeek.filter((d) => !userExtraDates.has(d));
+      if (withoutExtra.length > 2) {
+        block(
+          "V31",
+          `Muscle group "${group}" is trained hard ${withoutExtra.length} times this week; the maximum is 2 hard sessions per week.`
+        );
+      } else if (thisWeek.length > 2) {
+        advise(
+          "V30b",
+          `Your added day makes ${thisWeek.length} hard "${group}" sessions this week (recommended: 2).`,
+          null,
+          "user_override"
+        );
       }
     }
 
@@ -691,9 +879,20 @@ export function validateGrokResponse(
       }
     }
     if (resp.warmup) {
+      if (!equipByNorm.has(normEquip(String(resp.warmup.equipment_name ?? "")))) {
+        block("V28a", `Today's warm-up equipment "${resp.warmup.equipment_name}" is not owned.`);
+      }
       if (resp.warmup.minutes <= 0 || resp.warmup.minutes > rigid.max_warmup_minutes) {
         block("V28a", `Today's warmup (${resp.warmup.minutes} min) violates RIGID bounds (0 < m <= ${rigid.max_warmup_minutes}).`);
       }
+    }
+    // CL-58 (Advisory): a lifting day opens with a warm-up.
+    const isLiftingDay =
+      resp.day_kind === "training" &&
+      !["mobility", "recovery", "rest", "cardio"].includes(resp.session_type) &&
+      exercises.some((ex) => !isCoreExtra(ex));
+    if (isLiftingDay && !resp.warmup && !exercises.some((ex) => (ex.sets ?? []).some((s) => s.set_type === "warmup"))) {
+      advise("V28b", "Lifting day has no warm-up: no cardio opener and no lighter warm-up sets.");
     }
     if (todayPlanDay) {
       if (!sameCardio(resp.cardio_session ?? null, todayPlanDay.cardio ?? null)) {
@@ -709,6 +908,8 @@ export function validateGrokResponse(
     block("V29a", "weekly_coverage must include all 10 coverage groups exactly once each.");
   } else {
     for (const row of cov) {
+      // A group resting because of an injury is not a gap to fix.
+      if (suspended.has(row.muscle_group)) continue;
       if (row.stimulus === "none" || row.grok_assessment === "not_covered") {
         advise("V29b", `Coverage group "${row.muscle_group}" has no planned work this week.`);
       }
@@ -732,9 +933,8 @@ export function validateGrokResponse(
         if (!d || d.day_kind !== "training") return false;
         const idx = WEEKDAY_ORDER.indexOf(d.weekday);
         const date = addDaysIso(ws, idx >= 0 ? idx : i);
-        // Earlier planned days this week count too: past/started days are locked in weekly_plan.days,
-        // so a Legs/Pull day earlier in the week means lower back was already programmed.
-        if (date === today) return false;
+        // Earlier days count only through what was logged, which covered_this_week already holds.
+        if (date <= today) return false;
         return [...(d.hard_groups ?? []), ...(d.light_groups ?? [])].some((g) => posterior.includes(g));
       });
       const banned = (request.constraints.banned_body_areas ?? []).includes("lower_back");
@@ -750,25 +950,6 @@ export function validateGrokResponse(
     }
   }
 
-  // CL-54: cap of 2 hard sessions per week for any muscle group (weekly_plan.days hard_groups).
-  {
-    const hardCounts = new Map<string, number>();
-    for (const d of Array.isArray(resp.weekly_plan?.days) ? resp.weekly_plan.days : []) {
-      if (!d || d.day_kind !== "training") continue;
-      for (const g of new Set(d.hard_groups ?? [])) {
-        hardCounts.set(g, (hardCounts.get(g) ?? 0) + 1);
-      }
-    }
-    for (const [g, n] of hardCounts) {
-      if (n > 2) {
-        block(
-          "V31",
-          'Muscle group "' + g + '" is trained hard ' + n + ' times this week; the maximum is 2 hard sessions per week.'
-        );
-      }
-    }
-  }
-
   // V26a & V26b: Proposal checks (drops proposal only on V26a breach, keeps plan)
   if (resp.day_count_proposal) {
     const p = resp.day_count_proposal;
@@ -778,8 +959,8 @@ export function validateGrokResponse(
       !validStart ||
       alreadyPending ||
       typeof p.proposed_days_per_week !== "number" ||
-      p.proposed_days_per_week < 1 ||
-      p.proposed_days_per_week > 7 ||
+      p.proposed_days_per_week < 3 ||
+      p.proposed_days_per_week > 6 ||
       !p.proposed_split_key
     ) {
       resp.day_count_proposal = null;

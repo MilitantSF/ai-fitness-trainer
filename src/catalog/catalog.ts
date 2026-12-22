@@ -1,10 +1,11 @@
 import { FitnessDb } from "../db/client.ts";
-import type { LoadBasis, WorkoutLogKind } from "../db/enums.ts";
+import type { CoverageGroup, LoadBasis, WorkoutLogKind } from "../db/enums.ts";
 import type {
   EquipmentRecord,
   MovementHistoryRecord,
   ProgressionStateRecord
 } from "../db/schema.ts";
+import { availableLoads, nextLoad } from "../equipment/loads.ts";
 import { getEffectiveParameters } from "../parameters/engine.ts";
 
 export interface CatalogSetEntry {
@@ -84,25 +85,26 @@ export function roundDownToAvailableLoad(
   return best;
 }
 
+/** The active equipment records a movement uses. */
+export function matchOwnedEquipment(
+  equipmentUsed: readonly string[],
+  ownedEquipment: readonly EquipmentRecord[]
+): EquipmentRecord[] {
+  const used = new Set(equipmentUsed.map((e) => normalizeMovementKey(e)));
+  return ownedEquipment.filter((e) => e.removed_at === null && used.has(normalizeMovementKey(e.name)));
+}
+
 /**
- * Finds available load options for a movement's equipment from the user's active equipment list.
+ * Loads a movement can be set to with the user's equipment, or null when unknown.
+ * Barbell lifts return bar-plus-plates totals, never single plate sizes.
  */
 export function getAvailableLoadsForEquipment(
   equipmentUsed: readonly string[],
-  ownedEquipment: readonly EquipmentRecord[]
+  ownedEquipment: readonly EquipmentRecord[],
+  loadBasis: LoadBasis = "total"
 ): number[] | null {
-  const normalizedUsed = new Set(equipmentUsed.map((e) => normalizeMovementKey(e)));
-  for (const item of ownedEquipment) {
-    if (item.removed_at !== null) continue;
-    if (
-      normalizedUsed.has(normalizeMovementKey(item.name)) &&
-      item.load_options_lb &&
-      item.load_options_lb.length > 0
-    ) {
-      return item.load_options_lb;
-    }
-  }
-  return null;
+  const active = ownedEquipment.filter((e) => e.removed_at === null);
+  return availableLoads(matchOwnedEquipment(equipmentUsed, active), loadBasis, active)?.options ?? null;
 }
 
 export interface RecordMovementHistoryInput {
@@ -119,6 +121,9 @@ export interface RecordMovementHistoryInput {
   skipped: boolean;
   pain_flag_area: string | null;
   pain_rating: number | null;
+  primary_groups?: CoverageGroup[];
+  secondary_groups?: CoverageGroup[];
+  movement_pattern?: string | null;
 }
 
 /**
@@ -151,7 +156,14 @@ export async function upsertMovementHistoryAndProgression(
     too_easy: input.too_easy,
     skipped: input.skipped,
     pain_flag_area: input.pain_flag_area,
-    pain_rating: input.pain_rating
+    pain_rating: input.pain_rating,
+    ...(input.primary_groups && input.primary_groups.length > 0
+      ? {
+          primary_groups: input.primary_groups,
+          secondary_groups: input.secondary_groups ?? [],
+          movement_pattern: input.movement_pattern ?? null
+        }
+      : {})
   };
 
   const id = await db.put("movement_history", record);
@@ -247,16 +259,15 @@ export async function recomputeProgressionForMovement(
   if (latest.load_basis === "bodyweight") {
     nextSuggestedLoad = 0;
   } else if (eligibleForIncrease) {
-    const rawNext = latest.top_load * (1 + loadStepPct / 100);
-    const avail = getAvailableLoadsForEquipment(latest.equipment_used, equipment);
-    const rounded = roundDownToAvailableLoad(rawNext, avail);
-    // If rounding down equals current load (e.g., 5% of 10 lb = 10.5 -> 10), step to next available option if one exists
-    if (avail && avail.length > 0 && rounded <= latest.top_load) {
-      const higher = [...avail].sort((a, b) => a - b).find((v) => v > latest.top_load);
-      nextSuggestedLoad = higher ?? latest.top_load;
-    } else {
-      nextSuggestedLoad = rounded;
-    }
+    // A 5% step smaller than the equipment's own increment moves to the next loadable weight.
+    const active = equipment.filter((e) => e.removed_at === null);
+    nextSuggestedLoad = nextLoad(
+      latest.top_load,
+      loadStepPct,
+      matchOwnedEquipment(latest.equipment_used, active),
+      latest.load_basis,
+      active
+    );
   }
 
   const state: ProgressionStateRecord = {

@@ -1549,3 +1549,176 @@ label {
     display: flex;
   }
 }
+
+/* CL-62: History Workouts | PRs toggle, PR Log tabs, compact PR rows, inline PR pill */
+.segmented {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.history-toggle {
+  margin-bottom: 12px;
+}
+
+.seg-btn {
+  flex: 1 1 0;
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.seg-btn.active {
+  background: var(--surface-2);
+  color: var(--accent);
+  border-color: var(--border);
+}
+
+.pr-tabs {
+  margin: 4px 0 10px;
+}
+
+.pr-tabs .seg-btn {
+  min-height: 36px;
+  font-size: 0.82rem;
+}
+
+.pr-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.pr-item {
+  border-top: 1px solid var(--border);
+}
+
+.pr-item:first-child {
+  border-top: none;
+}
+
+.pr-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 2px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pr-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.pr-row-stat {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.pr-chevron {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 0.8rem;
+  width: 14px;
+  text-align: center;
+}
+
+.pr-detail {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pr-detail-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+
+.pr-detail-label {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.pr-detail-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-detail-date {
+  color: var(--muted);
+  font-size: 0.76rem;
+  margin-left: 4px;
+}
+
+.pr-muted {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.pr-milestones {
+  margin-top: 3px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pr-milestone {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-empty {
+  color: var(--muted);
+  font-size: 0.88rem;
+  text-align: center;
+  margin: 8px 0 2px;
+}
+
+.pr-pill {
+  display: inline-block;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--ok-bg);
+  border: 1px solid #14533f;
+  vertical-align: middle;
+}

@@ -176,6 +176,9 @@ async function bootstrap(): Promise<void> {
     fallbackSlot: "full body",
     fallbackCandidates: [],
     expandedHistoryLogId: null,
+    historyView: "workouts",
+    prCategory: "upper",
+    expandedPrKey: null,
     showStopEarlyForm: false,
     restTimer: createRestTimerState(),
     notice: null,
@@ -1087,6 +1090,33 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       state.notice = { type: "ok", text: "Workout saved and your progress updated." };
     }
     await render(root, state);
+  });
+
+  // CL-62: History Workouts | PRs toggle, PR category tabs, PR row expansion.
+  root.querySelectorAll<HTMLButtonElement>('[data-action="history-view"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.historyView = btn.dataset.view === "prs" ? "prs" : "workouts";
+      void render(root, state);
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="pr-category"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const cat = btn.dataset.category;
+      if (cat === "upper" || cat === "lower" || cat === "core" || cat === "cardio") {
+        state.prCategory = cat;
+        state.expandedPrKey = null;
+      }
+      void render(root, state);
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="toggle-pr"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.key ?? null;
+      state.expandedPrKey = state.expandedPrKey === key ? null : key;
+      void render(root, state);
+    });
   });
 
   // History actions (§4.9)

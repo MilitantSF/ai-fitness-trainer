@@ -55,6 +55,12 @@ export interface AppState {
   fallbackSlot: FallbackSlot;
   fallbackCandidates: FallbackCandidate[];
   expandedHistoryLogId: number | null;
+  /** CL-62: History top toggle — workout list or PR Log. */
+  historyView?: "workouts" | "prs";
+  /** CL-62: active PR Log category tab (no "All" tab by design). */
+  prCategory?: import("../services/personalRecords.ts").PrCategory;
+  /** CL-62: expanded PR Log row key, or null. */
+  expandedPrKey?: string | null;
   showStopEarlyForm: boolean;
   restTimer: RestTimerState;
   notice: UiNotice | null;

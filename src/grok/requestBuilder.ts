@@ -20,6 +20,11 @@ import {
   RULEBOOK_VERSION
 } from "./config.ts";
 import { renderRulebookLines } from "./prompt.ts";
+import {
+  buildPersonalRecordsForGrok,
+  derivePersonalRecords,
+  type GrokPersonalRecord
+} from "../services/personalRecords.ts";
 
 /**
  * CL-60: lower-back coverage visibility. Lower back is NOT an 11th coverage group
@@ -275,6 +280,8 @@ export interface GrokRequestPayload {
   }>;
   /** CL-60: visibility only — whether lower back / spinal erectors got direct or compound stimulus this week. */
   lower_back_coverage: LowerBackCoverage;
+  /** CL-62: compact personal-record summary (most recently trained movements, capped) for load calibration. */
+  personal_records: GrokPersonalRecord[];
   user_day_overrides: Array<{
     override_id: number;
     kind: string;
@@ -348,6 +355,8 @@ export async function buildGrokRequestPayload(
     workoutLogs,
     loggedMovements,
     loggedSets,
+    loggedCardio,
+    workoutPlans,
     weeklyPlans,
     weeklyPlanDays,
     overrides,
@@ -367,6 +376,8 @@ export async function buildGrokRequestPayload(
     db.getAll("workout_logs"),
     db.getAll("logged_movements"),
     db.getAll("logged_sets"),
+    db.getAll("logged_cardio"),
+    db.getAll("workout_plans"),
     db.getAll("weekly_plans"),
     db.getAll("weekly_plan_days"),
     db.getAll("user_day_overrides"),
@@ -505,6 +516,26 @@ export async function buildGrokRequestPayload(
     }
   }
   lowerBackHits.sort((a, b) => a.date.localeCompare(b.date));
+
+  // CL-62: compact personal records derived from logged sets/cardio (no separate store).
+  const prGroupsByKey = new Map<string, CoverageGroup[]>();
+  for (const p of workoutPlans) {
+    const planPayload = p.plan_json as { exercises?: Array<{ movement_key?: string; movement_name?: string; primary_groups?: CoverageGroup[] }> } | null;
+    for (const ex of planPayload?.exercises ?? []) {
+      if (!ex || !Array.isArray(ex.primary_groups) || ex.primary_groups.length === 0) continue;
+      const key = ex.movement_key ?? "";
+      if (key) prGroupsByKey.set(key, ex.primary_groups);
+    }
+  }
+  const personalRecords = buildPersonalRecordsForGrok(
+    derivePersonalRecords({
+      logs: workoutLogs,
+      movements: loggedMovements,
+      sets: loggedSets,
+      cardio: loggedCardio,
+      groupsByMovementKey: prGroupsByKey
+    })
+  );
 
   // Week & skeleton context
   const weekStart = getMondayOfWeek(currentTrainingDay);
@@ -801,6 +832,7 @@ export async function buildGrokRequestPayload(
     muscle_group_history: muscleGroupHistory,
     coverage_so_far: coverageSoFar,
     lower_back_coverage: lowerBackCoverage,
+    personal_records: personalRecords,
     user_day_overrides: activeOverrides,
     proposal_context: {
       pending_proposal: pendingProposal,

@@ -4,6 +4,7 @@ import { BODY_AREAS, LOAD_BASES, STOP_REASONS } from "../db/enums.ts";
 import { BODY_AREA_LABELS } from "../injuries/injuries.ts";
 import { escapeHtml, formatRestTime, type AppState } from "./state.ts";
 import { formatRpe, renderRpeOptions } from "../rpe.ts";
+import { loadPrBadgeIndex } from "../services/personalRecords.ts";
 import {
   isMovementComplete,
   movementProgress,
@@ -26,6 +27,8 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
   }
 
   const expandedId = resolveExpandedMovementId(state.workoutAccordion, session);
+  // CL-62: prior-session PR baselines, so completed working sets that beat a previous best get a subtle PR pill.
+  const prBadges = await loadPrBadgeIndex(state.db);
   // CL-58: planned initial warm-up opener shown above Exercise 1.
   const warmupState = session.log.id !== undefined ? await getSessionWarmup(state.db, session.log.id) : null;
   const warmupCard =
@@ -78,6 +81,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
                   ? `<span class="badge soft" data-set-type="warmup">Warm-up</span> <span class="param-key">${s.load_basis}</span>`
                   : `<span class="param-key" data-set-type="${s.set_type}">${s.set_type === "working" ? "Working" : s.set_type === "backoff" ? "Back-off" : escapeHtml(s.set_type)} · ${s.load_basis}</span>`
               }
+              ${prBadges.prSetUuids.has(s.client_uuid) ? '<span class="pr-pill" data-pr-badge title="Beat a previous best">PR</span>' : ""}
               <button class="btn small ${s.completed ? "" : "primary"}" data-action="save-set" data-uuid="${s.client_uuid}" data-mov-id="${movement.id}">
                 ${s.completed ? "✓ Update" : "Done"}
               </button>

@@ -9,7 +9,7 @@ import { buildCalibrationWorkout, syncCachedFixtureSkeletonsToProfile } from "..
 import { requestStoragePersistence } from "../../pwa/platform.ts";
 import { setSecret } from "../../secrets/store.ts";
 import { setAppSetting } from "../../data/settingsStore.ts";
-import { combineHeightFeetInches, parseLayout, type ProfileDraft } from "../profileForm.ts";
+import { combineHeightFeetInches, type ProfileDraft } from "../profileForm.ts";
 import { parsePriorityOrder } from "../../onboarding/goals.ts";
 import { loadEquipmentPreset } from "../../equipment/homeGymPreset.ts";
 import type { HandlerContext } from "./context.ts";
@@ -102,8 +102,7 @@ export function wireOnboardingHandlers(ctx: HandlerContext): void {
       weight_lb: String(fd.get("weight_lb") ?? ""),
       sex: String(fd.get("sex") ?? ""),
       available_days_per_week: String(fd.get("available_days_per_week") ?? ""),
-      preferred_split: String(fd.get("preferred_split") ?? ""),
-      weekday_layout: String(fd.get("weekday_layout") ?? "")
+      preferred_split: String(fd.get("preferred_split") ?? "")
     };
     try {
       const weightRaw = draft.weight_lb.trim();
@@ -116,8 +115,7 @@ export function wireOnboardingHandlers(ctx: HandlerContext): void {
         weight_lb: weightRaw ? Number(weightRaw) : null,
         sex: (draft.sex || "unspecified") as SexValue,
         available_days_per_week: availRaw ? Number(availRaw) : null,
-        ...(draft.preferred_split ? { preferred_split: draft.preferred_split } : {}),
-        weekday_layout: parseLayout(draft.weekday_layout)
+        ...(draft.preferred_split ? { preferred_split: draft.preferred_split } : {})
       });
       state.onboardingStep = 3;
       await saveOnboardingStepNumber(state.db, 3);

@@ -140,6 +140,8 @@ export interface SplitFieldsInput {
   /** Weekday per session, or null/empty for automatic days. */
   layout?: readonly string[] | null;
   targets?: readonly CoverageGroup[];
+  /** Onboarding leaves weekdays out: they are automatic, and the Home calendar moves them. */
+  hideWeekdays?: boolean;
 }
 
 const WEEKDAY_NAMES: Record<Weekday, string> = {
@@ -160,7 +162,8 @@ export function renderSplitFields(input: SplitFieldsInput): string {
   const key = resolvePreferredSplit(n, input.split);
   const addons = parseSplitAddons(key) ?? [];
   const targets = input.targets ?? [];
-  const custom = input.layout && input.layout.length === n ? [...input.layout] : null;
+  const hide = input.hideWeekdays === true;
+  const custom = !hide && input.layout && input.layout.length === n ? [...input.layout] : null;
   const problem = custom ? layoutProblem(n, custom) : null;
   const def = getSplitDefinition(n, key, { targets, layout: custom });
   const auto = getSplitDefinition(n, key, { targets });
@@ -174,6 +177,13 @@ export function renderSplitFields(input: SplitFieldsInput): string {
     )
     .join("");
   const names = sessionNames(n, key);
+  const weekdayMenus = hide
+    ? ""
+    : `<label>Usual weekdays<select data-layout-mode aria-label="Usual weekdays">
+      <option value="auto" ${custom ? "" : "selected"}>Automatic (${escapeHtml(auto.description.replace(/: [^,]+/g, ""))})</option>
+      <option value="custom" ${custom ? "selected" : ""}>Choose my days</option>
+    </select></label>
+    <p class="param-key" data-week-tip>These repeat every week. To move workouts in the current week only, tap the calendar on Home.</p>`;
   const dayMenus = custom
     ? names
         .map(
@@ -184,22 +194,21 @@ export function renderSplitFields(input: SplitFieldsInput): string {
         )
         .join("")
     : "";
-  const short = problem
+  const short = problem || hide
     ? []
     : targetsBelowTwice(buildWeeklyFixtureSkeleton("2026-01-05", n, key, targets, custom), targets);
 
-  return `<div class="split-fields" data-split-field data-days="${n}" data-targets="${targets.join(",")}">
+  return `<div class="split-fields" data-split-field data-days="${n}" data-targets="${targets.join(",")}"${hide ? " data-hide-weekdays" : ""}>
     <input type="hidden" name="preferred_split" value="${escapeHtml(key)}" />
-    <input type="hidden" name="weekday_layout" value="${custom ? custom.join(",") : ""}" />
+    ${hide ? "" : `<input type="hidden" name="weekday_layout" value="${custom ? custom.join(",") : ""}" />`}
     <div class="split-summary"><span class="field-label">Training Split</span>
       <strong data-split-label>${escapeHtml(def.label)}</strong>
-      ${problem ? "" : `<span class="param-key" data-split-summary>${escapeHtml(def.description)}</span>`}
+      ${problem ? "" : `<span class="param-key" data-split-summary>${escapeHtml(
+        hide ? names.map((s) => s.replace(/^Day \d: /, "")).join(", ") : def.description
+      )}</span>`}
     </div>
     ${addonMenus}
-    <label>Training weekdays<select data-layout-mode aria-label="Training weekdays">
-      <option value="auto" ${custom ? "" : "selected"}>Automatic (${escapeHtml(auto.description.replace(/: [^,]+/g, ""))})</option>
-      <option value="custom" ${custom ? "selected" : ""}>Choose my days</option>
-    </select></label>
+    ${weekdayMenus}
     ${dayMenus}
     ${problem ? `<p class="inline-error" role="alert" data-layout-problem>${escapeHtml(problem)}</p>` : ""}
     ${
@@ -223,7 +232,7 @@ export function wireSplitSelector(root: HTMLElement): void {
       if (!current) return;
       const targets = (current.dataset.targets ?? "").split(",").filter(Boolean) as CoverageGroup[];
       const tmp = document.createElement("div");
-      tmp.innerHTML = renderSplitFields({ days, split: buildSplitKey(Number(days), addons), layout, targets });
+      tmp.innerHTML = renderSplitFields({ days, split: buildSplitKey(Number(days), addons), layout, targets, hideWeekdays: current.hasAttribute("data-hide-weekdays") });
       const fresh = tmp.querySelector<HTMLElement>("[data-split-field]");
       if (fresh) current.replaceWith(fresh);
     };

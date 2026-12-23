@@ -15,7 +15,7 @@ import {
   MAX_TARGET_MUSCLE_GROUPS,
   normalizeGoalRecord
 } from "../onboarding/goals.ts";
-import { defaultProfileDraft, renderHeightWheel, parseLayout, renderSplitFields, renderWeekLockNote } from "./profileForm.ts";
+import { defaultProfileDraft, renderHeightWheel, renderSplitFields, renderWeekLockNote } from "./profileForm.ts";
 import { hasSecret } from "../secrets/store.ts";
 import { isWeekLocked, pendingScheduleChange } from "../plans/schedule.ts";
 import { getOuraRedirectUri } from "../data/oura.ts";
@@ -119,8 +119,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         weight_lb: latestWeight,
         sex: profile?.sex,
         available_days_per_week: profile?.available_days_per_week,
-        preferred_split: profile?.preferred_split,
-        weekday_layout: profile?.weekday_layout
+        preferred_split: profile?.preferred_split
       });
     const splitTargets = normalizeGoalRecord(await getActivePrimaryGoal(state.db)).target_muscle_groups;
     const weekChange = profile ? await pendingScheduleChange(state.db, profile.current_training_day) : null;
@@ -158,8 +157,8 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           </label>${renderSplitFields({
             days: draft.available_days_per_week,
             split: draft.preferred_split,
-            layout: parseLayout(draft.weekday_layout),
-            targets: splitTargets
+            targets: splitTargets,
+            hideWeekdays: true
           })}
         </div>
         ${state.onboardingCompleted ? renderWeekLockNote(weekChange, await isWeekLocked(state.db, profile!.current_training_day)) : ""}

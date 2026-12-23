@@ -256,6 +256,8 @@ describe("CL-52 dynamic training split selector", () => {
     expect(onb.match(/data-addon=/g)).toHaveLength(2);
     expect(onb).toContain('value="cardio" selected');
     expect(onb).toContain('value="calisthenics" selected');
+    expect(onb).not.toContain("data-layout-mode");
+    expect(onb).not.toContain("data-session-day");
     expect(onb).not.toContain("data-week-lock");
 
     // 3 and 6 days show a summary only.

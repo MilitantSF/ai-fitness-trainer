@@ -89,6 +89,10 @@ export interface AppState {
   grokBusy?: boolean;
   /** Phase 3: day override drawer open on Home. */
   dayOverrideFormOpen?: boolean;
+  /** Phase 3.5: movement form opened from the exercise overflow menu. */
+  movementForm?: { movementId: number; kind: "substitute" | "pain" } | null;
+  /** Phase 3.5: Add Injury form is open on the Injuries tab. */
+  injuryFormOpen?: boolean;
 }
 
 export type SettingsSubmenu = "menu" | "profile" | "equipment" | "parameters" | "integrations" | "data";
@@ -100,6 +104,13 @@ export function escapeHtml(text: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+/** "2026-12-22" -> "Tue, Dec 22". */
+export function formatFriendlyDate(iso: string): string {
+  const date = new Date(iso.slice(0, 10) + "T12:00:00Z");
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 export function formatRestTime(sec: number): string {

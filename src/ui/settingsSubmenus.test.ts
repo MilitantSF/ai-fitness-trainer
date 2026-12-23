@@ -138,7 +138,7 @@ describe("CL-48: Settings submenus and Parameters moved into Settings", () => {
 
   it("removes Parameters from the main bottom navigation, leaving Home, History, Injuries, Settings", () => {
     const main = readFileSync(new URL("../main.ts", import.meta.url), "utf8");
-    const navStart = main.indexOf('<nav class="bottom-nav"');
+    const navStart = main.indexOf('<nav class="bottom-nav glass"');
     const nav = main.slice(navStart, main.indexOf("</nav>", navStart));
     const tabs = Array.from(nav.matchAll(/data-nav="([^"]+)"/g)).map((m) => m[1]);
     expect(tabs).not.toContain("parameters");

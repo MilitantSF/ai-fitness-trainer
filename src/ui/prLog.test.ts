@@ -283,7 +283,7 @@ describe("PRs bottom navigation tab", () => {
   const main = readFileSync(new URL("../main.ts", import.meta.url), "utf8");
 
   function navHtml(): string {
-    const navStart = main.indexOf('<nav class="bottom-nav"');
+    const navStart = main.indexOf('<nav class="bottom-nav glass"');
     return main.slice(navStart, main.indexOf("</nav>", navStart));
   }
 
@@ -292,7 +292,7 @@ describe("PRs bottom navigation tab", () => {
     const tabs = Array.from(nav.matchAll(/data-nav="([^"]+)"/g)).map((m) => m[1]);
     expect(tabs).toHaveLength(5);
     expect(tabs.slice(1)).toEqual(["history", "prs", "injuries", "settings"]);
-    expect(nav).toMatch(/data-nav="prs">PRs<\/button>/);
+    expect(nav).toContain("<span>PRs</span></button>");
   });
 
   it("uses the same button class and active-state convention as the other tabs", () => {

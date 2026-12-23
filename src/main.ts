@@ -97,7 +97,7 @@ import {
   generateLiveDailyPlan
 } from "./grok/planEngine.ts";
 import { applyFixtureStretchingSession } from "./plans/stretching.ts";
-import { escapeHtml, formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
+import { formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
 import { pendingScheduleChange } from "./plans/schedule.ts";
 import { combineHeightFeetInches, formatShortDate, parseLayout, type ProfileDraft } from "./ui/profileForm.ts";
 import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/profileInteractions.ts";
@@ -110,6 +110,9 @@ import {
   createRestTimerState,
   syncRestTimerToSession
 } from "./ui/restTimer.ts";
+import { noticeRow } from "./ui/components.ts";
+import { icon } from "./ui/icons.ts";
+import { installOverlayHandlers, syncOverlaysAfterRender } from "./ui/overlays.ts";
 import { dismissLaunchSplash } from "./pwa/splash.ts";
 import { loadEquipmentPreset } from "./equipment/homeGymPreset.ts";
 import {
@@ -122,6 +125,7 @@ import {
 async function bootstrap(): Promise<void> {
   const root = document.querySelector<HTMLDivElement>("#app");
   if (!root) return;
+  installOverlayHandlers();
 
   const db = await FitnessDb.open();
   await seedParametersAndProfile(db);
@@ -252,38 +256,33 @@ function stopTimer(state: AppState): void {
 }
 
 async function render(root: HTMLDivElement, state: AppState): Promise<void> {
+  // Phase 3.5: slim one-line strips; the longer explanation opens on tap.
   const persistenceBanner = !state.persistence.persisted
-    ? `
-      <div class="banner warn" role="alert">
-        <div class="banner-row">
-          <strong>Your data is not yet protected</strong>
-          <button class="btn small" data-action="request-persist">Protect My Data</button>
-        </div>
-        <p>Install to Home Screen and export regular backups so iOS does not evict your data.</p>
-      </div>
-    `
+    ? noticeRow({
+        level: "warn",
+        role: "alert",
+        key: "persistence",
+        title: "Your data is not yet protected",
+        detail: "Install to Home Screen and export regular backups so iOS does not evict your data.",
+        actions: '<button class="btn small" data-action="request-persist">Protect My Data</button>'
+      })
     : "";
 
   const swBanner = state.waitingSwUpdate
-    ? `
-      <div class="banner ok" role="status">
-        <div class="banner-row">
-          <strong>An app update is ready</strong>
-          <button class="btn small primary" data-action="apply-sw-update">Activate</button>
-        </div>
-      </div>
-    `
+    ? noticeRow({
+        level: "ok",
+        title: "An app update is ready",
+        actions: '<button class="btn small primary" data-action="apply-sw-update">Activate</button>'
+      })
     : "";
 
   const noticeBanner = state.notice
-    ? `
-      <div class="banner ${state.notice.type === "error" ? "danger" : state.notice.type}">
-        <div class="banner-row">
-          <span>${escapeHtml(state.notice.text)}</span>
-          <button class="btn small" data-action="dismiss-notice">Dismiss</button>
-        </div>
-      </div>
-    `
+    ? noticeRow({
+        level: state.notice.type === "error" ? "danger" : state.notice.type,
+        role: state.notice.type === "error" ? "alert" : "status",
+        title: state.notice.text,
+        actions: `<button class="icon-btn" data-action="dismiss-notice" aria-label="Dismiss">${icon("close")}</button>`
+      })
     : "";
 
   if (state.tab === "workout") {
@@ -328,42 +327,45 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
   }
 
   const showBottomNav = state.welcomeGatePassed && (state.onboardingCompleted || state.tab !== "onboarding");
+  const current = (active: boolean) => (active ? ' aria-current="page"' : "");
   const bottomNav = showBottomNav
     ? `
-      <nav class="bottom-nav" aria-label="Main navigation">
+      <nav class="bottom-nav glass" aria-label="Main navigation">
         <button class="nav-btn ${state.tab === "home" || state.tab === "workout" ? "active" : ""}" data-nav="${
           state.activeSession ? "workout" : "home"
-        }">${state.activeSession ? "Workout" : "Home"}</button>
-        <button class="nav-btn ${state.tab === "history" ? "active" : ""}" data-nav="history">History</button>
-        <button class="nav-btn ${state.tab === "prs" ? "active" : ""}" data-nav="prs">PRs</button>
-        <button class="nav-btn ${state.tab === "injuries" ? "active" : ""}" data-nav="injuries">Injuries</button>
-        <button class="nav-btn ${state.tab === "settings" ? "active" : ""}" data-nav="settings">Settings</button>
+        }"${current(state.tab === "home" || state.tab === "workout")}>${icon(state.activeSession ? "dumbbell" : "home")}<span>${state.activeSession ? "Workout" : "Home"}</span></button>
+        <button class="nav-btn ${state.tab === "history" ? "active" : ""}" data-nav="history"${current(state.tab === "history")}>${icon("history")}<span>History</span></button>
+        <button class="nav-btn ${state.tab === "prs" ? "active" : ""}" data-nav="prs"${current(state.tab === "prs")}>${icon("trophy")}<span>PRs</span></button>
+        <button class="nav-btn ${state.tab === "injuries" ? "active" : ""}" data-nav="injuries"${current(state.tab === "injuries")}>${icon("bandage")}<span>Injuries</span></button>
+        <button class="nav-btn ${state.tab === "settings" ? "active" : ""}" data-nav="settings"${current(state.tab === "settings")}>${icon("settings")}<span>Settings</span></button>
       </nav>
     `
     : "";
 
+  const liveWorkout = state.tab === "workout" && state.activeSession !== null;
+
+  // Phase 3.5: full app status lives in Settings; the header only marks a problem.
+  const statusIssues = [
+    state.online ? "" : "Offline",
+    state.persistence.persisted ? "" : "Data not protected"
+  ].filter(Boolean);
+  const statusAlert =
+    statusIssues.length > 0 && state.tab !== "onboarding"
+      ? `<button class="status-alert" data-action="open-app-status" aria-label="${statusIssues.join(", ")}. Open app status"><span aria-hidden="true"></span></button>`
+      : "";
+
   root.innerHTML = `
     <div class="app-shell">
-      <header class="topbar">
+      <header class="topbar ${liveWorkout ? "topbar-workout" : ""}">
         <div class="brand">
           <img class="brand-watermark" src="${import.meta.env.BASE_URL}icon-192.png" alt="" aria-hidden="true" />
           <h1>Fitness AI</h1>
-          <span class="subtitle">Your personal trainer, right on your phone</span>
-        </div>
-        <div class="status-pills" aria-label="App status">
-          <span class="pill ${state.online ? "ok" : "warn"}">${state.online ? "Online" : "Offline"}</span>
-          <span class="pill ${state.standalone ? "ok" : "warn"}">${state.standalone ? "Home Screen" : "Browser"}</span>
-          <span class="pill ${state.persistence.persisted ? "ok" : "danger"}">${
-            state.persistence.persisted ? "Persisted" : "Unpersisted"
-          }</span>
+          ${liveWorkout ? "" : '<span class="subtitle">Your personal trainer, right on your phone</span>'}
+          ${liveWorkout ? `<button class="brand-home" data-nav="home">${icon("chevron")}<span>Home</span></button>` : ""}
+          ${statusAlert}
         </div>
         ${state.tab === "onboarding" ? renderOnboardingProgress(state) : ""}
-        ${
-          state.tab === "workout" && state.activeSession
-            ? `<div class="header-actions"><button class="btn small" data-nav="home">Home</button></div>
-        ${renderRestTimerBar(state)}`
-            : ""
-        }
+        ${liveWorkout ? renderRestTimerBar(state) : ""}
       </header>
 
       ${persistenceBanner}
@@ -375,6 +377,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
     ${bottomNav}
   `;
 
+  syncOverlaysAfterRender(root);
   wireEvents(root, state);
   wireHeightWheels(root);
   wireSplitSelector(root);
@@ -448,6 +451,11 @@ function wireWorkoutMovementFocus(root: HTMLDivElement, state: AppState): void {
   void workoutScrollHandler;
 }
 
+/** The Hume form can open far from the control that opened it, so bring it into view. */
+function revealHumeForm(root: HTMLDivElement): void {
+  root.querySelector<HTMLElement>('[data-form="hume-entry"]')?.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
 function wireEvents(root: HTMLDivElement, state: AppState): void {
   // Navigation
   root.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach((btn) => {
@@ -471,6 +479,14 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       state.resetConfirmOpen = false;
       window.scrollTo(0, 0);
       void render(root, state);
+    });
+  });
+  root.querySelector<HTMLButtonElement>('[data-action="open-app-status"]')?.addEventListener("click", () => {
+    state.tab = "settings";
+    state.settingsSubmenu = "data";
+    state.notice = null;
+    void render(root, state).then(() => {
+      root.querySelector<HTMLElement>("[data-app-status]")?.scrollIntoView({ block: "center" });
     });
   });
   root.querySelector<HTMLButtonElement>('[data-action="settings-back"]')?.addEventListener("click", () => {
@@ -775,9 +791,11 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     await render(root, state);
   });
 
-  root.querySelector<HTMLButtonElement>('[data-action="close-fallback-menu"]')?.addEventListener("click", () => {
-    state.fallbackMenuOpen = false;
-    void render(root, state);
+  root.querySelectorAll<HTMLElement>('[data-action="close-fallback-menu"]').forEach((el) => {
+    el.addEventListener("click", () => {
+      state.fallbackMenuOpen = false;
+      void render(root, state);
+    });
   });
 
   root.querySelector<HTMLSelectElement>('[data-action="change-fallback-slot"]')?.addEventListener("change", async (ev) => {
@@ -1519,7 +1537,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     btn.addEventListener("click", () => {
       state.humeEditorOpen = true;
       state.humeEditId = null;
-      void render(root, state);
+      void render(root, state).then(() => revealHumeForm(root));
     });
   });
 
@@ -1527,7 +1545,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     btn.addEventListener("click", () => {
       state.humeEditorOpen = true;
       state.humeEditId = Number(btn.dataset.id);
-      void render(root, state);
+      void render(root, state).then(() => revealHumeForm(root));
     });
   });
 

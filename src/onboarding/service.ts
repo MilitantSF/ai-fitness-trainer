@@ -387,12 +387,44 @@ export async function saveOnboardingStepNumber(
     answer: step,
     answered_at: formatIsoWithOffset(now)
   });
+  // Every step saved from now on uses the 8-step numbering.
+  await db.put("onboarding_responses", {
+    question_key: ONBOARDING_STEP_SCHEME_KEY,
+    answer: ONBOARDING_STEP_COUNT,
+    answered_at: formatIsoWithOffset(now)
+  });
+}
+
+/** Review Item 2: marks that the saved step uses the 8-step numbering (Steps 4-6 merged into Connections). */
+export const ONBOARDING_STEP_SCHEME_KEY = "onboarding_step_scheme";
+export const ONBOARDING_STEP_COUNT = 8;
+
+/**
+ * Maps a step saved under the old 10-step numbering to the 8-step numbering:
+ * old 4 (xAI), 5 (Oura) and 6 (Apple Health) all become 4 (Connections); old 7-10 shift down by 2.
+ */
+export function migrateLegacyOnboardingStep(step: number): number {
+  if (step <= 3) return step;
+  if (step <= 6) return 4;
+  return Math.min(step - 2, ONBOARDING_STEP_COUNT);
 }
 
 export async function getSavedOnboardingStepNumber(db: FitnessDb): Promise<number> {
   const resp = await db.get("onboarding_responses", ONBOARDING_STEP_KEY);
   const val = resp?.answer;
-  return typeof val === "number" && Number.isInteger(val) && val >= 1 && val <= 10 ? val : 1;
+  const scheme = await db.get("onboarding_responses", ONBOARDING_STEP_SCHEME_KEY);
+  if (scheme?.answer !== ONBOARDING_STEP_COUNT) {
+    // Saved before the Connections merge: translate once, then record the new scheme.
+    const legacy = typeof val === "number" && Number.isInteger(val) && val >= 1 && val <= 10 ? val : 1;
+    const migrated = migrateLegacyOnboardingStep(legacy);
+    const ts = formatIsoWithOffset(new Date());
+    if (resp && migrated !== legacy) {
+      await db.put("onboarding_responses", { question_key: ONBOARDING_STEP_KEY, answer: migrated, answered_at: ts });
+    }
+    await db.put("onboarding_responses", { question_key: ONBOARDING_STEP_SCHEME_KEY, answer: ONBOARDING_STEP_COUNT, answered_at: ts });
+    return migrated;
+  }
+  return typeof val === "number" && Number.isInteger(val) && val >= 1 && val <= ONBOARDING_STEP_COUNT ? val : 1;
 }
 
 export async function completeOnboarding(
@@ -410,7 +442,7 @@ export async function completeOnboarding(
     onboarding_completed_at: profile.onboarding_completed_at ?? ts
   };
   await db.put("profile", updated);
-  await saveOnboardingStepNumber(db, 10, now);
+  await saveOnboardingStepNumber(db, ONBOARDING_STEP_COUNT, now);
   return updated;
 }
 

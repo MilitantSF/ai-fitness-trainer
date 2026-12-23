@@ -531,6 +531,16 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     });
   });
 
+  // Review Item 2: Connections rows behave like an accordion; opening one collapses the others.
+  root.querySelectorAll<HTMLDetailsElement>("details.conn-row").forEach((row) => {
+    row.addEventListener("toggle", () => {
+      if (!row.open) return;
+      root.querySelectorAll<HTMLDetailsElement>("details.conn-row").forEach((other) => {
+        if (other !== row) other.open = false;
+      });
+    });
+  });
+
   // Onboarding navigation & steps (§4.1)
   root.querySelectorAll<HTMLButtonElement>('[data-action="onb-goto"]').forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -657,8 +667,9 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     await setAppSetting(state.db, "xai_last_test_at", null);
       state.notice = { type: "ok", text: "Your xAI API key is saved securely on this phone." };
     }
-    state.onboardingStep = 5;
-    await saveOnboardingStepNumber(state.db, 5);
+    // Review Item 2: saving the xAI key stays on the Connections step.
+    state.onboardingStep = 4;
+    await saveOnboardingStepNumber(state.db, 4);
     await render(root, state);
   });
 
@@ -1143,8 +1154,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
 
     if (state.calibrationReturnToOnboarding) {
       state.calibrationReturnToOnboarding = false;
-      state.onboardingStep = 10;
-      await saveOnboardingStepNumber(state.db, 10);
+      state.onboardingStep = 8;
+      await saveOnboardingStepNumber(state.db, 8);
       state.tab = "onboarding";
       state.notice = { type: "ok", text: "Calibration saved. Your starting weights are ready!" };
     } else {

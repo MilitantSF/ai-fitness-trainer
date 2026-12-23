@@ -41,7 +41,7 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     welcomeGatePassed: true,
     firstRunExportDone: false,
     onboardingCompleted: false,
-    onboardingStep: 7,
+    onboardingStep: 5,
     swStatus: { state: "active", message: "Offline ready." },
     waitingSwUpdate: null,
     pendingWorkoutExport: false,

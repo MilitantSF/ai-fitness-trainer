@@ -45,7 +45,7 @@ async function setup(day: string, patch: Partial<AppState> = {}): Promise<AppSta
     standalone: true,
     persistence: { persisted: true, status: "persisted" },
     onboardingCompleted: true,
-    onboardingStep: 10,
+    onboardingStep: 8,
     swStatus: { state: "active", message: "" },
     parametersVersion: 3,
     parameters: await getEffectiveParameters(db),
@@ -335,10 +335,10 @@ describe("Phase 3.5 Settings and Onboarding", () => {
   it("shows a progress bar, the branded welcome, and corrected finish copy", async () => {
     const state = await setup(MON, { onboardingStep: 3 });
     expect(renderOnboardingProgress(state)).toContain('aria-valuenow="3"');
-    expect(renderOnboardingProgress(state)).toContain("width:30%");
+    expect(renderOnboardingProgress(state)).toContain("width:37.5%");
     state.onboardingStep = 1;
     expect(await renderOnboardingView(state)).toContain("data-brand-mark");
-    state.onboardingStep = 10;
+    state.onboardingStep = 8;
     const finish = await renderOnboardingView(state);
     expect(finish).toContain("data-finish-check");
     expect(finish).toContain("data-brand-mark");

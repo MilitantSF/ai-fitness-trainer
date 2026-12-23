@@ -21,8 +21,8 @@ import { isWeekLocked, pendingScheduleChange } from "../plans/schedule.ts";
 import { getOuraRedirectUri } from "../data/oura.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
-import { brandMark } from "./components.ts";
-import { icon } from "./icons.ts";
+import { brandMark, statusChip } from "./components.ts";
+import { icon, iconBadge } from "./icons.ts";
 import { escapeHtml, type AppState } from "./state.ts";
 import { renderAddEquipmentForm, renderEquipmentList } from "./equipmentPresetControls.ts";
 
@@ -30,13 +30,11 @@ const STEP_TITLES: Record<number, string> = {
   1: "Welcome & Install Check",
   2: "Profile",
   3: "Primary Training Priorities",
-  4: "xAI API Key",
-  5: "Connect Oura Ring",
-  6: "Connect Apple HealthKit",
-  7: "Home Equipment",
-  8: "Existing Injuries",
-  9: "Calibration Workout",
-  10: "Ready to Train"
+  4: "Connections",
+  5: "Home Equipment",
+  6: "Existing Injuries",
+  7: "Calibration Workout",
+  8: "Ready to Train"
 };
 
 export function renderOnboardingProgress(state: AppState): string {
@@ -45,15 +43,15 @@ export function renderOnboardingProgress(state: AppState): string {
   return `
     <div class="onboarding-progress">
       <div class="onboarding-progress-head ${state.onboardingCompleted ? "has-action" : ""}">
-        <strong class="onboarding-progress-title">Step ${step} of 10 · ${escapeHtml(title)}</strong>
+        <strong class="onboarding-progress-title">Step ${step} of 8 · ${escapeHtml(title)}</strong>
         ${
           state.onboardingCompleted
             ? '<button class="btn small" data-nav="home">Back to Home</button>'
             : ""
         }
       </div>
-      <div class="progress-track" role="progressbar" aria-label="Onboarding progress" aria-valuemin="0" aria-valuemax="10" aria-valuenow="${step}">
-        <div class="progress-fill" style="width:${step * 10}%"></div>
+      <div class="progress-track" role="progressbar" aria-label="Onboarding progress" aria-valuemin="0" aria-valuemax="8" aria-valuenow="${step}">
+        <div class="progress-fill" style="width:${step * 12.5}%"></div>
       </div>
     </div>
   `;
@@ -281,106 +279,111 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
       </form>
     `;
   } else if (step === 4) {
-    const [hasKey, integrations] = await Promise.all([
+    // Review Item 2: one compact "Connections" step (xAI, then Apple Health auto-export, then Oura).
+    // Each connection is a collapsed glass row; only the row being configured expands.
+    const [hasKey, hasOura, integrations] = await Promise.all([
       hasSecret(state.db, "xai_api_key"),
+      hasSecret(state.db, "oura_access_token"),
       loadIntegrationSettings(state.db)
     ]);
+    const lastHae = integrations.hae_last_import;
+    const redirectUri = getOuraRedirectUri();
     body = `
-      <form class="card" data-form="onb-xai-key">
-        <h2>Connect Your AI Coach</h2>
-        <p>
-          You can skip this step and start training right away in Fixture mode.
-          Paste your xAI API key to enable live AI coaching — stored encrypted on this phone.
-        </p>
-        ${renderXaiApiKeyGuide()}
-        ${
-          hasKey
-            ? `<div class="inline-ok" style="margin-top:8px">Encrypted xAI key stored · Mode: <strong>${
-                integrations.app_mode === "live" ? "Live AI" : "Fixture"
-              }</strong></div>`
-            : ""
-        }
-        ${
-          integrations.xai_last_error
-            ? `<div class="banner warn" style="margin-top:8px">${escapeHtml(integrations.xai_last_error)}</div>`
-            : ""
-        }
-        <label class="field-block">xAI API Key
-          <input type="password" name="xai_api_key" autocomplete="off" placeholder="xai-…" />
-        </label>
-        ${
-          hasKey
-            ? `<div class="btn-row" style="margin-top:8px">
-                <button type="button" class="btn small primary" data-action="test-xai-connection" ${state.grokBusy ? "disabled" : ""}>${
-                  state.grokBusy ? "Testing…" : "Test Connection"
-                }</button>
-              </div>`
-            : ""
-        }
+      <div class="card connections-card" data-connections>
+        <h2>Connections</h2>
+        <p class="connections-intro">All optional. You can connect any of these later in Settings.</p>
+
+        <details class="conn-row" data-conn="xai">
+          <summary>
+            ${iconBadge("link")}
+            <span class="conn-text"><strong>xAI API Key</strong><span>Live AI coaching</span></span>
+            ${statusChip(hasKey ? (integrations.app_mode === "live" ? "Live AI" : "Saved") : "Optional", hasKey ? "ok" : "muted", 'data-conn-status="xai"')}
+            ${icon("chevron", "conn-chevron")}
+          </summary>
+          <form class="conn-body" data-form="onb-xai-key">
+            <p>Paste your xAI API key to enable live AI coaching. It is stored encrypted on this phone. Without a key, training runs in Fixture mode.</p>
+            ${renderXaiApiKeyGuide()}
+            ${
+              integrations.xai_last_error
+                ? `<div class="banner warn" style="margin-top:8px">${escapeHtml(integrations.xai_last_error)}</div>`
+                : ""
+            }
+            <label class="field-block">xAI API Key
+              <input type="password" name="xai_api_key" autocomplete="off" placeholder="xai-…" />
+            </label>
+            <div class="btn-row" style="margin-top:8px">
+              <button type="submit" class="btn small primary">${hasKey ? "Replace Key" : "Save Key"}</button>
+              ${
+                hasKey
+                  ? `<button type="button" class="btn small" data-action="test-xai-connection" ${state.grokBusy ? "disabled" : ""}>${
+                      state.grokBusy ? "Testing…" : "Test Connection"
+                    }</button>`
+                  : ""
+              }
+            </div>
+          </form>
+        </details>
+
+        <details class="conn-row" data-conn="apple-health">
+          <summary>
+            ${iconBadge("heart")}
+            <span class="conn-text"><strong>Apple Health</strong><span>Auto-export placeholder</span></span>
+            ${statusChip(lastHae ? "Imported" : "Optional", lastHae ? "ok" : "muted", 'data-conn-status="apple-health"')}
+            ${icon("chevron", "conn-chevron")}
+          </summary>
+          <div class="conn-body">
+            <p>
+              Import your Apple Health metrics and workouts from a Health Auto Export JSON file.
+              Records are converted to canonical units and de-duplicated automatically.
+            </p>
+            ${
+              lastHae
+                ? `<div class="inline-ok">Imported ${lastHae.metrics_added} metrics and ${lastHae.workouts_added} workouts from ${escapeHtml(lastHae.filename)}.</div>`
+                : ""
+            }
+            <div class="btn-row" style="margin-top:10px">
+              <label class="btn small primary" for="onb-hae-file-input">Import Health Auto Export JSON…</label>
+              <input id="onb-hae-file-input" class="hidden-file" type="file" accept="application/json,.json" data-hae-input="1" />
+            </div>
+          </div>
+        </details>
+
+        <details class="conn-row" data-conn="oura">
+          <summary>
+            ${iconBadge("flame")}
+            <span class="conn-text"><strong>Oura Ring</strong><span>Readiness, sleep and HRV</span></span>
+            ${statusChip(hasOura ? "Connected" : "Optional", hasOura ? "ok" : "muted", 'data-conn-status="oura"')}
+            ${icon("chevron", "conn-chevron")}
+          </summary>
+          <form class="conn-body" data-form="oura-connect">
+            <p>
+              Connect your Oura Ring directly from this phone using OAuth2 PKCE for daily readiness,
+              sleep stages, HRV, lowest heart rate, and temperature deviation.
+            </p>
+            ${integrations.oura_last_error ? `<div class="banner warn" style="margin-top:8px">${escapeHtml(integrations.oura_last_error)}</div>` : ""}
+            <label class="field-block">Oura Developer Client ID
+              <input type="text" name="oura_client_id" value="${escapeHtml(integrations.oura_client_id)}" placeholder="Paste your Oura Client ID" autocomplete="off" />
+            </label>
+            <div class="param-key" style="margin-top:6px;word-break:break-all">
+              Redirect URI (register exactly in Oura): <code>${escapeHtml(redirectUri)}</code>
+            </div>
+            <div class="btn-row" style="margin-top:10px">
+              <button type="submit" class="btn small primary">${hasOura ? "Reconnect Oura Ring" : "Connect Oura Ring"}</button>
+              ${hasOura ? '<button type="button" class="btn small" data-action="sync-oura">Sync Now</button>' : ""}
+            </div>
+          </form>
+        </details>
+
         <div class="btn-row nav-actions">
           <button type="button" class="btn" data-action="onb-goto" data-step="3">← Back</button>
           <div class="nav-forward">
             <button type="button" class="btn" data-action="onb-goto" data-step="5">Skip</button>
-            <button type="submit" class="btn primary">Save &amp; Continue →</button>
+            <button type="button" class="btn primary" data-action="onb-goto" data-step="5">Continue →</button>
           </div>
-        </div>
-      </form>
-    `;
-  } else if (step === 5) {
-    const integrations = await loadIntegrationSettings(state.db);
-    const hasOura = await hasSecret(state.db, "oura_access_token");
-    const redirectUri = getOuraRedirectUri();
-    body = `
-      <form class="card" data-form="oura-connect">
-        <h2>Connect Oura Ring</h2>
-        <p>
-          Connect your Oura Ring directly from this phone using OAuth2 PKCE for daily readiness,
-          sleep stages, HRV, lowest heart rate, and temperature deviation.
-        </p>
-        ${hasOura ? '<div class="inline-ok">Oura Ring is connected on this device.</div>' : ""}
-        ${integrations.oura_last_error ? `<div class="banner warn" style="margin-top:8px">${escapeHtml(integrations.oura_last_error)}</div>` : ""}
-        <label class="field-block">Oura Developer Client ID
-          <input type="text" name="oura_client_id" value="${escapeHtml(integrations.oura_client_id)}" placeholder="Paste your Oura Client ID" autocomplete="off" />
-        </label>
-        <div class="param-key" style="margin-top:6px;word-break:break-all">
-          Redirect URI (register exactly in Oura): <code>${escapeHtml(redirectUri)}</code>
-        </div>
-        <div class="btn-row" style="margin-top:10px">
-          <button type="submit" class="btn small primary">${hasOura ? "Reconnect Oura Ring" : "Connect Oura Ring"}</button>
-          ${hasOura ? '<button type="button" class="btn small" data-action="sync-oura">Sync Now</button>' : ""}
-        </div>
-        <div class="btn-row nav-actions">
-          <button type="button" class="btn" data-action="onb-goto" data-step="4">← Back</button>
-          <button type="button" class="btn primary" data-action="onb-goto" data-step="6">${hasOura ? "Continue →" : "Skip"}</button>
-        </div>
-      </form>
-    `;
-  } else if (step === 6) {
-    const integrations = await loadIntegrationSettings(state.db);
-    const lastHae = integrations.hae_last_import;
-    body = `
-      <div class="card">
-        <h2>Connect Apple HealthKit</h2>
-        <p>
-          Import your Apple Health metrics and workouts from a Health Auto Export JSON file.
-          Records are converted to canonical units and de-duplicated automatically.
-        </p>
-        ${
-          lastHae
-            ? `<div class="inline-ok">Imported ${lastHae.metrics_added} metrics and ${lastHae.workouts_added} workouts from ${escapeHtml(lastHae.filename)}.</div>`
-            : ""
-        }
-        <div class="btn-row" style="margin-top:10px">
-          <label class="btn primary" for="onb-hae-file-input">Import Health Auto Export JSON…</label>
-          <input id="onb-hae-file-input" class="hidden-file" type="file" accept="application/json,.json" data-hae-input="1" />
-        </div>
-        <div class="btn-row nav-actions">
-          <button type="button" class="btn" data-action="onb-goto" data-step="5">← Back</button>
-          <button type="button" class="btn primary" data-action="onb-goto" data-step="7">${lastHae ? "Continue →" : "Skip"}</button>
         </div>
       </div>
     `;
-  } else if (step === 7) {
+  } else if (step === 5) {
     const activeEquipment = await listActiveEquipment(state.db);
     const listHtml = renderEquipmentList(
       activeEquipment,
@@ -395,12 +398,12 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         ${renderAddEquipmentForm(state, "onb-add-equip")}
         ${listHtml}
         <div class="btn-row nav-actions">
-          <button class="btn" data-action="onb-goto" data-step="6">← Back</button>
-          <button class="btn primary" data-action="onb-goto" data-step="8">Continue →</button>
+          <button class="btn" data-action="onb-goto" data-step="4">← Back</button>
+          <button class="btn primary" data-action="onb-goto" data-step="6">Continue →</button>
         </div>
       </div>
     `;
-  } else if (step === 8) {
+  } else if (step === 6) {
     const injuries = await listInjuries(state.db);
     const injHtml =
       injuries.length === 0
@@ -447,12 +450,12 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         </form>
         <div class="list-stack">${injHtml}</div>
         <div class="btn-row nav-actions">
-          <button class="btn" data-action="onb-goto" data-step="7">← Back</button>
-          <button class="btn primary" data-action="onb-goto" data-step="9">Continue →</button>
+          <button class="btn" data-action="onb-goto" data-step="5">← Back</button>
+          <button class="btn primary" data-action="onb-goto" data-step="7">Continue →</button>
         </div>
       </div>
     `;
-  } else if (step === 9) {
+  } else if (step === 7) {
     const calCount = await state.db.count("calibration_results");
     body = `
       <div class="card">
@@ -472,9 +475,9 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
             : ""
         }
         <div class="btn-row nav-actions">
-          <button class="btn" data-action="onb-goto" data-step="8">← Back</button>
+          <button class="btn" data-action="onb-goto" data-step="6">← Back</button>
           <div class="nav-forward">
-            <button class="btn" data-action="onb-goto" data-step="10">${
+            <button class="btn" data-action="onb-goto" data-step="8">${
               calCount > 0 ? "Continue →" : "Skip"
             }</button>
             <button class="btn primary" data-action="start-calibration">Start Calibration</button>
@@ -504,7 +507,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           </p>
         </details>
         <div class="btn-row nav-actions">
-          <button class="btn" data-action="onb-goto" data-step="9">← Back</button>
+          <button class="btn" data-action="onb-goto" data-step="7">← Back</button>
           <button class="btn primary" data-action="complete-onboarding">Finish &amp; Go to Home Screen</button>
         </div>
       </div>

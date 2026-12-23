@@ -174,8 +174,8 @@ describe("Onboarding batch CL-36, CL-38, CL-39, CL-40, CL-42, CL-43, CL-44, CL-4
     await seedParametersAndProfile(db);
     const state = await makeState(db);
 
-    // CL-40: No parenthetical tags in any onboarding step progress title or <h2> heading (Steps 1-10)
-    for (let step = 1; step <= 10; step++) {
+    // CL-40: No parenthetical tags in any onboarding step progress title or <h2> heading (Steps 1-8)
+    for (let step = 1; step <= 8; step++) {
       state.onboardingStep = step;
       const prog = renderOnboardingProgress(state);
       const view = await renderOnboardingView(state);
@@ -213,30 +213,30 @@ describe("Onboarding batch CL-36, CL-38, CL-39, CL-40, CL-42, CL-43, CL-44, CL-4
     expect((step3.match(/class="muscle-chip is-selected /g) ?? []).length).toBe(2);
     expect((step3.match(/is-disabled/g) ?? []).length).toBe(8);
 
-    // CL-42: Step 4 & Step 9 group Skip immediately before primary button inside .nav-forward
+    // CL-42: Step 4 & Step 7 group Skip immediately before primary button inside .nav-forward
     state.onboardingStep = 4;
     const step4 = await renderOnboardingView(state);
     const s4Forward = step4.slice(step4.indexOf('class="nav-forward"'));
     expect(s4Forward.indexOf(">Skip<")).toBeGreaterThan(-1);
-    expect(s4Forward.indexOf("Save &amp; Continue")).toBeGreaterThan(s4Forward.indexOf(">Skip<"));
+    expect(s4Forward.indexOf("Continue →")).toBeGreaterThan(s4Forward.indexOf(">Skip<"));
 
-    state.onboardingStep = 9;
+    state.onboardingStep = 7;
     const step9 = await renderOnboardingView(state);
     const s9Forward = step9.slice(step9.indexOf('class="nav-forward"'));
     expect(s9Forward.indexOf(">Skip<")).toBeGreaterThan(-1);
     expect(s9Forward.indexOf("Start Calibration")).toBeGreaterThan(s9Forward.indexOf(">Skip<"));
 
-    // CL-42: Skip-only Steps 5 & 6 stay without .nav-forward
-    for (const s of [5, 6]) {
+    // Review Item 2: the merged Connections step keeps Skip inside .nav-forward, before Continue
+    for (const s of [4]) {
       state.onboardingStep = s;
       const view = await renderOnboardingView(state);
-      expect(view).not.toContain('class="nav-forward"');
+      expect(view).toContain('class="nav-forward"');
       expect(view).toContain(">Skip<");
     }
 
-    // CL-43 & CL-44: Step 7 & Settings use Brand, Item Name, Model Number + Load Preset dropdown
+    // CL-43 & CL-44: Step 5 Equipment & Settings use Brand, Item Name, Model Number + Load Preset dropdown
     await addTypedEquipment(db, { brand: "Rogue", name: "Ohio Bar", model_number: "RA2889" });
-    state.onboardingStep = 7;
+    state.onboardingStep = 5;
     const step7 = await renderOnboardingView(state);
     state.settingsSubmenu = "equipment";
     const settingsEquip = await renderSettingsView(state);
@@ -257,8 +257,8 @@ describe("Onboarding batch CL-36, CL-38, CL-39, CL-40, CL-42, CL-43, CL-44, CL-4
     }
     expect(settings).toContain("Chest, Shoulders");
 
-    // CL-45: Step 10 final CTA label
-    state.onboardingStep = 10;
+    // CL-45: Step 8 final CTA label
+    state.onboardingStep = 8;
     const step10 = await renderOnboardingView(state);
     expect(step10).toContain("Finish &amp; Go to Home Screen");
     expect(step10).not.toContain("Finish &amp; Go to Today's Workout");

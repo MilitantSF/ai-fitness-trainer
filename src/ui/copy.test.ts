@@ -70,7 +70,7 @@ describe("User-facing copy (CL-26, CL-27, CL-29, CL-30)", () => {
     const state = await makeState(db);
     const html: string[] = [];
 
-    for (let step = 1; step <= 10; step++) {
+    for (let step = 1; step <= 8; step++) {
       state.onboardingStep = step;
       await saveOnboardingStepNumber(db, step);
       html.push(await renderOnboardingView(state));

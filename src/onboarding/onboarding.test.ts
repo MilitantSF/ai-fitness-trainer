@@ -138,8 +138,8 @@ describe("Onboarding data services (§4.1)", () => {
     expect(dbItem.min_load).toBe(10);
     expect(dbItem.max_load).toBe(30);
 
-    await saveOnboardingStepNumber(conn, 7);
-    expect(await getSavedOnboardingStepNumber(conn)).toBe(7);
+    await saveOnboardingStepNumber(conn, 5);
+    expect(await getSavedOnboardingStepNumber(conn)).toBe(5);
 
     const completed = await completeOnboarding(conn);
     expect(completed.onboarding_completed_at).not.toBeNull();

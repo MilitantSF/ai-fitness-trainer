@@ -3146,3 +3146,75 @@ form[data-form="hume-entry"] {
 code {
   font-family: inherit;
 }
+
+/* Review Item 2: compact onboarding Connections step (collapsed rows, one expands at a time). */
+.connections-card h2 {
+  margin-bottom: 4px;
+}
+
+.connections-intro {
+  margin-bottom: 12px;
+  font-size: 0.88rem;
+}
+
+.conn-row {
+  border: 1px solid var(--card-edge);
+  border-radius: 14px;
+  background: rgb(148 180 230 / 0.05);
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.conn-row[open] {
+  border-color: var(--card-specular);
+}
+
+.conn-row > summary {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  min-height: 56px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.conn-row > summary::-webkit-details-marker {
+  display: none;
+}
+
+.conn-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.conn-text span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.conn-chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  transition: transform 0.18s ease;
+  flex: 0 0 auto;
+  transform: rotate(90deg);
+}
+
+.conn-row[open] > summary .conn-chevron {
+  transform: rotate(-90deg);
+}
+
+.conn-body {
+  padding: 2px 12px 12px;
+  border-top: 1px solid var(--card-edge);
+}
+
+.conn-body p {
+  margin-top: 10px;
+  font-size: 0.86rem;
+}

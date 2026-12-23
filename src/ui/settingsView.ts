@@ -280,8 +280,8 @@ export async function renderSettingsView(state: AppState): Promise<string> {
       <div class="btn-row">
         <button class="btn small" data-action="revisit-onb" data-step="2">Edit Profile</button>
         <button class="btn small" data-action="revisit-onb" data-step="3">Edit Priorities</button>
-        <button class="btn small" data-action="revisit-onb" data-step="7">Edit Equipment</button>
-        <button class="btn small" data-action="revisit-onb" data-step="9">Run Calibration</button>
+        <button class="btn small" data-action="revisit-onb" data-step="5">Edit Equipment</button>
+        <button class="btn small" data-action="revisit-onb" data-step="7">Run Calibration</button>
         <button class="btn small" data-action="rollover-day" data-confirm="0">Start New Day</button>
       </div>
     </div>

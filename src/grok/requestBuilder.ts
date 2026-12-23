@@ -1,4 +1,5 @@
 import { FitnessDb } from "../db/client.ts";
+import type { ApprovedGap } from "../db/schema.ts";
 import { addDaysIso } from "../db/dates.ts";
 import {
   COVERAGE_GROUPS,
@@ -274,9 +275,13 @@ export interface GrokRequestPayload {
     current_weekly_plan: unknown | null;
     previous_week_days_per_week: number | null;
     today_day: unknown | null;
-    /** True once this week was generated. Its day order is fixed until next Monday. */
+    /** True once this week was generated or the user arranged it. Only the user can change its day order. */
     week_locked: boolean;
-    /** The week's sessions before today's user overrides. Binding when week_locked is true. */
+    /** True when the user dragged sessions to other days in the calendar this week. */
+    user_arranged: boolean;
+    /** Exact muscle and date pairs the user confirmed as closer together than the rest gap. */
+    user_approved_gaps: ApprovedGap[];
+    /** The week's sessions as the user last arranged them, before extra and removed days. Binding when week_locked is true. */
     week_days: WeekDaySummary[];
     /** A saved schedule change that starts next Monday, or null. */
     next_week_schedule: { starts_on: string; label: string; description: string } | null;
@@ -674,6 +679,8 @@ export async function buildGrokRequestPayload(
     : liftingDays;
   const effectiveMinDays = Math.min(
     rigidParams.min_training_days,
+    // A week the user arranged sets its own count, for example after swapping a removed day.
+    schedule.arranged ? schedule.base.filter((d) => d.day_kind === "training").length : liftingDays,
     schedule.config.days_per_week,
     liftingDays,
     roomThisWeek
@@ -768,7 +775,9 @@ export async function buildGrokRequestPayload(
 
   // This week only, newest per date. Next week's changes are sent when that week is planned.
   const overridesByDate = new Map(
-    overrides.filter((o) => o.status === "active" && mondayOf(o.date) === weekStart).map((o) => [o.date, o])
+    overrides
+      .filter((o) => o.status === "active" && o.kind !== "moved_day" && mondayOf(o.date) === weekStart)
+      .map((o) => [o.date, o])
   );
   const activeOverrides = [...overridesByDate.values()]
     .sort((a, b) => a.date.localeCompare(b.date))
@@ -853,7 +862,12 @@ export async function buildGrokRequestPayload(
       preferred_split: {
         key: splitDef.key,
         label: splitDef.label,
-        description: splitDef.description,
+        description: schedule.arranged
+          ? weekDays
+              .filter(isTraining)
+              .map((d) => d.weekday[0]!.toUpperCase() + d.weekday.slice(1) + ": " + d.day_label)
+              .join(", ")
+          : splitDef.description,
         user_chosen_days: schedule.config.weekday_layout !== null,
         // The same week the app shows, so the template and today_day always agree.
         day_template: weekDays.map((d) => ({
@@ -954,6 +968,8 @@ export async function buildGrokRequestPayload(
       previous_week_days_per_week: prevWeekly?.days_per_week ?? null,
       today_day: todayDay,
       week_locked: schedule.locked,
+      user_arranged: schedule.arranged,
+      user_approved_gaps: schedule.approvedGaps,
       week_days: schedule.base.map(summarizeDay),
       next_week_schedule: scheduleChange,
       training_days_done_this_week: trainingDaysDone,

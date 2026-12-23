@@ -9,6 +9,7 @@ import {
   type TodayTarget
 } from "../db/enums.ts";
 import type {
+  ApprovedGap,
   ProfileRecord,
   UserDayOverrideRecord,
   WeeklyPlanDayRecord,
@@ -33,9 +34,10 @@ import type { WeeklySkeletonDay } from "./types.ts";
 
 /**
  * The one source for "what is each day of this week". Order of precedence:
- *   1. active user day overrides
- *   2. the week Grok already generated, which stays locked until next Monday
- *   3. the split, day placement, and target muscles in Profile & Goals
+ *   1. extra and removed days the user added
+ *   2. sessions the user dragged to another day in the Home calendar
+ *   3. the week Grok already generated, which stays locked until next Monday
+ *   4. the split, day placement, and target muscles in Profile & Goals
  */
 
 export function mondayOf(dateIso: string): string {
@@ -185,7 +187,9 @@ export function applyDayOverrides(
 ): WeeklySkeletonDay[] {
   const out = week.map((d) => ({ ...d }));
   // The newest override for a date is the one that counts.
-  const byDate = new Map(overrides.filter((o) => o.status === "active").map((o) => [o.date, o]));
+  const byDate = new Map(
+    overrides.filter((o) => o.status === "active" && o.kind !== "moved_day").map((o) => [o.date, o])
+  );
   out.forEach((d, i) => {
     if (byDate.get(d.date)?.kind === "remove_day") {
       out[i] = { ...restDay(d.date, d.weekday), user_removed_day: true };
@@ -225,14 +229,67 @@ export function applyDayOverrides(
   return out;
 }
 
+/** Puts dragged sessions on the days the user chose. Each record holds the whole day, so order never matters. */
+export function applyMovedDays(
+  week: readonly WeeklySkeletonDay[],
+  moves: readonly UserDayOverrideRecord[]
+): WeeklySkeletonDay[] {
+  const byDate = new Map(moves.map((m) => [m.date, m]));
+  return week.map((d) => {
+    const move = byDate.get(d.date);
+    if (!move) return d;
+    if (!move.session) return restDay(d.date, d.weekday);
+    const { plan_details: _details, ...session } = move.session;
+    return {
+      ...session,
+      hard_groups: [...session.hard_groups],
+      light_groups: [...session.light_groups],
+      date: d.date,
+      weekday: d.weekday
+    };
+  });
+}
+
+/** The stored Grok week with dragged sessions in their new places. */
+function moveStoredDays(
+  storedDays: readonly WeeklyPlanDayRecord[],
+  weekStart: string,
+  moves: readonly UserDayOverrideRecord[]
+): WeeklyPlanDayRecord[] {
+  const byDate = new Map(moves.map((m) => [m.date, m]));
+  return storedDays.map((d) => {
+    const move = byDate.get(addDaysIso(weekStart, (WEEKDAYS as string[]).indexOf(d.weekday)));
+    if (!move) return d;
+    const s = move.session;
+    return {
+      ...d,
+      day_label: s?.day_label ?? REST_ENTRY.day_label,
+      day_kind: s?.day_kind ?? "rest",
+      hard_groups: s?.hard_groups ?? [],
+      light_groups: s?.light_groups ?? [],
+      leg_focused: s?.plan_details?.leg_focused ?? s?.today_target === "legs",
+      core_addon: s?.plan_details?.core_addon ?? "none",
+      core_movement: s?.plan_details?.core_movement ?? null,
+      warmup: s?.plan_details?.warmup ?? null,
+      cardio: s?.plan_details?.cardio ?? null,
+      user_extra_day: false,
+      user_removed_day: false
+    };
+  });
+}
+
 export interface WeekSchedule {
   week_start: string;
   /** Monday to Sunday with overrides applied. */
   days: WeeklySkeletonDay[];
-  /** The same week before overrides. */
+  /** The same week before extra and removed days, with dragged sessions where the user put them. */
   base: WeeklySkeletonDay[];
-  /** True once Grok has generated this week. Day order then stays put until next Monday. */
+  /** True once Grok generated this week or the user arranged it. Only the user can change its order then. */
   locked: boolean;
+  /** True when the user dragged a session this week. */
+  arranged: boolean;
+  /** Muscle spacing the user confirmed with Move Anyway, for this week and the one before. */
+  approvedGaps: ApprovedGap[];
   config: WeekScheduleConfig;
   stored: WeeklyPlanRecord | null;
   storedDays: WeeklyPlanDayRecord[];
@@ -271,7 +328,13 @@ export async function loadWeekSchedule(db: FitnessDb, day: string): Promise<Week
     db.getAll("user_day_overrides"),
     findStoredWeek(db, weekStart)
   ]);
-  const config = found?.week.schedule ?? scheduleConfigFromProfile(profiles[0], targets);
+  const allMoves = overrides.filter((o) => o.status === "active" && o.kind === "moved_day");
+  const moves = allMoves.filter((o) => mondayOf(o.date) === weekStart);
+  const lastWeek = addDaysIso(weekStart, -7);
+  const config =
+    found?.week.schedule ??
+    moves.find((m) => m.schedule)?.schedule ??
+    scheduleConfigFromProfile(profiles[0], targets);
   const template = buildWeeklyFixtureSkeleton(
     day,
     config.days_per_week,
@@ -280,7 +343,7 @@ export async function loadWeekSchedule(db: FitnessDb, day: string): Promise<Week
     config.weekday_layout
   );
   const inWeek = overrides.filter((o) => o.status === "active" && mondayOf(o.date) === weekStart);
-  const base = found
+  const planned = found
     ? template.map((t) => {
         const d = found.days.find((x) => x.weekday === t.weekday)!;
         // A day the user added or removed returns to its own plan once that change is cancelled.
@@ -289,28 +352,37 @@ export async function loadWeekSchedule(db: FitnessDb, day: string): Promise<Week
         return fromStoredDay(d, t.date);
       })
     : template;
+  const base = applyMovedDays(planned, moves);
   return {
     week_start: weekStart,
     base,
     days: applyDayOverrides(base, inWeek),
-    locked: found !== null,
+    locked: found !== null || moves.length > 0,
+    arranged: moves.length > 0,
+    approvedGaps: allMoves
+      .filter((m) => mondayOf(m.date) === weekStart || mondayOf(m.date) === lastWeek)
+      .flatMap((m) => m.approved_gaps ?? []),
     config,
     stored: found?.week ?? null,
-    storedDays: found?.days ?? []
+    storedDays: moveStoredDays(found?.days ?? [], weekStart, moves)
   };
 }
 
 export async function isWeekLocked(db: FitnessDb, day: string): Promise<boolean> {
-  return (await findStoredWeek(db, mondayOf(day))) !== null;
+  const weekStart = mondayOf(day);
+  if ((await findStoredWeek(db, weekStart)) !== null) return true;
+  return (await db.getAll("user_day_overrides")).some(
+    (o) => o.status === "active" && o.kind === "moved_day" && mondayOf(o.date) === weekStart
+  );
 }
 
-/** The date a Profile & Goals schedule change takes effect: today, or next Monday when locked. */
+/** The date a Profile & Goals schedule change takes effect: today, or next Monday when the week is locked. */
 export async function pendingScheduleChange(
   db: FitnessDb,
   day: string
 ): Promise<{ starts_on: string; description: string; label: string } | null> {
   const schedule = await loadWeekSchedule(db, day);
-  if (!schedule.locked || !schedule.stored?.schedule) return null;
+  if (!schedule.locked) return null;
   const profile = (await db.getAll("profile"))[0];
   const next = scheduleConfigFromProfile(profile, await activeTargetMuscles(db));
   const describe = (c: WeekScheduleConfig) =>

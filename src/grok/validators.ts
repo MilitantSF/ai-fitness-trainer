@@ -701,7 +701,10 @@ export function validateGrokResponse(
       const locked = lockedDays[i];
       const isStretchToday = stretchingRequested && iso === today;
       if (orderIsFixed && locked && iso >= today && !matchingOverride && !isStretchToday) {
-        const why = request.weekly_plan_context.week_locked
+        const arranged = request.weekly_plan_context.user_arranged === true;
+        const why = arranged
+          ? "the user arranged this week and only they can move its days"
+          : request.weekly_plan_context.week_locked
           ? "this week is already generated and changes start next Monday"
           : "the user chose these weekdays";
         const wasTraining = locked.day_kind === "training";
@@ -717,6 +720,20 @@ export function validateGrokResponse(
           !(d.hard_groups ?? []).some((g) => locked.hard_groups.includes(g))
         ) {
           block("V33", `Day "${d.weekday}" moved from "${locked.day_label}" to "${d.day_label}": ${why}.`);
+        } else if (
+          arranged &&
+          // Cardio days, and a lifting day turned into core only, are the user's placement too.
+          ((locked.day_kind === "rest" && d.day_kind !== "rest") ||
+            (locked.day_kind === "cardio_only" &&
+              d.day_kind !== "cardio_only" &&
+              !(d.day_kind === "rest" && hasRecoveryReason)) ||
+            (wasTraining &&
+              d.day_kind === "training" &&
+              locked.hard_groups.some((g) => g !== "core") &&
+              (d.hard_groups ?? []).length > 0 &&
+              (d.hard_groups ?? []).every((g) => g === "core")))
+        ) {
+          block("V33", `Day "${d.weekday}" changed from "${locked.day_label}" to "${d.day_label}": ${why}.`);
         }
       }
 
@@ -824,16 +841,31 @@ export function validateGrokResponse(
       }
     });
     const minGap = rigid.min_gap_days_same_muscle;
+    // Every pair, not just neighbors, so an allowed day in the middle can never hide a breach around it.
     const gapBreaches = (dates: string[]) =>
-      dates.slice(1).flatMap((curr, i) => {
-        const prev = dates[i]!;
-        const full = Math.round((Date.parse(curr) - Date.parse(prev)) / 86_400_000) - 1;
-        return full < minGap ? [{ prev, curr, full }] : [];
-      });
+      dates.flatMap((prev, i) =>
+        dates.slice(i + 1).flatMap((curr) => {
+          const full = Math.round((Date.parse(curr) - Date.parse(prev)) / 86_400_000) - 1;
+          return full < minGap ? [{ prev, curr, full }] : [];
+        })
+      );
+    // Move Anyway covers one muscle on one pair of dates. Read from the app's record, never from Grok.
+    const approvedGaps = request.weekly_plan_context.user_approved_gaps ?? [];
+    const userApproved = (g: CoverageGroup, b: { prev: string; curr: string }) =>
+      approvedGaps.some((a) => a.muscle_group === g && a.dates.includes(b.prev) && a.dates.includes(b.curr));
     for (const [group, set] of hardDates) {
       const all = [...set].sort();
       // Judged first without the user's extra days, so one can never hide a breach between two others.
       for (const b of gapBreaches(all.filter((d) => !userExtraDates.has(d)))) {
+        if (userApproved(group, b)) {
+          advise(
+            "V30b",
+            `You moved a workout so "${group}" is hard on ${b.prev} and ${b.curr}, ${b.full} full day(s) apart (recommended: ${minGap}).`,
+            null,
+            "user_override"
+          );
+          continue;
+        }
         block(
           "V24",
           `RIGID spacing breach: "${group}" trained hard on ${b.prev} and ${b.curr} (${b.full} full days between < ${minGap}).`

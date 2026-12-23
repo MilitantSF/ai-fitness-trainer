@@ -19,12 +19,13 @@ import type {
 import { PAIN_MODIFY_MAX } from "../injuries/policy.ts";
 import { assembleFallbackMenu } from "../plans/fallback.ts";
 import {
-  findStoredWeek,
+  isWeekLocked,
   loadWeekSchedule,
   mondayOf,
   targetAndSlotFor,
   type WeekSchedule
 } from "../plans/schedule.ts";
+import { refreshMovedDays } from "../plans/weekMoves.ts";
 import { firstWorkingSet } from "../plans/sets.ts";
 import { normalizeSplitDayCount, resolvePreferredSplit } from "../plans/splits.ts";
 import { loadTrainingHistory } from "../plans/trainingHistory.ts";
@@ -458,6 +459,15 @@ export async function generateLiveDailyPlan(
       };
       await db.add("weekly_plan_days", dayRec);
     }
+    await refreshMovedDays(
+      db,
+      new Map(
+        norm.weekly_plan.days
+          .map((d, i) => [addDaysIso(norm.weekly_plan.week_start, i), d as Omit<WeeklyPlanDayRecord, "id" | "weekly_plan_id">] as const)
+          // Past days are history, and an optional stretch does not replace today's rest.
+          .filter(([date]) => date >= currentTrainingDay && !(stretchingRequested && date === currentTrainingDay))
+      )
+    );
 
     // Persist recovery_call
     await db.add("recovery_calls", {
@@ -564,7 +574,14 @@ export async function generateLiveDailyPlan(
   const gapDays = reqPayload.parameters.rigid.min_gap_days_same_muscle;
   const recovering = (await loadTrainingHistory(db)).days
     .filter((d) => d.day < currentTrainingDay && d.day >= addDaysIso(currentTrainingDay, -gapDays))
-    .flatMap((d) => d.hard_groups);
+    .flatMap((d) =>
+      d.hard_groups.filter(
+        (g) =>
+          !schedule.approvedGaps.some(
+            (a) => a.muscle_group === g && a.dates.includes(d.day) && a.dates.includes(currentTrainingDay)
+          )
+      )
+    );
   const fallbackCandidates = await assembleFallbackMenu(db, {
     day: currentTrainingDay,
     slot: scheduledToday.fallback_slot,
@@ -704,9 +721,9 @@ export async function decideProposal(
 
   const profile = (await db.getAll("profile"))[0];
   const today = profile?.current_training_day ?? nowIso.slice(0, 10);
-  // A week that is already generated keeps its schedule, so the change waits for next Monday.
+  // A week that is already generated or arranged keeps its schedule, so the change waits for next Monday.
   let startsOn = prop.proposed_start_date < today ? today : prop.proposed_start_date;
-  if (startsOn < addDaysIso(mondayOf(today), 7) && (await findStoredWeek(db, mondayOf(today)))) {
+  if (startsOn < addDaysIso(mondayOf(today), 7) && (await isWeekLocked(db, today))) {
     startsOn = addDaysIso(mondayOf(today), 7);
   }
   await db.put("plan_proposals", {
@@ -763,7 +780,7 @@ async function dropUnstartedPlans(db: FitnessDb, date: string): Promise<void> {
 export async function addUserDayOverride(
   db: FitnessDb,
   input: {
-    kind: DayOverrideKind;
+    kind: Exclude<DayOverrideKind, "moved_day">;
     date: string;
     target_muscle_groups?: string[];
     note?: string | null;
@@ -771,7 +788,7 @@ export async function addUserDayOverride(
 ): Promise<UserDayOverrideRecord> {
   // One change per date: the newest replaces any earlier one.
   for (const old of await db.getAll("user_day_overrides")) {
-    if (old.date === input.date && old.status === "active") {
+    if (old.date === input.date && old.status === "active" && old.kind !== "moved_day") {
       await db.put("user_day_overrides", { ...old, status: "cancelled" });
     }
   }
@@ -788,9 +805,10 @@ export async function addUserDayOverride(
   return rec;
 }
 
+/** Extra and removed days. Dragged sessions show in the calendar itself. */
 export async function listActiveDayOverrides(db: FitnessDb): Promise<UserDayOverrideRecord[]> {
   const all = await db.getAll("user_day_overrides");
-  return all.filter((o) => o.status === "active").sort((a, b) => a.date.localeCompare(b.date));
+  return all.filter((o) => o.status === "active" && o.kind !== "moved_day").sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export async function cancelDayOverride(db: FitnessDb, overrideId: number): Promise<void> {

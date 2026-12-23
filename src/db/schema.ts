@@ -49,6 +49,8 @@ import {
   type CoreAddon,
   type CoreMovement,
   type CoverageGroup,
+  type FallbackSlot,
+  type TodayTarget,
   type DayKind,
   type DayOverrideKind,
   type EquipmentLoadBasis,
@@ -311,6 +313,26 @@ export interface PlanProposalRecord {
   applied_at?: string | null;
 }
 
+/** The session a dragged day now holds. Null on the record means the day became a rest day. */
+export interface MovedDaySession {
+  day_label: string;
+  day_kind: DayKind;
+  today_target: TodayTarget | null;
+  fallback_slot: FallbackSlot;
+  hard_groups: CoverageGroup[];
+  light_groups: CoverageGroup[];
+  short_label?: string;
+  addon?: string;
+  /** Details Grok already planned for this session, which travel with it. */
+  plan_details?: Pick<WeeklyPlanDayRecord, "leg_focused" | "core_addon" | "core_movement" | "warmup" | "cardio">;
+}
+
+/** One muscle on one pair of dates the user accepted as closer together than recommended. */
+export interface ApprovedGap {
+  muscle_group: CoverageGroup;
+  dates: [string, string];
+}
+
 export interface UserDayOverrideRecord {
   id?: number;
   kind: DayOverrideKind;
@@ -318,6 +340,12 @@ export interface UserDayOverrideRecord {
   target_muscle_groups: string[];
   note: string | null;
   status: string;
+  /** moved_day only: what this date holds after the drag. */
+  session?: MovedDaySession | null;
+  /** moved_day only: spacing the user confirmed with Move Anyway. */
+  approved_gaps?: ApprovedGap[];
+  /** moved_day only: the schedule settings this week was arranged from. */
+  schedule?: WeekScheduleConfig;
 }
 
 export interface UserPushbackRecord {

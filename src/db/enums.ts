@@ -133,7 +133,7 @@ export type CoreMovement = (typeof CORE_MOVEMENTS)[number];
 export const PROPOSAL_STATUSES = ["pending", "approved", "declined"] as const;
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
 
-export const DAY_OVERRIDE_KINDS = ["extra_day", "remove_day"] as const;
+export const DAY_OVERRIDE_KINDS = ["extra_day", "remove_day", "moved_day"] as const;
 export type DayOverrideKind = (typeof DAY_OVERRIDE_KINDS)[number];
 
 export const PUSHBACK_TARGET_KINDS = [

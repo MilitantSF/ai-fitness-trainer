@@ -7,31 +7,51 @@ import {
   type HumeSegment
 } from "../db/enums.ts";
 import type { HumeEntryInput, HumeEntryWithSegments, HumeSegmentInput } from "../data/hume.ts";
-import { escapeHtml } from "./state.ts";
+import { deltaPill } from "./charts.ts";
+import { icon } from "./icons.ts";
+import { escapeHtml, formatFriendlyDate } from "./state.ts";
 
 function segSlug(seg: HumeSegment): string {
   return seg.toLowerCase().replace(/\s+/g, "_");
 }
 
+interface HumeMetric {
+  label: string;
+  unit: string;
+  value: (e: HumeEntryWithSegments["entry"]) => number;
+}
+
+const HUME_METRICS: HumeMetric[] = [
+  { label: "Body Fat", unit: "%", value: (e) => e.body_fat_pct },
+  { label: "Lean Mass", unit: "lb", value: (e) => e.lean_mass },
+  { label: "Skeletal Muscle", unit: "lb", value: (e) => e.skeletal_muscle_mass },
+  { label: "Visceral Fat", unit: "", value: (e) => e.visceral_fat },
+  { label: "BMR", unit: "kcal", value: (e) => e.bmr }
+];
+
 /**
  * Renders the 5 main Hume Pod metrics ONLY (body fat %, lean mass, skeletal muscle mass,
  * visceral fat, BMR). Raw segmental data is stored locally but never shown on the main display.
+ * With a previous entry, each tile also shows the change since it.
  */
-export function renderHumeSummaryMetrics(item: HumeEntryWithSegments): string {
+export function renderHumeSummaryMetrics(
+  item: HumeEntryWithSegments,
+  previous: HumeEntryWithSegments | null = null
+): string {
   const e = item.entry;
-  const kindLabel = e.is_partial
-    ? "Partial entry (5 main metrics)"
-    : "Full entry (5 metrics + 5 segments stored)";
-  return [
-    '<dl class="kv-grid hume-metrics-grid">',
-    `<dt>Body Fat %</dt><dd>${e.body_fat_pct}%</dd>`,
-    `<dt>Lean Mass</dt><dd>${e.lean_mass} lb</dd>`,
-    `<dt>Skeletal Muscle Mass</dt><dd>${e.skeletal_muscle_mass} lb</dd>`,
-    `<dt>Visceral Fat</dt><dd>${e.visceral_fat}</dd>`,
-    `<dt>BMR</dt><dd>${e.bmr} kcal</dd>`,
-    "</dl>",
-    `<div class="param-key" style="margin-top:6px">Logged ${escapeHtml(e.measured_at.slice(0, 10))} · ${kindLabel}</div>`
-  ].join("\n");
+  const tiles = HUME_METRICS.map((m) => {
+    const value = m.value(e);
+    const change = previous
+      ? deltaPill(value - m.value(previous.entry), (d) => String(Math.round(d * 10) / 10), "since the previous entry")
+      : "";
+    return `<div class="metric-tile"><dt>${m.label}</dt><dd>${value}${m.unit ? ` <small>${m.unit}</small>` : ""}</dd>${change}</div>`;
+  }).join("");
+  return `
+    <dl class="metric-tiles hume-metrics-grid">${tiles}</dl>
+    <div class="param-key" style="margin-top:8px">${escapeHtml(formatFriendlyDate(e.measured_at))} · ${
+      e.is_partial ? "5 main metrics" : "5 metrics and 5 segments"
+    }</div>
+  `;
 }
 
 export function renderHumeEntryForm(editing: HumeEntryWithSegments | null = null): string {
@@ -61,10 +81,10 @@ export function renderHumeEntryForm(editing: HumeEntryWithSegments | null = null
   }).join("\n");
 
   return [
-    `<form class="card" data-form="hume-entry" data-edit-id="${e?.id ?? ""}" style="border-color:var(--accent)">`,
+    `<form class="card" data-form="hume-entry" data-edit-id="${e?.id ?? ""}" style="border-color:var(--accent-line)">`,
     '<div class="row-between">',
     `<h3>${e ? "Edit Hume Pod Entry" : "Log Weekly Hume Pod"}</h3>`,
-    '<button type="button" class="btn small" data-action="close-hume-editor">Close</button>',
+    `<button type="button" class="icon-btn" data-action="close-hume-editor" aria-label="Close">${icon("close")}</button>`,
     "</div>",
     "<p>Enter your 5 main body composition metrics. Segmental data is stored locally for history and trends.</p>",
     '<div class="form-grid" style="margin-top:8px">',

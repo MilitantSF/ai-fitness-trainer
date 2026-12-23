@@ -1,7 +1,9 @@
 import { listCompletedWorkouts, loadWorkoutSession } from "../logging/logger.ts";
 import { listHumeEntriesWithSegments } from "../data/hume.ts";
 import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
-import { escapeHtml, type AppState } from "./state.ts";
+import { brandMark, emptyState } from "./components.ts";
+import { icon, iconBadge, type IconName } from "./icons.ts";
+import { escapeHtml, formatFriendlyDate, type AppState } from "./state.ts";
 import { formatRpe, renderRpeOptions } from "../rpe.ts";
 import {
   loadPersonalRecords,
@@ -22,38 +24,41 @@ export async function renderHistoryView(state: AppState): Promise<string> {
     state.humeEditorOpen && state.humeEditId
       ? humeEntries.find((h) => h.entry.id === state.humeEditId) ?? null
       : null;
+  const [latestHume, ...olderHume] = humeEntries;
+  const editButton = (id: number | undefined) =>
+    `<button type="button" class="btn small" data-action="edit-hume-entry" data-id="${id}">Edit</button>`;
   const humeSection = `
-    <div class="card">
-      <div class="row-between">
-        <h2>Hume Pod Body Composition</h2>
+    <div class="card" data-hume-history>
+      <div class="card-head">
+        <h2>Hume Pod</h2>
         <button type="button" class="btn small" data-action="open-hume-editor">Log Entry</button>
       </div>
       ${
-        humeEntries.length === 0
-          ? "<p>No Hume Pod entries recorded yet.</p>"
-          : humeEntries
-              .slice(0, 6)
-              .map(
-                (h) => `
-              <div class="history-mov" style="margin-top:8px">
-                <div class="row-between">
-                  <strong>${escapeHtml(h.entry.measured_at.slice(0, 10))}</strong>
-                  <button type="button" class="btn small" data-action="edit-hume-entry" data-id="${h.entry.id}">Edit</button>
-                </div>
-                ${renderHumeSummaryMetrics(h)}
-              </div>
-            `
-              )
-              .join("")
+        latestHume
+          ? `${renderHumeSummaryMetrics(latestHume, olderHume[0] ?? null)}
+            <div class="btn-row">${editButton(latestHume.entry.id)}</div>`
+          : "<p>No Hume Pod entries recorded yet.</p>"
       }
+      ${olderHume
+        .slice(0, 5)
+        .map(
+          (h, i) => `
+        <details class="fold" data-persist-open="hume-${h.entry.id}">
+          <summary>${escapeHtml(formatFriendlyDate(h.entry.measured_at))}</summary>
+          ${renderHumeSummaryMetrics(h, olderHume[i + 1] ?? null)}
+          <div class="btn-row">${editButton(h.entry.id)}</div>
+        </details>
+      `
+        )
+        .join("")}
     </div>
     ${state.humeEditorOpen ? renderHumeEntryForm(editingHume) : ""}
   `;
   if (logs.length === 0) {
     return `
+      <h2 class="screen-title">Workout History</h2>
       <div class="card">
-        <h2>Workout History</h2>
-        <p>No completed workouts yet. Complete your calibration or today's workout to start building your workout history.</p>
+        ${emptyState("No workouts yet", "Finish your calibration or today's workout and it will show up here.", "data-history-empty")}
       </div>
       ${humeSection}
     `;
@@ -62,6 +67,7 @@ export async function renderHistoryView(state: AppState): Promise<string> {
   const badges = await loadPrBadgeIndex(state.db);
 
   const cards: string[] = [];
+  let currentMonth = "";
   for (const log of logs) {
     const isExpanded = state.expandedHistoryLogId === log.id;
     let detailHtml = "";
@@ -81,23 +87,29 @@ export async function renderHistoryView(state: AppState): Promise<string> {
                     ? `<span class="badge rigid">Pain: ${escapeHtml(m.movement.pain_flag_area)} (${m.movement.pain_rating ?? "?"}/10)</span>`
                     : ""
                 }
-                <div class="sets-stack" style="margin-top:6px">
-                  ${m.sets
-                    .map(
-                      (s) => `
-                      <form class="set-edit-row" data-form="history-edit-set" data-log-id="${log.id}" data-uuid="${s.client_uuid}" data-mov-id="${m.movement.id}">
-                        <span class="param-key">#${s.set_number}</span>
-                        <input type="number" name="load" step="0.5" min="0" value="${s.load}" aria-label="Load" style="width:74px;min-height:36px" />
-                        <input type="number" name="reps" step="1" min="0" max="100" value="${s.reps}" aria-label="Reps" style="width:62px;min-height:36px" />
-                        <select name="rpe" aria-label="RPE" style="min-height:36px">${renderRpeOptions(s.rpe)}</select>
-                        ${s.pain_flag ? `<span class="badge rigid">Pain ${s.pain_rating ?? ""}/10</span>` : ""}
-                        ${badges.prSetUuids.has(s.client_uuid) ? prPill : ""}
-                        <button type="submit" class="btn small">Save</button>
-                      </form>
-                    `
-                    )
-                    .join("")}
-                </div>
+                <div class="set-inputs set-columns" aria-hidden="true"><span>Set</span><span>Load</span><span>Reps</span><span>RPE</span><span></span></div>
+                ${m.sets
+                  .map(
+                    (s) => `
+                    <form class="set-row ${s.set_type === "warmup" ? "set-warmup" : ""}" data-form="history-edit-set" data-log-id="${log.id}" data-uuid="${s.client_uuid}" data-mov-id="${m.movement.id}">
+                      <div class="set-inputs">
+                        <span class="set-num">${s.set_number}</span>
+                        <input type="number" inputmode="decimal" name="load" step="0.5" min="0" value="${s.load}" aria-label="Set ${s.set_number} load" />
+                        <input type="number" inputmode="numeric" name="reps" step="1" min="0" max="100" value="${s.reps}" aria-label="Set ${s.set_number} reps" />
+                        <select name="rpe" aria-label="Set ${s.set_number} RPE">${renderRpeOptions(s.rpe)}</select>
+                        <button type="submit" class="icon-btn" aria-label="Save set ${s.set_number}">${icon("save")}</button>
+                      </div>
+                      ${
+                        s.pain_flag || badges.prSetUuids.has(s.client_uuid)
+                          ? `<div class="set-meta">${badges.prSetUuids.has(s.client_uuid) ? prPill : ""}${
+                              s.pain_flag ? `<span class="badge rigid">Pain ${s.pain_rating ?? "?"}/10</span>` : ""
+                            }</div>`
+                          : ""
+                      }
+                    </form>
+                  `
+                  )
+                  .join("")}
               </div>
             `
             )
@@ -106,30 +118,35 @@ export async function renderHistoryView(state: AppState): Promise<string> {
       `;
     }
 
+    const month = new Date(log.date + "T12:00:00Z").toLocaleDateString("en-US", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC"
+    });
+    if (month !== currentMonth) {
+      currentMonth = month;
+      cards.push(`<h3 class="month-title">${month}</h3>`);
+    }
+
     cards.push(`
-      <article class="card">
-        <div class="row-between">
-          <div>
-            <strong>${escapeHtml(log.date)}</strong>
+      <article class="card history-card">
+        <button type="button" class="history-row" data-action="toggle-history" data-id="${log.id}" aria-expanded="${isExpanded}">
+          <span class="history-row-main">
+            <strong>${escapeHtml(formatFriendlyDate(log.date))}</strong>
             <span class="badge soft">${escapeHtml(log.kind)}</span>
-            ${log.stop_reason ? `<span class="badge rigid">stopped: ${escapeHtml(log.stop_reason)}</span>` : ""}
+            ${log.stop_reason ? `<span class="badge rigid">Stopped: ${escapeHtml(log.stop_reason.replace(/_/g, " "))}</span>` : ""}
             ${log.session_rpe ? `<span class="badge">RPE ${formatRpe(log.session_rpe)}</span>` : ""}
-          </div>
-          <button class="btn small" data-action="toggle-history" data-id="${log.id}">${
-            isExpanded ? "Hide" : "Inspect / Edit"
-          }</button>
-        </div>
-        ${log.notes ? `<p style="margin-top:6px">${escapeHtml(log.notes)}</p>` : ""}
+          </span>
+          ${icon("chevron", "row-chevron")}
+        </button>
+        ${log.notes ? `<p class="history-note">${escapeHtml(log.notes)}</p>` : ""}
         ${detailHtml}
       </article>
     `);
   }
 
   return `
-    <div class="card">
-      <h2>Workout History</h2>
-      <p>Tap any workout to inspect sets, overrides, and pain flags. Edits update your workout history, and pain flags stay until you rate the area as feeling good again.</p>
-    </div>
+    <h2 class="screen-title">Workout History</h2>
     ${cards.join("")}
     ${humeSection}
   `;
@@ -145,10 +162,17 @@ const PR_CATEGORY_LABELS: Record<PrCategory, string> = {
 };
 
 const PR_EMPTY_TEXT: Record<PrCategory, string> = {
-  upper: "No upper-body records yet. Log working sets for presses, rows, pull-ups, curls, and similar movements to start your PR Log.",
-  lower: "No lower-body records yet. Log working sets for squats, deadlifts, lunges, leg press, and similar movements to start your PR Log.",
-  core: "No core records yet. Log working sets for planks, crunches, Pallof presses, carries, and similar movements to start your PR Log.",
-  cardio: "No cardio records yet. Cardio sessions you log will show your longest duration here. Warm-ups are not counted."
+  upper: "No upper-body records yet. Log presses, rows, pull-ups or curls to start.",
+  lower: "No lower-body records yet. Log squats, deadlifts, lunges or leg press to start.",
+  core: "No core records yet. Log planks, crunches or carries to start.",
+  cardio: "No cardio records yet. Your longest sessions will show here. Warm-ups are not counted."
+};
+
+const PR_CATEGORY_ICONS: Record<PrCategory, IconName> = {
+  upper: "dumbbell",
+  lower: "legs",
+  core: "core",
+  cardio: "heart"
 };
 
 function fmtNum(n: number): string {
@@ -202,16 +226,17 @@ function renderPrDetail(rec: PersonalRecord): string {
   return `<div class="pr-detail" data-pr-detail="${escapeHtml(rec.key)}">${rows.join("")}${milestones}</div>`;
 }
 
-function renderPrRow(rec: PersonalRecord, expanded: boolean): string {
+function renderPrRow(rec: PersonalRecord, expanded: boolean, category: PrCategory): string {
   const key = escapeHtml(rec.key);
   return `
     <div class="pr-item ${expanded ? "is-expanded" : ""}">
       <button type="button" class="pr-row" data-action="toggle-pr" data-key="${key}" data-pr-row="${key}" aria-expanded="${
         expanded ? "true" : "false"
       }">
+        ${iconBadge(PR_CATEGORY_ICONS[category])}
         <span class="pr-row-name">${escapeHtml(rec.exercise)}</span>
         <span class="pr-row-stat">${escapeHtml(rec.headline)}</span>
-        <span class="pr-chevron" aria-hidden="true">${expanded ? "▾" : "▸"}</span>
+        ${icon("chevron", "row-chevron")}
       </button>
       ${expanded ? renderPrDetail(rec) : ""}
     </div>
@@ -230,12 +255,12 @@ export async function renderPrsView(state: AppState): Promise<string> {
   ).join("");
   const list =
     records.length === 0
-      ? `<p class="pr-empty" data-pr-empty="${category}">${PR_EMPTY_TEXT[category]}</p>`
-      : `<div class="pr-list">${records.map((r) => renderPrRow(r, state.expandedPrKey === r.key)).join("")}</div>`;
+      ? `<div class="empty-state" data-pr-empty="${category}">${brandMark()}<p>${PR_EMPTY_TEXT[category]}</p></div>`
+      : `<div class="pr-list">${records.map((r) => renderPrRow(r, state.expandedPrKey === r.key, category)).join("")}</div>`;
   return `
     <div class="card pr-card">
       <h2>Personal Records</h2>
-      <div class="segmented pr-tabs" role="tablist" aria-label="PR categories" data-pr-tabs>
+      <div class="segmented pr-tabs glass" role="tablist" aria-label="PR categories" data-pr-tabs>
         ${tabs}
       </div>
       ${list}

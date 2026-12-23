@@ -280,7 +280,7 @@ describe("CL-62 Active Workout PR pill", () => {
 });
 
 describe("PRs bottom navigation tab", () => {
-  const main = readFileSync(new URL("../main.ts", import.meta.url), "utf8");
+  const main = ["../main.ts", "../ui/handlers/historyHandlers.ts"].map((p) => readFileSync(new URL(p, import.meta.url), "utf8")).join("\n");
 
   function navHtml(): string {
     const navStart = main.indexOf('<nav class="bottom-nav glass"');

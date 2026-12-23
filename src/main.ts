@@ -7,12 +7,11 @@ import {
 } from "./backup/backup.ts";
 import { FitnessDb } from "./db/client.ts";
 import { formatIsoWithOffset } from "./db/dates.ts";
-import type { BodyArea, FallbackSlot, InjurySeverity, InjuryStatus } from "./db/enums.ts";
+import type { FallbackSlot } from "./db/enums.ts";
 import { appendDebugLog, listDebugLogs, pruneDebugLog } from "./debug-log/logger.ts";
-import { addInjury, rateInjury, updateInjuryStatus } from "./injuries/injuries.ts";
 import { upgradeStoredData } from "./db/upgrade.ts";
 import { getDayBoundaryStatus, rolloverTrainingDay } from "./logging/dayBoundary.ts";
-import { clearPendingWorkoutExport, getInProgressWorkout, hasPendingWorkoutExport, startWorkoutSession, syncSessionToCatalog, upsertLoggedSet } from "./logging/logger.ts";
+import { clearPendingWorkoutExport, getInProgressWorkout, hasPendingWorkoutExport, startWorkoutSession } from "./logging/logger.ts";
 import { getSavedOnboardingStepNumber, saveSchedule } from "./onboarding/service.ts";
 import {
   getEffectiveParameters,
@@ -65,6 +64,8 @@ import { icon } from "./ui/icons.ts";
 import type { HandlerContext } from "./ui/handlers/context.ts";
 import { wireOnboardingHandlers } from "./ui/handlers/onboardingHandlers.ts";
 import { wireWorkoutHandlers } from "./ui/handlers/workoutHandlers.ts";
+import { wireHistoryHandlers } from "./ui/handlers/historyHandlers.ts";
+import { wireInjuriesHandlers } from "./ui/handlers/injuriesHandlers.ts";
 import { installOverlayHandlers, syncOverlaysAfterRender } from "./ui/overlays.ts";
 import { dismissLaunchSplash } from "./pwa/splash.ts";
 import { createWorkoutAccordionState, resolveExpandedMovementId } from "./ui/workoutAccordion.ts";
@@ -591,120 +592,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
 
   wireWorkoutHandlers(handlerCtx(root, state));
 
-  // CL-62: PR category tabs and PR row expansion on the PRs tab.
-  root.querySelectorAll<HTMLButtonElement>('[data-action="pr-category"]').forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const cat = btn.dataset.category;
-      if (cat === "upper" || cat === "lower" || cat === "core" || cat === "cardio") {
-        state.prCategory = cat;
-        state.expandedPrKey = null;
-      }
-      void render(root, state);
-    });
-  });
-
-  root.querySelectorAll<HTMLButtonElement>('[data-action="toggle-pr"]').forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const key = btn.dataset.key ?? null;
-      state.expandedPrKey = state.expandedPrKey === key ? null : key;
-      void render(root, state);
-    });
-  });
-
-  // History actions (§4.9)
-  root.querySelectorAll<HTMLButtonElement>('[data-action="toggle-history"]').forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const id = Number(btn.dataset.id);
-      state.expandedHistoryLogId = state.expandedHistoryLogId === id ? null : id;
-      void render(root, state);
-    });
-  });
-
-  root.querySelectorAll<HTMLFormElement>('[data-form="history-edit-set"]').forEach((form) => {
-    form.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      const logId = Number(form.dataset.logId);
-      const uuid = form.dataset.uuid!;
-      const existing = (await state.db.getByIndex("logged_sets", "client_uuid", uuid))[0];
-      if (!existing) return;
-
-      const fd = new FormData(form);
-      await upsertLoggedSet(state.db, {
-        ...existing,
-        load: Number(fd.get("load")),
-        reps: Number(fd.get("reps")),
-        rpe: fd.get("rpe") ? Number(fd.get("rpe")) : null,
-        completed: true
-      });
-      await syncSessionToCatalog(state.db, logId);
-      state.notice = { type: "ok", text: "Set updated and your history refreshed." };
-      await render(root, state);
-    });
-  });
-
-  // Injury actions (§4.4, §4.6)
-  root.querySelectorAll<HTMLButtonElement>('[data-action="rate-injury"]').forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const id = Number(btn.dataset.id);
-      const score = Number(btn.dataset.score);
-      const ctx = (btn.dataset.ctx === "set" ? "set" : "pre_workout") as "set" | "pre_workout";
-      const res = await rateInjury(state.db, id, score, ctx);
-      state.notice = res.autoCleared
-        ? { type: "ok", text: `Rated ${score}/10 — injury flag cleared automatically (history retained).` }
-        : { type: "ok", text: `Recorded ${score}/10 rating.` };
-      await render(root, state);
-    });
-  });
-
-  root.querySelectorAll<HTMLSelectElement>('[data-action="change-injury-status"]').forEach((sel) => {
-    sel.addEventListener("change", async () => {
-      await updateInjuryStatus(state.db, Number(sel.dataset.id), sel.value as InjuryStatus);
-      await render(root, state);
-    });
-  });
-
-  root.querySelector<HTMLButtonElement>('[data-action="open-injury-form"]')?.addEventListener("click", () => {
-    state.injuryFormOpen = true;
-    void render(root, state).then(() => {
-      root.querySelector<HTMLElement>('[data-form="add-manual-injury"] select')?.focus();
-    });
-  });
-  root.querySelector<HTMLButtonElement>('[data-action="close-injury-form"]')?.addEventListener("click", () => {
-    state.injuryFormOpen = false;
-    void render(root, state);
-  });
-
-  root.querySelector<HTMLFormElement>('[data-form="add-manual-injury"]')?.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const fd = new FormData(ev.currentTarget as HTMLFormElement);
-    const restrictions = String(fd.get("restrictions") ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    await addInjury(state.db, {
-      body_area: String(fd.get("body_area")) as BodyArea,
-      severity: String(fd.get("severity")) as InjurySeverity,
-      source: "manual",
-      description: String(fd.get("description") ?? ""),
-      restrictions
-    });
-    state.injuryFormOpen = false;
-    state.notice = { type: "ok", text: "Injury added." };
-    await render(root, state);
-  });
-
-  root.querySelectorAll<HTMLButtonElement>('[data-action="accept-pain-injury"]').forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      await addInjury(state.db, {
-        body_area: btn.dataset.area as BodyArea,
-        severity: "mild",
-        source: "pain_flag",
-        description: "Added from repeated pain reports"
-      });
-      state.notice = { type: "ok", text: "Injury added from your pain reports." };
-      await render(root, state);
-    });
-  });
+  wireHistoryHandlers(handlerCtx(root, state));
+  wireInjuriesHandlers(handlerCtx(root, state));
 
   // Parameters actions (§3.5)
   root.querySelector<HTMLSelectElement>('[data-action="filter-group"]')?.addEventListener("change", (ev) => {

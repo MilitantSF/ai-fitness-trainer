@@ -1381,9 +1381,21 @@ summary {
   cursor: pointer;
 }
 
-/* CL-48: 4-tab bottom navigation (Parameters moved into Settings) */
+/* 5-tab bottom navigation: Home/Workout, History, PRs, Injuries, Settings */
 .bottom-nav {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
+}
+
+/* Narrow phones: keep five tab labels on one line without crowding. */
+@media (max-width: 360px) {
+  .bottom-nav {
+    gap: 2px;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  .bottom-nav .nav-btn {
+    font-size: 0.72rem;
+  }
 }
 
 /* CL-48: Settings root menu and submenu headers */
@@ -1562,7 +1574,7 @@ label {
   }
 }
 
-/* CL-62: History Workouts | PRs toggle, PR Log tabs, compact PR rows, inline PR pill */
+/* CL-62: PR Log tabs, compact PR rows, inline PR pill */
 .segmented {
   display: flex;
   gap: 4px;
@@ -1570,10 +1582,6 @@ label {
   border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--border);
-}
-
-.history-toggle {
-  margin-bottom: 12px;
 }
 
 .seg-btn {

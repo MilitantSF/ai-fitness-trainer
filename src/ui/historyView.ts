@@ -14,8 +14,6 @@ import {
 } from "../services/personalRecords.ts";
 
 export async function renderHistoryView(state: AppState): Promise<string> {
-  const view = state.historyView ?? "workouts";
-  const toggle = renderHistoryToggle(view);
   const [logs, humeEntries] = await Promise.all([
     listCompletedWorkouts(state.db),
     listHumeEntriesWithSegments(state.db)
@@ -51,13 +49,8 @@ export async function renderHistoryView(state: AppState): Promise<string> {
     </div>
     ${state.humeEditorOpen ? renderHumeEntryForm(editingHume) : ""}
   `;
-  if (view === "prs") {
-    return `${toggle}${await renderPrLog(state)}${humeSection}`;
-  }
-
   if (logs.length === 0) {
     return `
-      ${toggle}
       <div class="card">
         <h2>Workout History</h2>
         <p>No completed workouts yet. Complete your calibration or today's workout to start building your workout history.</p>
@@ -133,7 +126,6 @@ export async function renderHistoryView(state: AppState): Promise<string> {
   }
 
   return `
-    ${toggle}
     <div class="card">
       <h2>Workout History</h2>
       <p>Tap any workout to inspect sets, overrides, and pain flags. Edits update your workout history, and pain flags stay until you rate the area as feeling good again.</p>
@@ -144,20 +136,6 @@ export async function renderHistoryView(state: AppState): Promise<string> {
 }
 
 const prPill = '<span class="pr-pill" data-pr-badge title="Beat a previous best">PR</span>';
-
-/** CL-62: segmented Workouts | PRs toggle at the top of History. */
-function renderHistoryToggle(view: "workouts" | "prs"): string {
-  const btn = (key: "workouts" | "prs", label: string) =>
-    `<button type="button" class="seg-btn ${view === key ? "active" : ""}" data-action="history-view" data-view="${key}" aria-pressed="${
-      view === key ? "true" : "false"
-    }">${label}</button>`;
-  return `
-    <div class="segmented history-toggle" role="group" aria-label="History view" data-history-toggle>
-      ${btn("workouts", "Workouts")}
-      ${btn("prs", "PRs")}
-    </div>
-  `;
-}
 
 const PR_CATEGORY_LABELS: Record<PrCategory, string> = {
   upper: "Upper",
@@ -240,8 +218,8 @@ function renderPrRow(rec: PersonalRecord, expanded: boolean): string {
   `;
 }
 
-/** CL-62: PR Log with exactly four category tabs (Upper, Lower, Core, Cardio) and compact expandable rows. */
-async function renderPrLog(state: AppState): Promise<string> {
+/** CL-62: PR Log rendered on its own bottom-navigation PRs tab. */
+export async function renderPrsView(state: AppState): Promise<string> {
   const category: PrCategory = state.prCategory ?? "upper";
   const records = recordsForCategory(await loadPersonalRecords(state.db), category);
   const tabs = PR_CATEGORIES.map(

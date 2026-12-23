@@ -76,7 +76,7 @@ import {
   setSecret
 } from "./secrets/store.ts";
 import { resetAllAppData } from "./backup/reset.ts";
-import { renderHistoryView } from "./ui/historyView.ts";
+import { renderHistoryView, renderPrsView } from "./ui/historyView.ts";
 import { renderHomeView } from "./ui/homeView.ts";
 import { renderInjuriesView } from "./ui/injuriesView.ts";
 import { renderOnboardingProgress, renderOnboardingView } from "./ui/onboardingView.ts";
@@ -180,7 +180,6 @@ async function bootstrap(): Promise<void> {
     fallbackSlot: "full body",
     fallbackCandidates: [],
     expandedHistoryLogId: null,
-    historyView: "workouts",
     prCategory: "upper",
     expandedPrKey: null,
     showStopEarlyForm: false,
@@ -311,6 +310,9 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
     case "history":
       contentHtml = await renderHistoryView(state);
       break;
+    case "prs":
+      contentHtml = await renderPrsView(state);
+      break;
     case "injuries":
       contentHtml = await renderInjuriesView(state);
       break;
@@ -333,6 +335,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
           state.activeSession ? "workout" : "home"
         }">${state.activeSession ? "Workout" : "Home"}</button>
         <button class="nav-btn ${state.tab === "history" ? "active" : ""}" data-nav="history">History</button>
+        <button class="nav-btn ${state.tab === "prs" ? "active" : ""}" data-nav="prs">PRs</button>
         <button class="nav-btn ${state.tab === "injuries" ? "active" : ""}" data-nav="injuries">Injuries</button>
         <button class="nav-btn ${state.tab === "settings" ? "active" : ""}" data-nav="settings">Settings</button>
       </nav>
@@ -1104,14 +1107,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     await render(root, state);
   });
 
-  // CL-62: History Workouts | PRs toggle, PR category tabs, PR row expansion.
-  root.querySelectorAll<HTMLButtonElement>('[data-action="history-view"]').forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.historyView = btn.dataset.view === "prs" ? "prs" : "workouts";
-      void render(root, state);
-    });
-  });
-
+  // CL-62: PR category tabs and PR row expansion on the PRs tab.
   root.querySelectorAll<HTMLButtonElement>('[data-action="pr-category"]').forEach((btn) => {
     btn.addEventListener("click", () => {
       const cat = btn.dataset.category;

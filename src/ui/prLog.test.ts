@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { FitnessDb } from "../db/client.ts";
@@ -5,7 +6,7 @@ import { DB_NAME } from "../db/schema.ts";
 import { seedParametersAndProfile } from "../parameters/engine.ts";
 import { normalizeMovementKey } from "../catalog/catalog.ts";
 import { loadWorkoutSession } from "../logging/logger.ts";
-import { renderHistoryView } from "./historyView.ts";
+import { renderHistoryView, renderPrsView } from "./historyView.ts";
 import { renderWorkoutView } from "./workoutView.ts";
 import type { AppState } from "./state.ts";
 import { createRestTimerState } from "./restTimer.ts";
@@ -44,7 +45,6 @@ async function makeState(): Promise<AppState> {
     fallbackSlot: "full body",
     fallbackCandidates: [],
     expandedHistoryLogId: null,
-    historyView: "workouts",
     prCategory: "upper",
     expandedPrKey: null,
     showStopEarlyForm: false,
@@ -136,33 +136,39 @@ async function seedTwoSessions(d: FitnessDb): Promise<{ first: number; second: n
   return { first, second };
 }
 
-describe("CL-62 History PR Log UI", () => {
-  it("shows the Workouts | PRs toggle and defaults to the workout list", async () => {
+describe("CL-62 PR Log UI on the PRs tab", () => {
+  it("shows the workout list directly with no Workouts | PRs toggle", async () => {
     const state = await makeState();
     await seedTwoSessions(state.db);
     const html = await renderHistoryView(state);
-    expect(html).toContain('data-history-toggle');
-    expect(html).toMatch(/data-view="workouts"[^>]*>Workouts</);
-    expect(html).toMatch(/data-view="prs"[^>]*>PRs</);
     expect(html).toContain("Workout History");
+    expect(html).not.toContain("data-history-toggle");
+    expect(html).not.toContain('data-action="history-view"');
     expect(html).not.toContain("data-pr-tabs");
   });
 
-  it("shows the toggle even when there are no completed workouts", async () => {
+  it("shows the workout list directly when there are no completed workouts", async () => {
     const state = await makeState();
     const html = await renderHistoryView(state);
-    expect(html).toContain("data-history-toggle");
-    state.historyView = "prs";
-    const prs = await renderHistoryView(state);
+    expect(html).toContain("Workout History");
+    expect(html).not.toContain("data-history-toggle");
+    expect(html).not.toContain("data-pr-tabs");
+  });
+
+  it("renders the PRs view without the History workout list or Hume section", async () => {
+    const empty = await makeState();
+    const prs = await renderPrsView(empty);
     expect(prs).toContain("data-pr-tabs");
     expect(prs).toContain('data-pr-empty="upper"');
+    expect(prs).not.toContain("Workout History");
+    expect(prs).not.toContain("Hume Pod");
+    expect(prs).not.toContain("data-history-toggle");
   });
 
   it("renders exactly four PR category tabs and no All tab", async () => {
     const state = await makeState();
     await seedTwoSessions(state.db);
-    state.historyView = "prs";
-    const html = await renderHistoryView(state);
+    const html = await renderPrsView(state);
     const cats = [...html.matchAll(/data-action="pr-category" data-category="([a-z]+)"/g)].map((m) => m[1]);
     expect(cats).toEqual(["upper", "lower", "core", "cardio"]);
     expect(html).not.toMatch(/>\s*All\s*</);
@@ -173,14 +179,13 @@ describe("CL-62 History PR Log UI", () => {
   it("renders compact single-line rows with the headline stat, expanding details on tap", async () => {
     const state = await makeState();
     await seedTwoSessions(state.db);
-    state.historyView = "prs";
-    let html = await renderHistoryView(state);
+    let html = await renderPrsView(state);
     expect(html).toContain('data-pr-row="bench press"');
     expect(html).toContain("195 lb × 5");
     expect(html).not.toContain("data-pr-detail");
 
     state.expandedPrKey = "bench press";
-    html = await renderHistoryView(state);
+    html = await renderPrsView(state);
     expect(html).toContain('data-pr-detail="bench press"');
     expect(html).toContain("Heaviest Set");
     expect(html).toContain("Est. 1RM");
@@ -192,28 +197,26 @@ describe("CL-62 History PR Log UI", () => {
   it("filters rows by category and shows per-tab empty states", async () => {
     const state = await makeState();
     await seedTwoSessions(state.db);
-    state.historyView = "prs";
 
     state.prCategory = "lower";
-    let html = await renderHistoryView(state);
+    let html = await renderPrsView(state);
     expect(html).toContain("Back Squat");
     expect(html).not.toContain('data-pr-row="bench press"');
 
     state.prCategory = "core";
-    html = await renderHistoryView(state);
+    html = await renderPrsView(state);
     expect(html).toContain("Plank");
     expect(html).toContain("10 reps");
 
     state.prCategory = "cardio";
-    html = await renderHistoryView(state);
+    html = await renderPrsView(state);
     expect(html).toContain("Rower");
     expect(html).toContain("30 min");
     expect(html).not.toContain("Bike");
 
     const empty = await makeState();
-    empty.historyView = "prs";
     empty.prCategory = "cardio";
-    expect(await renderHistoryView(empty)).toContain('data-pr-empty="cardio"');
+    expect(await renderPrsView(empty)).toContain('data-pr-empty="cardio"');
   });
 
   it("shows a subtle PR pill on History sets that beat a prior-session baseline only", async () => {
@@ -240,9 +243,8 @@ describe("CL-62 History PR Log UI", () => {
   it("uses no spec references or parenthetical heading tags", async () => {
     const state = await makeState();
     await seedTwoSessions(state.db);
-    state.historyView = "prs";
     state.expandedPrKey = "bench press";
-    const html = await renderHistoryView(state);
+    const html = await renderPrsView(state);
     expect(html).not.toContain("§");
     for (const h of html.match(/<h[23][^>]*>[^<]*<\/h[23]>/g) ?? []) expect(h).not.toMatch(/\(/);
   });
@@ -274,5 +276,40 @@ describe("CL-62 Active Workout PR pill", () => {
     state.activeSession = await loadWorkoutSession(state.db, live);
     const html = await renderWorkoutView(state);
     expect(html).not.toContain("data-pr-badge");
+  });
+});
+
+describe("PRs bottom navigation tab", () => {
+  const main = readFileSync(new URL("../main.ts", import.meta.url), "utf8");
+
+  function navHtml(): string {
+    const navStart = main.indexOf('<nav class="bottom-nav"');
+    return main.slice(navStart, main.indexOf("</nav>", navStart));
+  }
+
+  it("places PRs right after History in the bottom navigation", () => {
+    const nav = navHtml();
+    const tabs = Array.from(nav.matchAll(/data-nav="([^"]+)"/g)).map((m) => m[1]);
+    expect(tabs).toHaveLength(5);
+    expect(tabs.slice(1)).toEqual(["history", "prs", "injuries", "settings"]);
+    expect(nav).toMatch(/data-nav="prs">PRs<\/button>/);
+  });
+
+  it("uses the same button class and active-state convention as the other tabs", () => {
+    const nav = navHtml();
+    expect(nav).toContain('class="nav-btn ${state.tab === "prs" ? "active" : ""}" data-nav="prs"');
+  });
+
+  it("renders the PRs view when the PRs tab is active and wires PR interactions", () => {
+    expect(main).toMatch(/case "prs":\s*contentHtml = await renderPrsView\(state\);/);
+    expect(main).toContain('[data-action="pr-category"]');
+    expect(main).toContain('[data-action="toggle-pr"]');
+    expect(main).not.toContain("history-view");
+  });
+
+  it("lays the bottom navigation out as five equal columns", () => {
+    const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+    expect(css).not.toContain("repeat(4, 1fr)");
+    expect(css).not.toContain(".history-toggle");
   });
 });

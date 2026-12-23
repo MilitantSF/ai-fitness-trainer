@@ -143,8 +143,8 @@ describe("CL-48: Settings submenus and Parameters moved into Settings", () => {
     const tabs = Array.from(nav.matchAll(/data-nav="([^"]+)"/g)).map((m) => m[1]);
     expect(tabs).not.toContain("parameters");
     expect(nav).not.toContain(">Params<");
-    expect(tabs.slice(1)).toEqual(["history", "injuries", "settings"]);
-    expect(tabs).toHaveLength(4);
+    expect(tabs.slice(1)).toEqual(["history", "prs", "injuries", "settings"]);
+    expect(tabs).toHaveLength(5);
     expect(main).toContain('state.settingsSubmenu = "parameters"');
   });
 });

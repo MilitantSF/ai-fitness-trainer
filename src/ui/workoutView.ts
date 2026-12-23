@@ -1,8 +1,10 @@
 import { getLastMovementRecord } from "../catalog/catalog.ts";
 import { getSessionCardio, getSessionWarmup } from "../logging/logger.ts";
-import { BODY_AREAS, LOAD_BASES, STOP_REASONS } from "../db/enums.ts";
+import { BODY_AREAS, LOAD_BASES, STOP_REASONS, type BodyArea, type LoadBasis } from "../db/enums.ts";
 import { BODY_AREA_LABELS } from "../injuries/injuries.ts";
-import { escapeHtml, formatRestTime, type AppState } from "./state.ts";
+import { brandMark, checkButton, emptyState, overflowMenu, ratingRadioStrip } from "./components.ts";
+import { icon, iconBadge, type IconName } from "./icons.ts";
+import { escapeHtml, formatFriendlyDate, formatRestTime, type AppState } from "./state.ts";
 import { formatRpe, renderRpeOptions } from "../rpe.ts";
 import { loadPrBadgeIndex } from "../services/personalRecords.ts";
 import {
@@ -12,16 +14,42 @@ import {
   resolveExpandedMovementId
 } from "./workoutAccordion.ts";
 
+const LOAD_BASIS_LABELS: Record<LoadBasis, string> = {
+  per_hand: "Per hand",
+  total: "Total weight",
+  bodyweight: "Bodyweight"
+};
+
+/** P24: one-row warm-up or cardio entry with a round check button. */
+function compactSessionRow(row: {
+  attrs: string;
+  iconName: IconName;
+  title: string;
+  sub: string;
+  done: boolean;
+  label: string;
+  action: string;
+  logId: number | undefined;
+}): string {
+  return `
+    <div class="card compact-row" ${row.attrs}>
+      ${iconBadge(row.iconName)}
+      <div class="compact-row-text">
+        <strong>${escapeHtml(row.title)}</strong>
+        <span class="param-key">${escapeHtml(row.sub)}</span>
+      </div>
+      ${checkButton(row.done, row.label, row.done ? "disabled" : `data-action="${row.action}" data-log-id="${row.logId}"`)}
+    </div>
+  `;
+}
+
 export async function renderWorkoutView(state: AppState): Promise<string> {
   const session = state.activeSession;
   if (!session) {
     return `
       <div class="card">
-        <h2>No Active Workout</h2>
-        <p>Start today's workout, a fallback workout, or an unplanned workout from Home.</p>
-        <div class="btn-row">
-          <button class="btn primary" data-nav="home">Go to Home</button>
-        </div>
+        ${emptyState("No Active Workout", "Start today's workout, a fallback workout, or an unplanned workout from Home.")}
+        <button class="btn primary big-cta" data-nav="home">Go to Home</button>
       </div>
     `;
   }
@@ -31,44 +59,31 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
   const prBadges = await loadPrBadgeIndex(state.db);
   // CL-58: planned initial warm-up opener shown above Exercise 1.
   const warmupState = session.log.id !== undefined ? await getSessionWarmup(state.db, session.log.id) : null;
-  const warmupCard =
-    warmupState?.warmup
-      ? `
-      <div class="card warmup-opener" data-workout-warmup>
-        <div class="row-between">
-          <div>
-            <span class="badge soft">Warm-up · before Exercise 1</span>
-            <h3 style="margin-top:6px">${escapeHtml(warmupState.warmup.equipment_name)} · ${warmupState.warmup.minutes} min</h3>
-            <div class="param-key">Easy pace to raise your heart rate and loosen up. Not counted as cardio.</div>
-          </div>
-          ${
-            warmupState.done
-              ? '<span class="badge ok" data-warmup-done>✓ Warm-up done</span>'
-              : `<button class="btn small primary" data-action="complete-warmup" data-log-id="${session.log.id}">Mark Warm-up Done</button>`
-          }
-        </div>
-      </div>
-    `
-      : "";
+  const warmupCard = warmupState?.warmup
+    ? compactSessionRow({
+        attrs: "data-workout-warmup",
+        iconName: "flame",
+        title: `${warmupState.warmup.equipment_name} · ${warmupState.warmup.minutes} min`,
+        sub: warmupState.done ? "✓ Warm-up done" : "Warm-up at an easy pace, not counted as cardio",
+        done: warmupState.done,
+        label: warmupState.done ? "Warm-up done" : "Mark Warm-up Done",
+        action: "complete-warmup",
+        logId: session.log.id
+      })
+    : "";
 
   const cardioState = session.log.id !== undefined ? await getSessionCardio(state.db, session.log.id) : null;
   const cardioCard = cardioState?.cardio
-    ? `
-      <div class="card" data-workout-cardio>
-        <div class="row-between">
-          <div>
-            <span class="badge soft">Cardio</span>
-            <h3 style="margin-top:6px">${escapeHtml(cardioState.cardio.equipment_name)} · ${cardioState.cardio.minutes} min</h3>
-            <div class="param-key">${escapeHtml(cardioState.cardio.effort)} effort</div>
-          </div>
-          ${
-            cardioState.done
-              ? '<span class="badge ok">✓ Cardio done</span>'
-              : `<button class="btn small primary" data-action="complete-cardio" data-log-id="${session.log.id}">Mark Cardio Done</button>`
-          }
-        </div>
-      </div>
-    `
+    ? compactSessionRow({
+        attrs: "data-workout-cardio",
+        iconName: "heart",
+        title: `${cardioState.cardio.equipment_name} · ${cardioState.cardio.minutes} min`,
+        sub: cardioState.done ? "✓ Cardio done" : `Cardio at ${cardioState.cardio.effort} effort`,
+        done: cardioState.done,
+        label: cardioState.done ? "Cardio done" : "Mark Cardio Done",
+        action: "complete-cardio",
+        logId: session.log.id
+      })
     : "";
 
   const movementCards: string[] = [];
@@ -79,43 +94,39 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
       ? `Last time (${lastRec.date}): ${lastRec.load_basis === "bodyweight" ? "BW" : `${lastRec.top_load} lb`}`
       : "No prior history";
 
+    const mainBasis: LoadBasis = (sets.find((s) => s.set_type !== "warmup") ?? sets[0])?.load_basis ?? "total";
     const setsHtml = sets
       .map((s) => {
+        const isWarmup = s.set_type === "warmup";
         const painSection = s.pain_flag
           ? `
           <div class="pain-row">
-            <span class="badge rigid">Pain Flagged (Sticky)</span>
-            <label class="param-key">1–10 Feel-Good (9–10 clears):
-              <input type="number" min="1" max="10" step="1" value="${s.pain_rating ?? 5}" data-set-pain-rating="${s.client_uuid}" style="width:68px;min-height:36px" />
-            </label>
+            <span class="param-key"><strong>Pain flagged.</strong> Stays until you rate this area 9 or 10.</span>
+            ${ratingRadioStrip(`pain-${s.client_uuid}`, s.pain_rating ?? 5, `Set ${s.set_number} feel-good rating`, `data-set-pain-rating="${s.client_uuid}"`)}
           </div>
         `
           : "";
 
         return `
-          <div class="set-row ${s.completed ? "set-done" : ""}" data-set-uuid="${s.client_uuid}">
-            <div class="set-top">
-              <strong>Set ${s.set_number}</strong>
-              ${
-                s.set_type === "warmup"
-                  ? `<span class="badge soft" data-set-type="warmup">Warm-up</span> <span class="param-key">${s.load_basis}</span>`
-                  : `<span class="param-key" data-set-type="${s.set_type}">${s.set_type === "working" ? "Working" : s.set_type === "backoff" ? "Back-off" : escapeHtml(s.set_type)} · ${s.load_basis}</span>`
-              }
-              ${prBadges.prSetUuids.has(s.client_uuid) ? '<span class="pr-pill" data-pr-badge title="Beat a previous best">PR</span>' : ""}
-              <button class="btn small ${s.completed ? "" : "primary"}" data-action="save-set" data-uuid="${s.client_uuid}" data-mov-id="${movement.id}">
-                ${s.completed ? "✓ Update" : "Done"}
-              </button>
-            </div>
+          <div class="set-row ${s.completed ? "set-done" : ""} ${isWarmup ? "set-warmup" : ""}" data-set-uuid="${s.client_uuid}">
             <div class="set-inputs">
-              <label>Load
-                <input type="number" step="0.5" min="0" value="${s.load}" data-set-load="${s.client_uuid}" />
-              </label>
-              <label>Reps
-                <input type="number" step="1" min="0" max="100" value="${s.reps}" data-set-reps="${s.client_uuid}" />
-              </label>
-              <label>RPE
-                <select data-set-rpe="${s.client_uuid}" aria-label="RPE (1-10)">${renderRpeOptions(s.rpe)}</select>
-              </label>
+              <span class="set-num" aria-label="Set ${s.set_number}">${s.set_number}</span>
+              <input type="number" inputmode="decimal" step="0.5" min="0" value="${s.load}" data-set-load="${s.client_uuid}" aria-label="Set ${s.set_number} load" />
+              <input type="number" inputmode="numeric" step="1" min="0" max="100" value="${s.reps}" data-set-reps="${s.client_uuid}" aria-label="Set ${s.set_number} reps" />
+              <select data-set-rpe="${s.client_uuid}" aria-label="Set ${s.set_number} RPE, 1 to 10">${renderRpeOptions(s.rpe)}</select>
+              ${checkButton(
+                s.completed,
+                s.completed ? `Update set ${s.set_number}` : `Mark set ${s.set_number} done`,
+                `data-action="save-set" data-uuid="${s.client_uuid}" data-mov-id="${movement.id}"`
+              )}
+            </div>
+            <div class="set-meta">
+              <span class="param-key" data-set-type="${s.set_type}">${
+                isWarmup ? "Warm-up" : s.set_type === "working" ? "Working" : s.set_type === "backoff" ? "Back-off" : escapeHtml(s.set_type)
+              }</span>
+              ${s.load_basis !== mainBasis ? `<span class="param-key">${LOAD_BASIS_LABELS[s.load_basis]}</span>` : ""}
+              ${prBadges.prSetUuids.has(s.client_uuid) ? '<span class="pr-pill" data-pr-badge title="Beat a previous best">PR</span>' : ""}
+              <span class="set-hint" aria-live="polite">Tap ✓ to save</span>
               <label class="toggle-wrap">
                 <input type="checkbox" ${s.pain_flag ? "checked" : ""} data-set-pain="${s.client_uuid}" />
                 <span>Pain</span>
@@ -127,6 +138,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
       })
       .join("");
 
+    const openForm = state.movementForm?.movementId === movement.id ? state.movementForm?.kind : null;
     const expanded = movement.id === expandedId;
     const progress = movementProgress(item);
     const targetSummary = `${sets.length} set${sets.length === 1 ? "" : "s"}${
@@ -155,66 +167,69 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
             <span class="accordion-title">
               <span class="accordion-name">${movement.exercise_order}. ${escapeHtml(movement.movement_name)}</span>
               <span class="param-key accordion-target">${escapeHtml(targetSummary)}</span>
+              <span class="set-dots" aria-hidden="true">${sets
+                .map((s) => `<i class="${s.set_type === "warmup" ? "warm " : ""}${s.completed ? "done" : ""}"></i>`)
+                .join("")}</span>
             </span>
             <span class="accordion-status">
               <span class="badge ${progress.done && !movement.skipped ? "ok" : "soft"}" data-sets-progress>${escapeHtml(
                 progress.label
               )}</span>
               ${movement.too_easy ? '<span class="badge override">Too Easy</span>' : ""}
-              <span class="accordion-chevron" aria-hidden="true">${expanded ? "▾" : "▸"}</span>
+              ${icon("chevron", "row-chevron")}
             </span>
           </button>
         </h3>
         <div class="accordion-panel" id="${panelId}" role="region" aria-labelledby="${headerId}" ${expanded ? "" : "hidden"}>
-        <div class="row-between accordion-detail">
+        <div class="card-head accordion-detail">
           <div>
-            <div class="param-key">${escapeHtml(lastHint)}${
-              prescribed
-                ? ` · Target: ${prescribed.rep_min}–${prescribed.rep_max} reps @ RPE ${formatRpe(prescribed.rpe_target)}`
-                : ""
-            }</div>
+            <div class="param-key">${escapeHtml(lastHint)}</div>
             ${
               movement.substituted_for_key
                 ? `<div class="param-key">Substituted for: ${escapeHtml(movement.substituted_for_key)}</div>`
                 : ""
             }
+            ${
+              movement.pain_flag_area
+                ? `<div class="param-key">Pain area: ${escapeHtml(BODY_AREA_LABELS[movement.pain_flag_area as BodyArea] ?? movement.pain_flag_area)}${
+                    movement.pain_rating ? ` · ${movement.pain_rating}/10` : ""
+                  }</div>`
+                : ""
+            }
           </div>
-          <div class="badges">
-            ${movement.skipped ? '<span class="badge">Skipped</span>' : ""}
-          </div>
+          ${overflowMenu(`movement-${movement.id}`, `Options for ${movement.movement_name}`, [
+            { label: movement.too_easy ? "Unmark Too Easy" : "Too Easy", action: "toggle-too-easy", data: { "mov-id": movement.id } },
+            { label: movement.skipped ? "Unskip" : "Skip", action: "toggle-skip", data: { "mov-id": movement.id } },
+            { label: "Substitute", action: "open-movement-form", data: { "mov-id": movement.id, kind: "substitute" } },
+            { label: "Log Pain Area", action: "open-movement-form", data: { "mov-id": movement.id, kind: "pain" } }
+          ])}
         </div>
 
-        <div class="sets-stack">${setsHtml}</div>
+        <form data-form="substitute-mov" data-mov-id="${movement.id}" class="mov-form" ${openForm === "substitute" ? "" : "hidden"}>
+          <input type="text" name="substitute_name" required placeholder="Replacement movement" aria-label="Replacement movement name" />
+          <button type="submit" class="btn small primary">Substitute</button>
+          <button type="button" class="btn small" data-action="close-movement-form">Cancel</button>
+        </form>
+        <form data-form="mov-pain" data-mov-id="${movement.id}" class="mov-form" ${openForm === "pain" ? "" : "hidden"}>
+          <select name="pain_flag_area" aria-label="Pain area">
+            <option value="">Body area…</option>
+            ${BODY_AREAS.map(
+              (a) =>
+                `<option value="${a}" ${movement.pain_flag_area === a ? "selected" : ""}>${escapeHtml(
+                  BODY_AREA_LABELS[a]
+                )}</option>`
+            ).join("")}
+          </select>
+          ${ratingRadioStrip("pain_rating", movement.pain_rating, "How the area feels, 1 worst to 10 fully recovered")}
+          <span class="param-key" style="width:100%">1 = worst, 10 = fully recovered</span>
+          <button type="submit" class="btn small primary">Save Pain</button>
+          <button type="button" class="btn small" data-action="close-movement-form">Cancel</button>
+        </form>
 
-        <div class="btn-row" style="margin-top:10px">
-          <button class="btn small" data-action="toggle-too-easy" data-mov-id="${movement.id}">${
-            movement.too_easy ? "Unmark Too Easy" : "Too Easy"
-          }</button>
-          <button class="btn small" data-action="toggle-skip" data-mov-id="${movement.id}">${
-            movement.skipped ? "Unskip" : "Skip"
-          }</button>
+        <div class="set-inputs set-columns" aria-hidden="true">
+          <span></span><span>${mainBasis === "total" ? "Load" : LOAD_BASIS_LABELS[mainBasis]}</span><span>Reps</span><span>RPE</span><span></span>
         </div>
-
-        <details>
-          <summary>Substitute / Movement Pain Area</summary>
-          <form data-form="substitute-mov" data-mov-id="${movement.id}" class="btn-row" style="margin-top:8px">
-            <input type="text" name="substitute_name" placeholder="Replacement movement name" style="flex:1" />
-            <button type="submit" class="btn small">Substitute</button>
-          </form>
-          <form data-form="mov-pain" data-mov-id="${movement.id}" class="btn-row" style="margin-top:8px">
-            <select name="pain_flag_area">
-              <option value="">Body area…</option>
-              ${BODY_AREAS.map(
-                (a) =>
-                  `<option value="${a}" ${movement.pain_flag_area === a ? "selected" : ""}>${escapeHtml(
-                    BODY_AREA_LABELS[a]
-                  )}</option>`
-              ).join("")}
-            </select>
-            <input type="number" name="pain_rating" min="1" max="10" step="1" value="${movement.pain_rating ?? ""}" placeholder="1-10" style="width:84px" />
-            <button type="submit" class="btn small">Save Pain</button>
-          </form>
-        </details>
+        <div class="sets-stack" style="margin-top:4px">${setsHtml}</div>
         ${nextHtml}
         </div>
       </article>
@@ -230,7 +245,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
         </label>
         <label>Load basis
           <select name="load_basis">
-            ${LOAD_BASES.map((b) => `<option value="${b}">${b}</option>`).join("")}
+            ${LOAD_BASES.map((b) => `<option value="${b}">${LOAD_BASIS_LABELS[b]}</option>`).join("")}
           </select>
         </label>
         <label>Sets
@@ -260,11 +275,11 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
               ${STOP_REASONS.map((r) => `<option value="${r}">${r}</option>`).join("")}
             </select>
           </label>
-          <label>Session RPE (1–10, optional)
-            <select name="session_rpe" aria-label="Session RPE (1-10, optional)">${renderRpeOptions(null, { optional: true })}</select>
+          <label>Session RPE
+            <select name="session_rpe" aria-label="Session RPE, 1 to 10">${renderRpeOptions(null, { optional: true })}</select>
           </label>
-          <label style="grid-column:1/-1">Notes (optional)
-            <input type="text" name="notes" placeholder="How did it feel?" />
+          <label style="grid-column:1/-1">Notes
+            <input type="text" name="notes" placeholder="Optional: how did it feel?" />
           </label>
         </div>
         <div class="btn-row">
@@ -277,28 +292,29 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
       <form class="card" data-form="finish-workout" data-early="0">
         <h2>Finish Workout</h2>
         <div class="form-grid">
-          <label>Session RPE (1–10, optional)
-            <select name="session_rpe" aria-label="Session RPE (1-10, optional)">${renderRpeOptions(null, { optional: true })}</select>
+          <label>Session RPE
+            <select name="session_rpe" aria-label="Session RPE, 1 to 10">${renderRpeOptions(null, { optional: true })}</select>
           </label>
-          <label>Notes (optional)
-            <input type="text" name="notes" placeholder="Session notes…" />
+          <label>Notes
+            <input type="text" name="notes" placeholder="Optional session notes" />
           </label>
         </div>
         <div class="btn-row">
           <button type="submit" class="btn primary big-cta">End Workout &amp; Save</button>
-          <button type="button" class="btn danger" data-action="open-stop-early">Stop Early</button>
         </div>
+        <button type="button" class="link-btn" data-action="open-stop-early">Stop Early</button>
       </form>
     `;
 
+  const total = session.movements.length;
+  const doneCount = session.movements.filter(isMovementComplete).length;
+
   return `
-    <div class="card">
-      <div class="row-between">
-        <div>
-          <span class="badge soft">${escapeHtml(session.log.kind)} · ${escapeHtml(session.log.date)}</span>
-          <h2 style="margin-top:6px">Live Workout Logging</h2>
-        </div>
-      </div>
+    <div class="workout-line" data-workout-progress>
+      ${brandMark("sm")}
+      <span><strong>${escapeHtml(session.log.kind)}</strong> <span class="muted">${escapeHtml(formatFriendlyDate(session.log.date))}</span></span>
+      <span class="muted">${doneCount} of ${total} exercise${total === 1 ? "" : "s"} done</span>
+      <div class="progress-track" aria-hidden="true"><div class="progress-fill" style="width:${total === 0 ? 0 : Math.round((doneCount / total) * 100)}%"></div></div>
     </div>
     ${warmupCard}
     ${movementCards.join("")}
@@ -308,21 +324,29 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
   `;
 }
 
-/** CL-24 / CL-25: compact rest timer rendered inside the sticky app header. */
+/** Dash offset for the countdown ring: 0 is a full ring, 100 is empty. */
+export function restRingOffset(remainingSec: number, totalSec: number): number {
+  if (totalSec <= 0) return 100;
+  return Math.round((1 - Math.min(1, Math.max(0, remainingSec / totalSec))) * 1000) / 10;
+}
+
+/** CL-24 / CL-25: floating glass rest timer attached to the sticky app header. */
 export function renderRestTimerBar(state: AppState): string {
   const t = state.restTimer;
   const session = state.activeSession;
   const current = session?.movements.find((m) => m.movement.id === t.movementId);
-  const label = current ? escapeHtml(current.movement.movement_name) : "Rest";
+  const label = current ? escapeHtml(current.movement.movement_name) : "Current set";
   return `
-    <div class="rest-timer-bar" data-rest-timer>
-      <div class="rest-timer-main">
-        <div class="rest-timer-label">
-          <span class="param-key">Rest Timer</span>
-          <span class="rest-timer-movement">${label}</span>
-        </div>
+    <div class="rest-timer-bar glass" data-rest-timer role="group" aria-label="Rest timer">
+      <div class="timer-ring">
+        <svg viewBox="0 0 60 60" aria-hidden="true">
+          <circle class="ring-track" cx="30" cy="30" r="27"/>
+          <circle class="ring-fill" cx="30" cy="30" r="27" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${restRingOffset(t.remainingSec, t.totalSec)}" data-rest-ring/>
+        </svg>
         <div class="timer-display">${formatRestTime(t.remainingSec)}</div>
       </div>
+      <div>
+      <span class="rest-timer-title">Rest · <span class="rest-timer-movement">${label}</span></span>
       <div class="rest-timer-controls">
         <button class="btn small primary" data-action="timer-toggle">${t.running ? "Pause" : "Start"}</button>
         <button class="btn small" data-action="timer-adjust" data-delta="-15" aria-label="Subtract 15 seconds">−15s</button>
@@ -330,6 +354,7 @@ export function renderRestTimerBar(state: AppState): string {
         <button class="btn small" data-action="timer-reset" title="Reset to prescribed rest">Reset ${formatRestTime(
           t.prescribedSec
         )}</button>
+      </div>
       </div>
     </div>
   `;

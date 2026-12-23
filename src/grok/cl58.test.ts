@@ -250,7 +250,7 @@ describe("CL-58 required initial warm-up opener on major workout days", () => {
     expect(html).toContain("Mark Warm-up Done");
     expect(html.indexOf("data-workout-warmup")).toBeLessThan(html.indexOf("Dumbbell Bench Press"));
     expect(html).toContain('data-set-type="warmup">Warm-up<');
-    expect(html).toContain(">Working ·");
+    expect(html).toContain('data-set-type="working">Working<');
     expect(html).not.toContain(">warmup ·");
 
     await markSessionWarmupDone(d, session.log.id!);

@@ -103,7 +103,7 @@ import { combineHeightFeetInches, formatShortDate, parseLayout, type ProfileDraf
 import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/profileInteractions.ts";
 import { wireSplitSelector } from "./ui/profileForm.ts";
 import { parsePriorityOrder } from "./onboarding/goals.ts";
-import { renderRestTimerBar, renderWorkoutView } from "./ui/workoutView.ts";
+import { renderRestTimerBar, renderWorkoutView, restRingOffset } from "./ui/workoutView.ts";
 import {
   REST_ADJUST_STEP_SEC,
   adjustRestTimer,
@@ -399,7 +399,10 @@ function refreshRestTimerBar(root: HTMLDivElement, state: AppState): void {
   if (disp) disp.textContent = formatRestTime(t.remainingSec);
   const label = bar.querySelector<HTMLElement>(".rest-timer-movement");
   const current = state.activeSession?.movements.find((m) => m.movement.id === t.movementId);
-  if (label) label.textContent = current?.movement.movement_name ?? "Rest";
+  if (label) label.textContent = current?.movement.movement_name ?? "Current set";
+  bar
+    .querySelector("[data-rest-ring]")
+    ?.setAttribute("stroke-dashoffset", String(restRingOffset(t.remainingSec, t.totalSec)));
   const reset = bar.querySelector<HTMLElement>('[data-action="timer-reset"]');
   if (reset) reset.textContent = "Reset " + formatRestTime(t.prescribedSec);
   const toggle = bar.querySelector<HTMLElement>('[data-action="timer-toggle"]');
@@ -868,12 +871,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         if (state.restTimer.remainingSec === 0) {
           stopTimer(state);
         }
-        const disp = root.querySelector<HTMLElement>(".timer-display");
-        if (disp) {
-          const m = Math.floor(state.restTimer.remainingSec / 60);
-          const s = state.restTimer.remainingSec % 60;
-          disp.textContent = `${m}:${String(s).padStart(2, "0")}`;
-        }
+        refreshRestTimerBar(root, state);
       }, 1000);
     }
     void render(root, state);
@@ -974,7 +972,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       const repsEl = root.querySelector<HTMLInputElement>(`[data-set-reps="${uuid}"]`);
       const rpeEl = root.querySelector<HTMLSelectElement>(`[data-set-rpe="${uuid}"]`);
       const painEl = root.querySelector<HTMLInputElement>(`[data-set-pain="${uuid}"]`);
-      const painRatingEl = root.querySelector<HTMLInputElement>(`[data-set-pain-rating="${uuid}"]`);
+      const painRatingEl = root.querySelector<HTMLInputElement>(`[data-set-pain-rating="${uuid}"]:checked`);
 
       const painChecked = painEl?.checked ?? false;
       const painRating = painRatingEl
@@ -995,6 +993,33 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
 
       state.activeSession = await loadWorkoutSession(state.db, state.activeSession.log.id!);
       await render(root, state);
+    });
+  });
+
+  // P21: edits to an already logged set need another tap on its check button, so say so.
+  root.querySelectorAll<HTMLElement>(".set-row.set-done").forEach((row) => {
+    row.addEventListener("input", (ev) => {
+      if (!(ev.target as HTMLElement).matches("select[data-set-rpe]")) row.classList.add("needs-save");
+    });
+  });
+
+  // P22: Substitute and Log Pain Area open their form in place, keeping unsaved set edits.
+  root.querySelectorAll<HTMLButtonElement>('[data-action="open-movement-form"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const kind = btn.dataset.kind === "pain" ? "pain" : "substitute";
+      state.movementForm = { movementId: Number(btn.dataset.movId), kind };
+      const card = btn.closest<HTMLElement>("[data-movement-card]");
+      card?.querySelectorAll<HTMLFormElement>(".mov-form").forEach((form) => {
+        form.hidden = form.dataset.form !== (kind === "pain" ? "mov-pain" : "substitute-mov");
+        if (!form.hidden) form.querySelector<HTMLElement>("input, select")?.focus();
+      });
+    });
+  });
+  root.querySelectorAll<HTMLButtonElement>('[data-action="close-movement-form"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.movementForm = null;
+      const form = btn.closest<HTMLFormElement>(".mov-form");
+      if (form) form.hidden = true;
     });
   });
 
@@ -1035,6 +1060,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       const subName = String(fd.get("substitute_name") ?? "").trim();
       if (!subName) return;
       await updateLoggedMovement(state.db, movId, { substitute_name: subName });
+      state.movementForm = null;
       state.activeSession = await loadWorkoutSession(state.db, state.activeSession.log.id!);
       // CL-23: logging or editing inside a movement keeps it expanded.
       expandAccordionMovement(state.workoutAccordion, state.activeSession, movId);
@@ -1056,6 +1082,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         pain_rating: rating,
         explicitClearPain: rating !== null && rating >= 9
       });
+      state.movementForm = null;
       state.activeSession = await loadWorkoutSession(state.db, state.activeSession.log.id!);
       // CL-23: logging or editing inside a movement keeps it expanded.
       expandAccordionMovement(state.workoutAccordion, state.activeSession, movId);
@@ -1406,6 +1433,10 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         calibrationReturnToOnboarding: false,
         resetConfirmOpen: false,
         settingsSubmenu: "menu",
+        movementForm: null,
+        injuryFormOpen: false,
+        dayOverrideFormOpen: false,
+        humeEditorOpen: false,
         profileDraft: null,
         profileError: null,
         equipmentPresetMessage: null,

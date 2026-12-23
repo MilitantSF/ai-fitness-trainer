@@ -157,8 +157,8 @@ describe("CL-61 whole-number integer RPE (1-10) everywhere", () => {
     expect(html).not.toMatch(/RPE \d+\.\d/);
   });
 
-  it("main.ts saves the set RPE select on change to IndexedDB", () => {
-    const src = readFileSync(new URL("../main.ts", import.meta.url), "utf8");
+  it("the workout handlers save the set RPE select on change to IndexedDB", () => {
+    const src = readFileSync(new URL("../ui/handlers/workoutHandlers.ts", import.meta.url), "utf8");
     expect(src).toMatch(/querySelectorAll<HTMLSelectElement>\("select\[data-set-rpe\]"\)/);
     const block = src.slice(src.indexOf('select[data-set-rpe]'));
     expect(block.slice(0, 1200)).toContain('addEventListener("change"');

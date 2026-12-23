@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { FitnessDb } from "../db/client.ts";
@@ -26,6 +26,10 @@ import { renderRestTimerBar, renderWorkoutView, restRingOffset } from "./workout
 const MON = "2026-12-14";
 const SAT = "2026-12-19";
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const handlerFiles = () =>
+  readdirSync(new URL("../ui/handlers/", import.meta.url))
+    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
+    .map((f) => `../ui/handlers/${f}`);
 
 let db: FitnessDb | null = null;
 afterEach(() => {
@@ -382,7 +386,7 @@ describe("Phase 3.5 Settings and Onboarding", () => {
 
 describe("Phase 3.5 shell rules", () => {
   const css = read("../styles.css");
-  const main = read("../main.ts");
+  const main = ["../main.ts", ...handlerFiles()].map(read).join("\n");
 
   it("limits glass to the functional layer with solid and reduced-motion fallbacks", () => {
     expect(css).toMatch(/prefers-reduced-transparency: reduce/);

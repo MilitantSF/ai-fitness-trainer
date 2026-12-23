@@ -15,6 +15,7 @@ import { buildGrokRequestPayload, type GrokRequestPayload } from "./requestBuild
 import { validateGrokResponse } from "./validators.ts";
 import type { GrokResponsePayload } from "./config.ts";
 import { renderHomeView } from "../ui/homeView.ts";
+import { formatFriendlyDate } from "../ui/state.ts";
 import type { AppState } from "../ui/state.ts";
 import { createRestTimerState } from "../ui/restTimer.ts";
 import { createWorkoutAccordionState } from "../ui/workoutAccordion.ts";
@@ -181,7 +182,7 @@ describe("CL-51 — rest-day UX and optional stretching sessions", () => {
     expect(fx.payload.exercises).toHaveLength(0);
     const html = await renderHomeView(await makeState(d));
     expect(html).toContain("Rest Day · ");
-    expect(html).toContain("Fixture Mode");
+    expect(html).not.toContain("Fixture Mode");
     expect(html).not.toContain("Training Day ·");
     expect(html).not.toContain("Start Today's Workout");
     expect(html).toContain('data-action="generate-stretching-session"');
@@ -195,7 +196,7 @@ describe("CL-51 — rest-day UX and optional stretching sessions", () => {
     const fx = await getOrCreateDailyFixturePlan(d, MON);
     expect(fx.payload.exercises.length).toBeGreaterThan(0);
     const html = await renderHomeView(await makeState(d));
-    expect(html).toContain("Training Day · " + MON);
+    expect(html).toContain("Training Day · " + formatFriendlyDate(MON));
     expect(html).toContain("Start Today's Workout");
     expect(html).not.toContain("Generate Stretching Session");
   });
@@ -213,7 +214,7 @@ describe("CL-51 — rest-day UX and optional stretching sessions", () => {
     expect(again.payload.session_type).toBe("mobility");
 
     const html = await renderHomeView(await makeState(d));
-    expect(html).toContain("Mobility &amp; Stretching · " + SAT);
+    expect(html).toContain("Mobility &amp; Stretching · " + formatFriendlyDate(SAT));
     expect(html).toContain("Start Stretching Session");
     expect(html).not.toContain("Start Today's Workout");
     expect(html).not.toContain("Generate Stretching Session");

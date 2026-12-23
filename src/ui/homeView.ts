@@ -19,9 +19,12 @@ import {
   listPendingAdvisoryFlags
 } from "../grok/planEngine.ts";
 import { getLatestHumeEntry, shouldShowWeeklyHumePrompt } from "../data/hume.ts";
-import { computeSevenDayTrendsAndReadings } from "../data/trends.ts";
+import { computeSevenDayTrendsAndReadings, type NumericTrendSeries } from "../data/trends.ts";
 import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
-import { escapeHtml, type AppState } from "./state.ts";
+import { deltaPill, sparkline, strengthDirection, strengthGauge, trendDelta } from "./charts.ts";
+import { bottomSheet, injuryRatingStrip, noticeRow, overflowMenu, statusChip, type NoticeOptions } from "./components.ts";
+import { icon } from "./icons.ts";
+import { escapeHtml, formatFriendlyDate, type AppState } from "./state.ts";
 
 export interface HeadsUpRow {
   rule: string;
@@ -77,6 +80,30 @@ export function buildHeadsUpRows(
   return rows;
 }
 
+/** Notices beyond this many fold away so today's workout stays near the top. */
+const VISIBLE_NOTICES = 3;
+
+function renderNoticesCard(notices: NoticeOptions[]): string {
+  if (notices.length === 0) return "";
+  const rows = notices.map(noticeRow);
+  const hidden = rows.slice(VISIBLE_NOTICES);
+  return `
+    <section class="card notices-card" data-notices>
+      <h3>Notices</h3>
+      ${rows.slice(0, VISIBLE_NOTICES).join("")}
+      ${
+        hidden.length > 0
+          ? `<details class="notices-more" data-persist-open="notices-more"><summary>${hidden.length} more</summary>${hidden.join("")}</details>`
+          : ""
+      }
+    </section>
+  `;
+}
+
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
 export async function renderHomeView(state: AppState): Promise<string> {
   const dayStatus = await getDayBoundaryStatus(state.db);
   const { planRecord, payload, mode: appMode, needsLiveGeneration } = await getTodayPlanForHome(
@@ -125,58 +152,45 @@ export async function renderHomeView(state: AppState): Promise<string> {
       .map((l) => l.date)
   );
 
-  // Pending end-of-workout export banner (§4.5, §5.4)
-  const pendingExportBanner = state.pendingWorkoutExport
-    ? `
-      <div class="banner ok" role="status">
-        <div class="banner-row">
-          <strong>Workout saved. Export backup?</strong>
-          <button class="btn small primary" data-action="export-pending-backup">Export</button>
-        </div>
-        <p>Keep an off-device copy in Files. Dismissing keeps your workout saved locally.</p>
-      </div>
-    `
-    : "";
+  // Phase 3.5: every Home notice becomes one compact row in a single Notices card.
+  const notices: NoticeOptions[] = [];
+
+  // Pending end-of-workout export (§4.5, §5.4)
+  if (state.pendingWorkoutExport) {
+    notices.push({
+      level: "ok",
+      key: "export",
+      title: "Workout saved. Export backup?",
+      detail: "Keep an off-device copy in Files. Your workout stays saved on this phone either way.",
+      actions: '<button class="btn small primary" data-action="export-pending-backup">Export</button>'
+    });
+  }
 
   // 24h Day Boundary Rollover prompt (§3.4)
-  const rolloverBanner =
-    dayStatus.shouldPromptRollover || state.inProgressRolloverConfirm
-      ? `
-      <div class="banner warn" role="status">
-        <div class="banner-row">
-          <strong>Training day ${escapeHtml(dayStatus.currentTrainingDay)} has been open ${dayStatus.hoursElapsed}h</strong>
-          <button class="btn small primary" data-action="rollover-day" data-confirm="${
-            dayStatus.hasInProgressWorkout ? "1" : "0"
-          }">${dayStatus.hasInProgressWorkout ? "Confirm New Day" : "Start New Day"}</button>
-        </div>
-        ${
-          dayStatus.hasInProgressWorkout
-            ? "<p>A workout is currently in progress. Starting a new day will NOT close your active workout.</p>"
-            : "<p>Roll over to a new 24-hour training day whenever you are ready.</p>"
-        }
-      </div>
-    `
-      : "";
+  if (dayStatus.shouldPromptRollover || state.inProgressRolloverConfirm) {
+    notices.push({
+      level: "warn",
+      key: "rollover",
+      title: `${formatFriendlyDate(dayStatus.currentTrainingDay)} has been open ${dayStatus.hoursElapsed}h`,
+      detail: dayStatus.hasInProgressWorkout
+        ? "A workout is in progress. Starting a new day will not close your active workout."
+        : "Roll over to a new 24-hour training day whenever you are ready.",
+      actions: `<button class="btn small primary" data-action="rollover-day" data-confirm="${
+        dayStatus.hasInProgressWorkout ? "1" : "0"
+      }">${dayStatus.hasInProgressWorkout ? "Confirm New Day" : "Start New Day"}</button>`
+    });
+  }
 
-  // Pain -> Injury suggestion banner (§4.5)
-  const suggestionBanner =
-    painSuggestions.length > 0
-      ? `
-      <div class="banner warn">
-        <strong>Repeated pain reports detected</strong>
-        ${painSuggestions
-          .map(
-            (s) => `
-            <div class="banner-row" style="margin-top:4px">
-              <span>${escapeHtml(BODY_AREA_LABELS[s.body_area])}: ${s.report_count} reports in window</span>
-              <button class="btn small" data-action="accept-pain-injury" data-area="${s.body_area}">Add Injury Flag</button>
-            </div>
-          `
-          )
-          .join("")}
-      </div>
-    `
-      : "";
+  // Pain -> Injury suggestions (§4.5)
+  for (const s of painSuggestions) {
+    notices.push({
+      level: "warn",
+      key: `pain-${s.body_area}`,
+      title: `Repeated pain: ${BODY_AREA_LABELS[s.body_area]}`,
+      detail: `${s.report_count} recent pain reports for this area. Adding an injury flag lets your trainer plan around it.`,
+      actions: `<button class="btn small" data-action="accept-pain-injury" data-area="${s.body_area}">Add Injury</button>`
+    });
+  }
 
   // Pre-workout injury re-rating prompt (§4.0, §4.4, §4.6)
   const preWorkoutInjuryCard =
@@ -184,7 +198,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
       ? `
       <div class="card">
         <h2>Pre-Workout Injury Check</h2>
-        <p>Rate how each flagged area feels today (1 = worst, 10 = fully recovered). <strong>9 or 10 will clear injury.</strong></p>
+        <p class="card-helper">1 = worst, 10 = recovered. 9 or 10 clears it.</p>
         ${flaggedInjuries
           .map(
             (inj) => `
@@ -193,13 +207,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
                 <strong>${escapeHtml(BODY_AREA_LABELS[inj.body_area])}</strong>
                 <span class="badge">${inj.severity} · ${inj.status}</span>
               </div>
-              <div class="rating-strip" role="group" aria-label="Rate ${escapeHtml(BODY_AREA_LABELS[inj.body_area])}">
-                ${Array.from({ length: 10 }, (_, idx) => {
-                  const score = idx + 1;
-                  const cls = score >= 9 ? "clear-score" : score >= 7 ? "mod-score" : "";
-                  return `<button class="rate-btn ${cls}" data-action="rate-injury" data-id="${inj.id}" data-score="${score}" data-ctx="pre_workout">${score}</button>`;
-                }).join("")}
-              </div>
+              ${injuryRatingStrip(inj.id, BODY_AREA_LABELS[inj.body_area])}
             </div>
           `
           )
@@ -217,11 +225,11 @@ export async function renderHomeView(state: AppState): Promise<string> {
           const isDone = completedDates.has(d.date);
           const isPlanned = d.day_kind !== "rest";
           return `
-            <div class="cal-day ${isToday ? "today" : ""}">
+            <div class="cal-day ${isToday ? "today" : ""}"${isToday ? ' aria-current="date"' : ""}>
               <span class="cal-wd">${d.weekday.toUpperCase()}</span>
-              <span class="cal-mark ${isDone ? "done" : isPlanned ? "dot" : ""}">${
-                isDone ? "✓" : isPlanned ? "•" : "–"
-              }</span>
+              <span class="cal-mark ${isDone ? "done" : isPlanned ? "dot" : "rest"}" role="img" aria-label="${
+                isDone ? "Completed" : isPlanned ? "Planned" : "Rest"
+              }">${isDone ? icon("checkCircle") : isPlanned ? "" : icon("minus")}</span>
             </div>
           `;
         })
@@ -237,7 +245,6 @@ export async function renderHomeView(state: AppState): Promise<string> {
   const isStretchSession = !isRestDay && isStretchingSessionPayload(payload);
   const isScheduledRest =
     skeleton.find((d) => d.date === dayStatus.currentTrainingDay)?.day_kind === "rest";
-  const modeLabel = appMode === "live" ? "Live AI" : "Fixture Mode";
   const heroBadge = isRestDay
     ? "Rest Day"
     : isStretchSession
@@ -247,39 +254,39 @@ export async function renderHomeView(state: AppState): Promise<string> {
   const exerciseSummary = payload.exercises
     .map(
       (ex) => `
-      <li class="summary-ex">
-        <span><strong>${escapeHtml(ex.movement_name)}</strong></span>
-        <span class="param-key">${(() => {
-          const workingSets = ex.sets.filter((st) => st.set_type !== "warmup");
-          const ref = workingSets[0] ?? ex.sets[0];
-          const warm = ex.sets.length - workingSets.length;
-          return `${workingSets.length || ex.sets.length}×${ref?.rep_min ?? 8}–${ref?.rep_max ?? 10} · ${
-            ex.load_basis === "bodyweight" ? "BW" : (ref?.load ?? 0) > 0 ? `${ref!.load} lb` : "choose load"
-          }${warm > 0 ? ` + ${warm} warm-up` : ""}`;
-        })()}</span>
+      <li class="summary-ex">${(() => {
+        const workingSets = ex.sets.filter((st) => st.set_type !== "warmup");
+        const ref = workingSets[0] ?? ex.sets[0];
+        const warm = workingSets.length > 0 ? ex.sets.length - workingSets.length : 0;
+        const load =
+          ex.load_basis === "bodyweight" ? "Bodyweight" : (ref?.load ?? 0) > 0 ? `${ref!.load} lb` : "Choose load";
+        return `
+          <span class="summary-name">${escapeHtml(ex.movement_name)}${
+            warm > 0 ? `<span class="summary-tag">+ ${warm} warm-up set${warm === 1 ? "" : "s"}</span>` : ""
+          }</span>
+          <span class="summary-sets">${workingSets.length || ex.sets.length} × ${ref?.rep_min ?? 8}–${ref?.rep_max ?? 10}</span>
+          <span class="summary-load">${load}</span>`;
+      })()}
       </li>
     `
     )
     .join("");
 
-  const fallbackDrawer = state.fallbackMenuOpen
-    ? `
-      <div class="card" style="border-color:var(--accent)">
-        <div class="row-between">
-          <h3>Other Workout Options</h3>
-          <button class="btn small" data-action="close-fallback-menu">Close</button>
-        </div>
+  const fallbackSheet = state.fallbackMenuOpen
+    ? bottomSheet({
+        id: "fallback",
+        title: "Other Workout Options",
+        closeAction: "close-fallback-menu",
+        body: `
         <p>Built strictly from your owned equipment and history. Never calls Grok.</p>
-        <div class="param-toolbar" style="margin-top:8px">
-          <label class="param-key">Slot:
-            <select data-action="change-fallback-slot">
-              ${FALLBACK_SLOTS.map(
-                (slot) =>
-                  `<option value="${slot}" ${state.fallbackSlot === slot ? "selected" : ""}>${slot}</option>`
-              ).join("")}
-            </select>
-          </label>
-        </div>
+        <label class="stacked-field" style="margin:0 0 10px">Workout type
+          <select data-action="change-fallback-slot">
+            ${FALLBACK_SLOTS.map(
+              (slot) =>
+                `<option value="${slot}" ${state.fallbackSlot === slot ? "selected" : ""}>${slot}</option>`
+            ).join("")}
+          </select>
+        </label>
         <div class="list-stack">
           ${state.fallbackCandidates
             .map(
@@ -295,62 +302,45 @@ export async function renderHomeView(state: AppState): Promise<string> {
             )
             .join("")}
         </div>
-      </div>
-    `
+      `
+      })
     : "";
 
+  // Phase 3: Fallback plan notice with Retry when the Grok call failed or was rejected
+  if (planRecord.state === "fallback") {
+    notices.push({
+      level: "warn",
+      key: "fallback",
+      title: "Fallback Workout Active",
+      detail: "Live AI plan was unavailable or rejected by guardrails. You can start this safe fallback right away or retry.",
+      actions: isScheduledRest
+        ? ""
+        : `<button type="button" class="btn small primary" data-action="generate-live-plan" ${state.grokBusy ? "disabled" : ""}>${
+            state.grokBusy ? "Retrying…" : "Retry"
+          }</button>`
+    });
+  }
 
-
-  // Phase 3: ZDR warning banner (dismissible; never blocks training)
-  const zdrBanner =
-    integrations.zdr_confirmed === false && !integrations.zdr_warning_dismissed
-      ? `
-      <div class="banner warn" role="status">
-        <div class="banner-row">
-          <strong>Zero Data Retention not confirmed</strong>
-          <button type="button" class="btn small" data-action="dismiss-zdr-warning">Dismiss</button>
-        </div>
-        <p>The last xAI response did not include a confirmed zero-data-retention header. Training is not blocked.</p>
-      </div>
-    `
-      : "";
-
-  // Phase 3: Fallback banner with Retry button when Grok call failed or was rejected
-  const fallbackPlanBanner =
-    planRecord.state === "fallback"
-      ? `
-      <div class="banner warn" role="status">
-        <div class="banner-row">
-          <strong>Fallback Workout Active</strong>
-          ${
-            isScheduledRest
-              ? ""
-              : `<button type="button" class="btn small primary" data-action="generate-live-plan" ${state.grokBusy ? "disabled" : ""}>${
-                  state.grokBusy ? "Retrying…" : "Retry Live Grok"
-                }</button>`
-          }
-        </div>
-        <p>Live AI plan was unavailable or rejected by guardrails. You can start this safe fallback right away or retry.</p>
-      </div>
-    `
-      : "";
+  // Phase 3: ZDR warning (dismissible; never blocks training)
+  if (integrations.zdr_confirmed === false && !integrations.zdr_warning_dismissed) {
+    notices.push({
+      level: "warn",
+      key: "zdr",
+      title: "Zero Data Retention not confirmed",
+      detail: "The last xAI response did not include a confirmed zero-data-retention header. Training is not blocked.",
+      actions: `<button type="button" class="icon-btn" data-action="dismiss-zdr-warning" aria-label="Dismiss">${icon("close")}</button>`
+    });
+  }
 
   // Phase 3 / CL-53: Advisory Flags ("Heads Up") card — plain-English, grouped, deduplicated.
   const flagRows = buildHeadsUpRows(advisoryFlags);
   const advisoryFlagsHtml =
     flagRows.length > 0
       ? `
-      <div class="card" data-heads-up>
-        <div class="banner-row">
-          <h3>Heads Up (${flagRows.length})</h3>
-          ${
-            flagRows.length >= 2
-              ? `<button type="button" class="btn small" data-action="ack-all-advisory-flags">Acknowledge All</button>`
-              : ""
-          }
-        </div>
+      <details class="card fold" data-heads-up data-persist-open="heads-up">
+        <summary><span>Heads Up</span><span class="fold-count">${flagRows.length}</span></summary>
         <p>Advisory notes from your guardrails. They never block your workout and are shared with Grok on the next call.</p>
-        <div class="list-stack" style="margin-top:8px">
+        <div class="list-stack">
           ${flagRows
             .map(
               (row) => `
@@ -365,20 +355,29 @@ export async function renderHomeView(state: AppState): Promise<string> {
             )
             .join("")}
         </div>
-      </div>
+        ${
+          flagRows.length >= 2
+            ? `<div class="btn-row"><button type="button" class="btn small" data-action="ack-all-advisory-flags">Acknowledge All</button></div>`
+            : ""
+        }
+      </details>
     `
       : "";
 
   // Phase 3: Pending Day-Count / Split Proposal card
   const proposalCardHtml = pendingProposal
     ? `
-      <div class="card" style="border-color:var(--accent)">
+      <div class="card" style="border-color:var(--accent-line)">
         <h3>Proposed Schedule Change</h3>
         <p>
           Grok recommends <strong>${pendingProposal.proposed_days_per_week} training days/week</strong>
           (${escapeHtml(pendingProposal.proposed_split_key)}) starting <strong>${escapeHtml(pendingProposal.proposed_start_date)}</strong>.
         </p>
-        ${pendingProposal.reason ? `<p class="param-key">${escapeHtml(pendingProposal.reason)}</p>` : ""}
+        ${
+          pendingProposal.reason
+            ? `<details class="fold" data-persist-open="proposal-why"><summary>Why?</summary><p>${escapeHtml(pendingProposal.reason)}</p></details>`
+            : ""
+        }
         <div class="btn-row" style="margin-top:10px">
           <button type="button" class="btn small primary" data-action="decide-proposal" data-id="${pendingProposal.id}" data-decision="approved">Approve</button>
           <button type="button" class="btn small" data-action="decide-proposal" data-id="${pendingProposal.id}" data-decision="declined">Decline</button>
@@ -388,22 +387,22 @@ export async function renderHomeView(state: AppState): Promise<string> {
     : "";
 
   // Phase 3: User Day Overrides drawer
-  const dayOverrideDrawer = state.dayOverrideFormOpen
-    ? `
-      <form class="card" data-form="add-day-override" style="border-color:var(--accent)">
-        <div class="row-between">
-          <h3>Schedule Day Override</h3>
-          <button type="button" class="btn small" data-action="close-day-override">Close</button>
-        </div>
+  const dayOverrideSheet = state.dayOverrideFormOpen
+    ? bottomSheet({
+        id: "day-override",
+        title: "Schedule Day Override",
+        closeAction: "close-day-override",
+        body: `
+      <form data-form="add-day-override">
         <p>Add an extra training day or remove a planned day. Grok will program around your override.</p>
-        <p class="param-key">This week has ${trainingDaysThisWeek} training day${trainingDaysThisWeek === 1 ? "" : "s"} planned. You can add extra training days up to 6 days a week (soft ceiling).${
+        <p>This week has ${trainingDaysThisWeek} training day${trainingDaysThisWeek === 1 ? "" : "s"} planned. You can train up to 6 days a week.${
           trainingDaysThisWeek >= 6 ? " You are already at 6 training days this week." : ""
         }</p>
         <div class="form-grid" style="margin-top:8px">
-          <label>Override Type
+          <label>Override type
             <select name="kind">
               <option value="extra_day">Add Extra Training Day</option>
-              <option value="remove_day">Remove Planned Day (Rest)</option>
+              <option value="remove_day">Remove Planned Day</option>
             </select>
           </label>
           <label>Date
@@ -413,9 +412,9 @@ export async function renderHomeView(state: AppState): Promise<string> {
             <input type="text" name="note" placeholder="Optional note for Grok" />
           </label>
         </div>
-        <div class="btn-row" style="margin-top:10px">
-          <button type="submit" class="btn small primary">Save Override</button>
-          <button type="button" class="btn small" data-action="close-day-override">Cancel</button>
+        <div class="btn-row" style="margin-top:12px">
+          <button type="submit" class="btn primary">Save Override</button>
+          <button type="button" class="btn" data-action="close-day-override">Cancel</button>
         </div>
         ${
           activeOverrides.length > 0
@@ -423,7 +422,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
                 .map(
                   (o) => `
                 <div class="list-row">
-                  <span><strong>${escapeHtml(o.date)}</strong> · ${escapeHtml(o.kind)} ${o.note ? `(${escapeHtml(o.note)})` : ""}</span>
+                  <span><strong>${escapeHtml(formatFriendlyDate(o.date))}</strong> · ${o.kind === "remove_day" ? "Rest day" : "Extra training day"}${o.note ? ` · ${escapeHtml(o.note)}` : ""}</span>
                   <button type="button" class="btn small" data-action="cancel-day-override" data-id="${o.id}">Remove</button>
                 </div>
               `
@@ -433,189 +432,175 @@ export async function renderHomeView(state: AppState): Promise<string> {
         }
       </form>
     `
+      })
     : "";
 
-  // Phase 2: Suspect-night badge & missing-data banners
-  const suspectNightBanner = trendsBundle.quality.suspect_night.is_suspect
-    ? `
-      <div class="banner warn" role="status">
-        <strong>Suspect night flagged (${escapeHtml(trendsBundle.quality.suspect_night.day ?? "")})</strong>
-        <p>${escapeHtml(trendsBundle.quality.suspect_night.reasons.join("; "))}</p>
-      </div>
-    `
-    : "";
+  // Phase 2: suspect night, weekly Hume Pod prompt and missing data
+  if (trendsBundle.quality.suspect_night.is_suspect) {
+    notices.push({
+      level: "warn",
+      key: "suspect-night",
+      title: `Suspect night flagged${
+        trendsBundle.quality.suspect_night.day ? ` for ${formatFriendlyDate(trendsBundle.quality.suspect_night.day)}` : ""
+      }`,
+      detail: trendsBundle.quality.suspect_night.reasons.join("; ")
+    });
+  }
 
-  const missingDataBanners =
-    trendsBundle.quality.banners.length > 0
-      ? trendsBundle.quality.banners
-          .map((b) => {
-            if (b.actionType === "import-hae") {
-              return `
-                <div class="banner ${b.level === "warn" ? "warn" : "info"}" role="status">
-                  <div class="banner-row">
-                    <strong>${escapeHtml(b.title)}</strong>
-                    <label class="btn small" for="home-hae-file-input">${escapeHtml(b.actionLabel)}</label>
-                    <input id="home-hae-file-input" class="hidden-file" type="file" accept="application/json,.json" data-hae-input="1" />
-                  </div>
-                  <p>${escapeHtml(b.detail)}</p>
-                </div>
-              `;
-            }
-            const actionAttr =
-              b.actionType === "open-hume"
-                ? 'data-action="open-hume-editor"'
-                : 'data-action="open-integrations-from-home"';
-            return `
-              <div class="banner ${b.level === "warn" ? "warn" : "info"}" role="status">
-                <div class="banner-row">
-                  <strong>${escapeHtml(b.title)}</strong>
-                  <button type="button" class="btn small" ${actionAttr}>${escapeHtml(b.actionLabel)}</button>
-                </div>
-                <p>${escapeHtml(b.detail)}</p>
-              </div>
-            `;
-          })
-          .join("")
-      : "";
+  if (humePrompt.show && !state.humeEditorOpen) {
+    notices.push({
+      level: "info",
+      key: "weekly-hume",
+      title: "Weekly Hume Pod entry",
+      detail:
+        humePrompt.daysSinceLast !== null
+          ? `It has been ${humePrompt.daysSinceLast} days since your last Hume Pod entry.`
+          : "Log your 5 Hume Pod metrics to track body fat, lean mass, and skeletal muscle mass.",
+      actions: `<button type="button" class="btn small primary" data-action="open-hume-editor">Log Now</button><button type="button" class="icon-btn" data-action="dismiss-hume-prompt" aria-label="Later">${icon("close")}</button>`
+    });
+  }
 
-  // Phase 2: Weekly Hume Pod prompt (dismissible until next app open)
-  const weeklyHumeBanner =
-    humePrompt.show && !state.humeEditorOpen
-      ? `
-      <div class="banner info" role="status">
-        <div class="banner-row">
-          <strong>Weekly Hume Pod Body Composition</strong>
-          <div class="btn-row" style="margin:0">
-            <button type="button" class="btn small primary" data-action="open-hume-editor">Log Now</button>
-            <button type="button" class="btn small" data-action="dismiss-hume-prompt">Later</button>
-          </div>
-        </div>
-        <p>${
-          humePrompt.daysSinceLast !== null
-            ? `It has been ${humePrompt.daysSinceLast} days since your last Hume Pod entry.`
-            : "Log your 5 Hume Pod metrics to track body fat, lean mass, and skeletal muscle mass."
-        }</p>
-      </div>
-    `
-      : "";
+  for (const b of trendsBundle.quality.banners) {
+    notices.push({
+      level: b.level === "warn" ? "warn" : "info",
+      key: `data-${b.source}`,
+      title: b.title,
+      detail: b.detail,
+      actions:
+        b.actionType === "import-hae"
+          ? `<label class="btn small" for="home-hae-file-input">${escapeHtml(b.actionLabel)}</label><input id="home-hae-file-input" class="hidden-file" type="file" accept="application/json,.json" data-hae-input="1" />`
+          : `<button type="button" class="btn small" data-action="${
+              b.actionType === "open-hume" ? "open-hume-editor" : "open-integrations-from-home"
+            }">${escapeHtml(b.actionLabel)}</button>`
+    });
+  }
 
+  const noticesCard = renderNoticesCard(notices);
   const humeEditorHtml = state.humeEditorOpen ? renderHumeEntryForm(null) : "";
 
-  // Phase 2: 7-day trends summary card
+  // Phase 2 / 3.5: 7-day trends with sparklines from the stored daily values
   const t = trendsBundle.trends_7d;
-  const formatSleep = (sec: number | null) =>
-    sec === null ? "—" : `${(sec / 3600).toFixed(1)}h`;
+  const trendRows: Array<[string, NumericTrendSeries | null, (v: number) => string, (abs: number) => string]> = [
+    ["Weight", t.weight, (v) => `${v} lb`, (d) => `${round1(d)} lb`],
+    ["Body Fat", t.body_fat, (v) => `${v}%`, (d) => `${round1(d)} pt`],
+    ["Sleep", t.sleep, (v) => `${(v / 3600).toFixed(1)} h`, (d) => `${Math.round(d / 60)} min`],
+    ["HRV", t.hrv, (v) => `${v} ms`, (d) => `${round1(d)} ms`],
+    ["Resting HR", t.resting_hr, (v) => `${v} bpm`, (d) => `${round1(d)} bpm`],
+    ["Readiness", t.readiness, (v) => String(v), (d) => String(round1(d))]
+  ];
+  const hasDelta = trendRows.some(([, series]) => trendDelta(series) !== null);
   const trendsCard = `
-    <section class="card">
-      <div class="row-between">
+    <section class="card" data-trends>
+      <div class="card-head centered">
         <h3>7-Day Trends</h3>
-        <button type="button" class="btn small" data-action="open-hume-editor">Log Hume</button>
+        ${overflowMenu("trends", "7-Day Trends options", [{ label: "Log Hume", action: "open-hume-editor" }])}
       </div>
-      <dl class="kv-grid" style="margin-top:8px">
-        <dt>Weight (7d avg)</dt><dd>${t.weight?.mean_7d !== null && t.weight?.mean_7d !== undefined ? `${t.weight.mean_7d} lb` : "—"}</dd>
-        <dt>Body Fat (7d avg)</dt><dd>${t.body_fat?.mean_7d !== null && t.body_fat?.mean_7d !== undefined ? `${t.body_fat.mean_7d}%` : "—"}</dd>
-        <dt>Sleep (7d avg)</dt><dd>${formatSleep(t.sleep?.mean_7d ?? null)}</dd>
-        <dt>HRV (7d avg)</dt><dd>${t.hrv?.mean_7d !== null && t.hrv?.mean_7d !== undefined ? `${t.hrv.mean_7d} ms` : "—"}</dd>
-        <dt>Resting HR (7d avg)</dt><dd>${t.resting_hr?.mean_7d !== null && t.resting_hr?.mean_7d !== undefined ? `${t.resting_hr.mean_7d} bpm` : "—"}</dd>
-        <dt>Readiness (7d avg)</dt><dd>${t.readiness?.mean_7d !== null && t.readiness?.mean_7d !== undefined ? `${t.readiness.mean_7d}` : "—"}</dd>
-      </dl>
-      ${latestHume ? `<details style="margin-top:8px"><summary>Latest Hume Pod (5 metrics)</summary><div style="margin-top:8px">${renderHumeSummaryMetrics(latestHume)}</div></details>` : ""}
+      <div class="trend-list">
+        ${trendRows
+          .map(([label, series, value, change]) => {
+            const delta = trendDelta(series);
+            return `
+          <div class="trend-row">
+            <div><span class="trend-label">${label}</span><span class="trend-value">${
+              series?.mean_7d !== null && series?.mean_7d !== undefined ? value(series.mean_7d) : "—"
+            }</span></div>
+            ${sparkline(series?.daily ?? Array<null>(7).fill(null), label)}
+            ${delta === null ? '<span class="delta flat" aria-label="No baseline to compare yet">—</span>' : deltaPill(delta, change, "against your baseline")}
+          </div>`;
+          })
+          .join("")}
+      </div>
+      <p class="trends-note">7-day averages${hasDelta ? ", with change from your longer baseline" : ". Changes appear once you have more than a week of readings"}.</p>
+      ${
+        latestHume
+          ? `<details class="fold" data-persist-open="latest-hume"><summary>Latest Hume Pod</summary>${renderHumeSummaryMetrics(latestHume)}</details>`
+          : ""
+      }
     </section>
   `;
 
-  const strengthText =
-    strengthScore.scorePct === null
-      ? "Log at least 2 sessions of a weighted movement to compute"
-      : `${strengthScore.scorePct >= 0 ? "+" : ""}${strengthScore.scorePct}% across ${strengthScore.qualifyingMovements} movement${
-          strengthScore.qualifyingMovements === 1 ? "" : "s"
-        }`;
+  const score = strengthScore.scorePct;
+  const strengthCard = `
+    <section class="card hero-card strength-card" data-strength-card>
+      <h3>Composite Strength Score</h3>
+      ${strengthGauge(score)}
+      ${
+        score === null
+          ? '<p>Log at least 2 sessions of a weighted movement to see your score.</p>'
+          : `<div class="pill-row">
+              ${statusChip(strengthDirection(score), score >= 0.5 ? "ok" : "muted")}
+              ${statusChip(`${strengthScore.qualifyingMovements} movement${strengthScore.qualifyingMovements === 1 ? "" : "s"}`, "muted")}
+            </div>`
+      }
+    </section>
+  `;
+
+  const todayMenu = overflowMenu("today", "More options for today", [
+    ...(appMode === "live" && !hasInProgress && !isScheduledRest
+      ? [
+          {
+            label: needsLiveGeneration ? "Get Live Workout" : "Refresh Live Plan",
+            action: "generate-live-plan",
+            disabled: Boolean(state.grokBusy)
+          }
+        ]
+      : []),
+    { label: "Other Workout Options", action: "open-fallback-menu" },
+    { label: "Log Unplanned Workout", action: "start-unplanned-workout" },
+    { label: "Day Override", action: "open-day-override" },
+    { label: "Start New Day", action: "rollover-day", data: { confirm: "0" }, tag: "Testing" }
+  ]);
 
   return `
-    ${pendingExportBanner}
-    ${rolloverBanner}
-    ${suggestionBanner}
-    ${zdrBanner}
-    ${fallbackPlanBanner}
-    ${suspectNightBanner}
-    ${weeklyHumeBanner}
+    ${noticesCard}
     ${humeEditorHtml}
     ${calendarStrip}
 
-    <section class="card hero-card">
-      <div class="row-between">
-        <span class="badge soft">${heroBadge} · ${escapeHtml(dayStatus.currentTrainingDay)} · ${modeLabel}</span>
-        ${isRestDay ? "" : `<span class="param-key">~${payload.est_minutes} min</span>`}
+    <section class="card hero-card" data-today-card>
+      <div class="card-head">
+        <span class="hero-badge">${heroBadge} · ${escapeHtml(formatFriendlyDate(dayStatus.currentTrainingDay))}${
+          isRestDay ? "" : ` · ${payload.est_minutes} min`
+        }</span>
+        ${todayMenu}
       </div>
-      <h2 style="margin-top:8px;font-size:1.3rem">${escapeHtml(payload.day_label)}</h2>
+      <h2 class="hero-title">${escapeHtml(payload.day_label)}</h2>
       <p>${escapeHtml(payload.grok_summary)}</p>
       ${
         payload.warmup
-          ? `<div class="warmup-opener" data-home-warmup style="margin-bottom:8px"><span class="badge soft">Warm-up</span> <strong>Start with: ${escapeHtml(
-              payload.warmup.equipment_name
-            )} · ${payload.warmup.minutes} min</strong> <span class="param-key">(easy pace, not counted as cardio)</span></div>`
+          ? `<p data-home-warmup><strong>Warm-up: ${escapeHtml(payload.warmup.equipment_name)} · ${payload.warmup.minutes} min</strong>, easy pace</p>`
           : payload.exercises.some((ex) => ex.sets.some((st) => st.set_type === "warmup"))
-            ? `<div class="warmup-opener" data-home-warmup style="margin-bottom:8px"><span class="badge soft">Warm-up</span> <strong>Start with lighter warm-up sets</strong> <span class="param-key">on your opening lift before the working sets</span></div>`
+            ? `<p data-home-warmup><strong>Warm-up:</strong> start with lighter sets on your opening lift</p>`
             : ""
       }
       ${
         payload.cardio_session
-          ? `<p data-home-cardio><strong>Cardio: ${escapeHtml(payload.cardio_session.equipment_name)} · ${payload.cardio_session.minutes} min</strong> <span class="param-key">${escapeHtml(payload.cardio_session.effort)} effort</span></p>`
+          ? `<p data-home-cardio><strong>Cardio: ${escapeHtml(payload.cardio_session.equipment_name)} · ${payload.cardio_session.minutes} min</strong>, ${escapeHtml(payload.cardio_session.effort)} effort</p>`
           : ""
       }
-      <ul class="summary-list">${exerciseSummary}</ul>
+      ${payload.exercises.length > 0 ? `<ul class="summary-list">${exerciseSummary}</ul>` : ""}
       <div class="btn-row" style="margin-top:14px">
         ${
           hasInProgress
             ? '<button class="btn primary big-cta" data-nav="workout">Resume Active Workout</button>'
             : isRestDay
-              ? ""
-              : isStretchSession
-                ? `<button class="btn primary big-cta" data-action="start-today-workout" data-plan-id="${planRecord.id}">Start Stretching Session</button>`
-                : `<button class="btn primary big-cta" data-action="start-today-workout" data-plan-id="${planRecord.id}">Start Today's Workout</button>`
-        }
-        ${
-          isRestDay && !hasInProgress
-            ? `<button class="btn primary big-cta" data-action="generate-stretching-session" ${state.grokBusy ? "disabled" : ""}>${
-                state.grokBusy ? "Generating…" : "Generate Stretching Session"
-              }</button>`
-            : ""
+              ? `<button class="btn primary big-cta" data-action="generate-stretching-session" ${state.grokBusy ? "disabled" : ""}>${
+                  state.grokBusy ? "Generating…" : "Generate Stretching Session"
+                }</button>`
+              : `<button class="btn primary big-cta" data-action="start-today-workout" data-plan-id="${planRecord.id}">${
+                  isStretchSession ? "Start Stretching Session" : "Start Today's Workout"
+                }</button>`
         }
       </div>
-      ${
-        isRestDay && !hasInProgress
-          ? `<p class="param-key">Optional: a short stretching and mobility session won't count as a training day. Want to train instead? Use Day Override to add an extra training day (up to 6 days a week).</p>`
-          : ""
-      }
-      <div class="btn-row">
-        <button class="btn small" data-action="open-fallback-menu">Fallback Menu</button>
-        <button class="btn small" data-action="start-unplanned-workout">Log Unplanned</button>
-        <button class="btn small" data-action="rollover-day" data-confirm="0">Start New Day</button>
-        ${
-          appMode === "live" && !hasInProgress && !isScheduledRest
-            ? `<button class="btn small primary" data-action="generate-live-plan" ${state.grokBusy ? "disabled" : ""}>${
-                state.grokBusy ? "Generating…" : needsLiveGeneration ? "Get Live Workout" : "Refresh Live Plan"
-              }</button>`
-            : ""
-        }
-        <button class="btn small" data-action="open-day-override">Day Override</button>
-      </div>
+      ${isRestDay && !hasInProgress ? '<p class="hero-caption">Stretching won\'t count as a training day.</p>' : ""}
+      ${state.grokBusy && !isRestDay ? '<div class="busy-line" role="status">Building your live workout…</div>' : ""}
     </section>
 
-    ${fallbackDrawer}
-    ${dayOverrideDrawer}
     ${proposalCardHtml}
     ${advisoryFlagsHtml}
     ${preWorkoutInjuryCard}
-
     ${trendsCard}
-    ${missingDataBanners}
-
-    <section class="card">
-      <div class="row-between">
-        <h3>Composite Strength Score</h3>
-        <span class="badge">${strengthScore.scorePct === null ? "—" : `${strengthScore.scorePct >= 0 ? "+" : ""}${strengthScore.scorePct}%`}</span>
-      </div>
-      <p style="margin-top:4px">${escapeHtml(strengthText)}</p>
-    </section>
+    ${strengthCard}
+    ${fallbackSheet}
+    ${dayOverrideSheet}
   `;
 }

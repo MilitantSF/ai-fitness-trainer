@@ -5,6 +5,7 @@ import {
   getLoadModes
 } from "../equipment/homeGymPreset.ts";
 import type { AppState } from "./state.ts";
+import { icon } from "./icons.ts";
 import { escapeHtml } from "./state.ts";
 
 /** CL-44: compact preset dropdown placed on the right side of the Add Equipment button. */
@@ -39,7 +40,7 @@ export function renderAddEquipmentForm(state: AppState, formName: string): strin
     </form>
     ${
       state.equipmentPresetMessage
-        ? `<div class="inline-ok" role="status" data-preset-feedback>${escapeHtml(state.equipmentPresetMessage)}</div>`
+        ? `<div class="chip ok preset-chip" role="status" data-preset-feedback>${icon("check")}${escapeHtml(state.equipmentPresetMessage)}</div>`
         : ""
     }
   `;

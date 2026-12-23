@@ -21,6 +21,8 @@ import { isWeekLocked, pendingScheduleChange } from "../plans/schedule.ts";
 import { getOuraRedirectUri } from "../data/oura.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
+import { brandMark } from "./components.ts";
+import { icon } from "./icons.ts";
 import { escapeHtml, type AppState } from "./state.ts";
 import { renderAddEquipmentForm, renderEquipmentList } from "./equipmentPresetControls.ts";
 
@@ -41,7 +43,7 @@ export function renderOnboardingProgress(state: AppState): string {
   const step = state.onboardingStep;
   const title = STEP_TITLES[step] ?? "Onboarding";
   return `
-    <div class="card">
+    <div class="onboarding-progress">
       <div class="onboarding-progress-head ${state.onboardingCompleted ? "has-action" : ""}">
         <strong class="onboarding-progress-title">Step ${step} of 10 · ${escapeHtml(title)}</strong>
         ${
@@ -50,12 +52,8 @@ export function renderOnboardingProgress(state: AppState): string {
             : ""
         }
       </div>
-      <div class="step-dots" aria-hidden="true">
-        ${Array.from({ length: 10 }, (_, i) => {
-          const n = i + 1;
-          const cls = n === step ? "current" : n < step ? "done" : "";
-          return `<span class="step-dot ${cls}"></span>`;
-        }).join("")}
+      <div class="progress-track" role="progressbar" aria-label="Onboarding progress" aria-valuemin="0" aria-valuemax="10" aria-valuenow="${step}">
+        <div class="progress-fill" style="width:${step * 10}%"></div>
       </div>
     </div>
   `;
@@ -80,9 +78,9 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           <h3>Save Your First Backup</h3>
           <p>Save a backup copy somewhere safe, like the Files app, before you begin. Your private keys are never included.</p>
           ${state.firstRunExportDone ? '<div class="inline-ok">First-run backup exported.</div>' : ""}
-          <div class="btn-row">
+          <div class="btn-row nav-actions">
             <button class="btn" data-action="first-run-export">Save First Backup</button>
-            <button class="btn primary" data-action="onb-goto" data-step="2">Continue to Profile →</button>
+            <button class="btn primary" data-action="onb-goto" data-step="2">Continue →</button>
           </div>
         </div>
       `
@@ -101,6 +99,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
 
     body = `
       <div class="card">
+        ${brandMark()}
         <h2>Welcome to Fitness AI</h2>
         <p>Your personal trainer, right on your phone. Everything you enter stays on your device.</p>
         ${installBlock}
@@ -318,7 +317,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
               </div>`
             : ""
         }
-        <div class="btn-row nav-actions" style="margin-top:12px">
+        <div class="btn-row nav-actions">
           <button type="button" class="btn" data-action="onb-goto" data-step="3">← Back</button>
           <div class="nav-forward">
             <button type="button" class="btn" data-action="onb-goto" data-step="5">Skip</button>
@@ -350,7 +349,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           <button type="submit" class="btn small primary">${hasOura ? "Reconnect Oura Ring" : "Connect Oura Ring"}</button>
           ${hasOura ? '<button type="button" class="btn small" data-action="sync-oura">Sync Now</button>' : ""}
         </div>
-        <div class="btn-row nav-actions" style="margin-top:14px">
+        <div class="btn-row nav-actions">
           <button type="button" class="btn" data-action="onb-goto" data-step="4">← Back</button>
           <button type="button" class="btn primary" data-action="onb-goto" data-step="6">${hasOura ? "Continue →" : "Skip"}</button>
         </div>
@@ -375,7 +374,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           <label class="btn primary" for="onb-hae-file-input">Import Health Auto Export JSON…</label>
           <input id="onb-hae-file-input" class="hidden-file" type="file" accept="application/json,.json" data-hae-input="1" />
         </div>
-        <div class="btn-row nav-actions" style="margin-top:14px">
+        <div class="btn-row nav-actions">
           <button type="button" class="btn" data-action="onb-goto" data-step="5">← Back</button>
           <button type="button" class="btn primary" data-action="onb-goto" data-step="7">${lastHae ? "Continue →" : "Skip"}</button>
         </div>
@@ -397,7 +396,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         ${listHtml}
         <div class="btn-row nav-actions">
           <button class="btn" data-action="onb-goto" data-step="6">← Back</button>
-          <button class="btn primary" data-action="onb-goto" data-step="8">Continue to Injuries →</button>
+          <button class="btn primary" data-action="onb-goto" data-step="8">Continue →</button>
         </div>
       </div>
     `;
@@ -436,11 +435,11 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
               ${INJURY_SEVERITIES.map((s) => `<option value="${s}">${s}</option>`).join("")}
             </select>
           </label>
-          <label style="grid-column:1/-1">Description (optional)
-            <input type="text" name="description" placeholder="e.g. Mild discomfort on overhead pressing" />
+          <label style="grid-column:1/-1">Description
+            <input type="text" name="description" placeholder="Optional, e.g. mild discomfort on overhead pressing" />
           </label>
-          <label style="grid-column:1/-1">Restrictions (optional, comma-separated)
-            <input type="text" name="restrictions" placeholder="e.g. Avoid behind-the-neck press" />
+          <label style="grid-column:1/-1">Restrictions
+            <input type="text" name="restrictions" placeholder="Optional, separated by commas" />
           </label>
           <div class="btn-row" style="grid-column:1/-1">
             <button type="submit" class="btn">Add Injury</button>
@@ -449,7 +448,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         <div class="list-stack">${injHtml}</div>
         <div class="btn-row nav-actions">
           <button class="btn" data-action="onb-goto" data-step="7">← Back</button>
-          <button class="btn primary" data-action="onb-goto" data-step="9">Continue to Calibration →</button>
+          <button class="btn primary" data-action="onb-goto" data-step="9">Continue →</button>
         </div>
       </div>
     `;
@@ -486,6 +485,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
   } else {
     body = `
       <div class="card">
+        <div class="finish-mark" data-finish-check>${brandMark()}<span class="finish-check">${icon("check")}</span></div>
         <h2>You're All Set!</h2>
         <p>
           Your profile, training priorities, equipment, and injury notes are saved on your phone.
@@ -495,12 +495,12 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           Next, you'll see today's workout on the Home screen. Log each set as you go, and your
           progress is saved automatically, even without internet.
         </p>
-        <details>
+        <details class="fold">
           <summary>Want to change something?</summary>
           <p>
             You can update your profile, priorities, equipment, or injuries, or run the calibration
-            workout, anytime from Settings. Your training preferences can also be fine-tuned on the
-            Params tab.
+            workout, anytime from Settings. Fine-tune your training preferences in
+            <strong>Settings → Training Parameters</strong>.
           </p>
         </details>
         <div class="btn-row nav-actions">

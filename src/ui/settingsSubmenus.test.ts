@@ -79,7 +79,7 @@ describe("CL-48: Settings submenus and Parameters moved into Settings", () => {
     ]) {
       expect(html).toContain(`<span class="settings-menu-title">${title}</span>`);
     }
-    expect((html.match(/settings-menu-chevron/g) ?? []).length).toBe(5);
+    expect((html.match(/row-chevron/g) ?? []).length).toBe(5);
     // Root menu does not embed the long stacked sections.
     expect(html).not.toContain('data-form="settings-add-equip"');
     expect(html).not.toContain('data-action="export-backup"');

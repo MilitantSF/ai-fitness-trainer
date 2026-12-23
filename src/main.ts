@@ -653,6 +653,8 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     const keyVal = String(fd.get("xai_api_key") ?? "").trim();
     if (keyVal) {
       await setSecret(state.db, "xai_api_key", keyVal);
+    // A new key is untested until Test Connection passes.
+    await setAppSetting(state.db, "xai_last_test_at", null);
       state.notice = { type: "ok", text: "Your xAI API key is saved securely on this phone." };
     }
     state.onboardingStep = 5;
@@ -1224,6 +1226,17 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     });
   });
 
+  root.querySelector<HTMLButtonElement>('[data-action="open-injury-form"]')?.addEventListener("click", () => {
+    state.injuryFormOpen = true;
+    void render(root, state).then(() => {
+      root.querySelector<HTMLElement>('[data-form="add-manual-injury"] select')?.focus();
+    });
+  });
+  root.querySelector<HTMLButtonElement>('[data-action="close-injury-form"]')?.addEventListener("click", () => {
+    state.injuryFormOpen = false;
+    void render(root, state);
+  });
+
   root.querySelector<HTMLFormElement>('[data-form="add-manual-injury"]')?.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const fd = new FormData(ev.currentTarget as HTMLFormElement);
@@ -1238,6 +1251,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       description: String(fd.get("description") ?? ""),
       restrictions
     });
+    state.injuryFormOpen = false;
     state.notice = { type: "ok", text: "Injury added." };
     await render(root, state);
   });
@@ -1276,7 +1290,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
         });
         await refreshParameters(state);
         state.paramMessages[key] = res.changed
-          ? { type: "ok", text: `Saved (parameters_version -> v${res.version}).` }
+          ? { type: "ok", text: `Saved. Settings version v${res.version}.` }
           : { type: "ok", text: "No changes to save." };
       } catch (err) {
         state.paramMessages[key] = {
@@ -1298,7 +1312,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       const res = await resetParameterToDefault(state.db, key);
       await refreshParameters(state);
       state.paramMessages[key] = res.changed
-        ? { type: "ok", text: `Reset to default (v${res.version}).` }
+        ? { type: "ok", text: `Reset to default. Settings version v${res.version}.` }
         : { type: "ok", text: "Already at default." };
       await render(root, state);
     });
@@ -1311,12 +1325,15 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     const keyVal = String(fd.get("xai_api_key") ?? "").trim();
     if (!keyVal) return;
     await setSecret(state.db, "xai_api_key", keyVal);
+    // A new key is untested until Test Connection passes.
+    await setAppSetting(state.db, "xai_last_test_at", null);
     state.notice = { type: "ok", text: "Your xAI API key is saved securely on this phone." };
     await render(root, state);
   });
 
   root.querySelector<HTMLButtonElement>('[data-action="delete-xai-key"]')?.addEventListener("click", async () => {
     await deleteSecret(state.db, "xai_api_key");
+    await setAppSetting(state.db, "xai_last_test_at", null);
     state.notice = { type: "ok", text: "xAI API key removed from device." };
     await render(root, state);
   });

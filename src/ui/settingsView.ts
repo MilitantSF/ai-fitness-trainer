@@ -17,6 +17,8 @@ import { getDataQualityStatus } from "../data/trends.ts";
 import { getLatestHumeEntry } from "../data/hume.ts";
 import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
 import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
+import { overflowMenu, statusChip } from "./components.ts";
+import { icon, iconBadge, type IconName } from "./icons.ts";
 import { escapeHtml, type AppState, type SettingsSubmenu } from "./state.ts";
 import { formatHeightFeetInches, renderSplitFields, renderWeekLockNote } from "./profileForm.ts";
 import { isWeekLocked, pendingScheduleChange } from "../plans/schedule.ts";
@@ -26,9 +28,15 @@ import { renderAddEquipmentForm, renderEquipmentList } from "./equipmentPresetCo
 
 interface SettingsMenuEntry {
   id: Exclude<SettingsSubmenu, "menu">;
+  icon: IconName;
   title: string;
   subtitle: string;
   badge: string;
+}
+
+/** P36: one connected / not connected chip per data source. */
+function connectionChip(source: string, connected: boolean): string {
+  return statusChip(connected ? "Connected" : "Not Connected", connected ? "ok" : "muted", `data-connection="${source}"`);
 }
 
 function renderSubmenuHeader(title: string): string {
@@ -49,12 +57,13 @@ function renderSettingsMenu(entries: SettingsMenuEntry[]): string {
           .map(
             (e) => `
           <button type="button" class="settings-menu-row" data-action="open-settings-submenu" data-submenu="${e.id}">
+            ${iconBadge(e.icon)}
             <span class="settings-menu-text">
               <span class="settings-menu-title">${escapeHtml(e.title)}</span>
               <span class="settings-menu-sub">${escapeHtml(e.subtitle)}</span>
             </span>
             <span class="settings-menu-badge">${escapeHtml(e.badge)}</span>
-            <span class="settings-menu-chevron" aria-hidden="true">›</span>
+            ${icon("chevron", "row-chevron")}
           </button>
         `
           )
@@ -144,6 +153,10 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     (a, b) => Date.parse(b.measured_at) - Date.parse(a.measured_at)
   )[0]?.weight_lb;
 
+  // Live mode is only reached by a passing connection test, so a saved key alone is not "connected".
+  const xaiConnected =
+    secretSet.has("xai_api_key") && integrations.xai_last_test_at !== null && integrations.xai_last_error === null;
+
   const submenu: SettingsSubmenu = state.settingsSubmenu ?? "menu";
 
   if (submenu === "menu") {
@@ -151,32 +164,37 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     return renderSettingsMenu([
       {
         id: "profile",
+        icon: "user",
         title: "Profile & Goals",
-        subtitle: "Height, weight, sex, training days, priorities, physique goal & target muscles",
+        subtitle: "Body stats, schedule & priorities",
         badge: days ? `${days} days/week` : "Not set"
       },
       {
         id: "equipment",
+        icon: "dumbbell",
         title: "Home Equipment",
-        subtitle: "Brand, item name & model number, Load Preset, your equipment list",
+        subtitle: "Your gear & presets",
         badge: `${equipment.length} item${equipment.length === 1 ? "" : "s"}`
       },
       {
         id: "parameters",
+        icon: "target",
         title: "Training Parameters",
-        subtitle: "Training preferences, group filter, edits, resets & change history",
+        subtitle: "Limits, targets & change history",
         badge: `v${state.parametersVersion}`
       },
       {
         id: "integrations",
+        icon: "link",
         title: "Integrations & Private Keys",
-        subtitle: "xAI API key, Oura Ring & Apple Health",
+        subtitle: "xAI, Oura, Apple Health & Hume Pod",
         badge: secretSet.has("xai_api_key") ? "Key saved" : "No key"
       },
       {
         id: "data",
+        icon: "archive",
         title: "Backup, Export & Data",
-        subtitle: "Export & restore backups, debug log export, reset app data",
+        subtitle: "Backups, app status & reset",
         badge: `${snapshots.length} snapshot${snapshots.length === 1 ? "" : "s"}`
       }
     ]);
@@ -275,11 +293,19 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     case "integrations":
       return renderSubmenuHeader("Integrations & Private Keys") + `
     <div class="card">
-      <div class="row-between">
+      <div class="card-head">
         <h2>xAI API Key</h2>
-        <span class="badge ${integrations.app_mode === "live" ? "soft" : ""}">${
-          integrations.app_mode === "live" ? "Live AI Mode" : "Fixture Mode"
-        }</span>
+        <div class="notice-actions">
+          ${state.grokBusy ? statusChip("Testing…", "muted", 'role="status"') : connectionChip("xai", xaiConnected)}
+          ${overflowMenu("xai", "xAI options", [
+            {
+              label: "Test Connection",
+              action: "test-xai-connection",
+              disabled: !secretSet.has("xai_api_key") || Boolean(state.grokBusy)
+            },
+            { label: "Check Key Security", action: "selftest-crypto" }
+          ])}
+        </div>
       </div>
       <p>Your keys are stored encrypted on this phone. They are never shown on screen or included in backups.</p>
       ${renderXaiApiKeyGuide()}
@@ -289,6 +315,8 @@ export async function renderSettingsView(state: AppState): Promise<string> {
           : ""
       }
       <dl class="kv-grid" style="margin-top:8px">
+        <dt>Mode</dt>
+        <dd>${integrations.app_mode === "live" ? "Live AI" : "Fixture"}</dd>
         ${secretRows}
         <dt>Zero Data Retention</dt>
         <dd>${
@@ -309,19 +337,25 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         }
       </form>
       <div class="btn-row">
-        <button type="button" class="btn small primary" data-action="test-xai-connection" ${
-          !secretSet.has("xai_api_key") || state.grokBusy ? "disabled" : ""
-        }>${state.grokBusy ? "Testing…" : "Test Connection"}</button>
         <button type="button" class="btn small" data-action="toggle-app-mode" data-next-mode="${
           integrations.app_mode === "live" ? "fixture" : "live"
         }">${integrations.app_mode === "live" ? "Switch to Fixture Mode" : "Switch to Live Mode"}</button>
-        <button type="button" class="btn small" data-action="selftest-crypto">Check Key Security</button>
       </div>
     </div>
     <div class="card">
-      <div class="row-between">
+      <div class="card-head">
         <h2>Oura Ring</h2>
-        <span class="badge ${integrations.oura_status === "connected" ? "soft" : integrations.oura_status === "needs_reauth" || integrations.oura_status === "permission_error" ? "rigid" : ""}">${escapeHtml(integrations.oura_status)}</span>
+        <div class="notice-actions">
+          ${state.ouraSyncing ? statusChip("Syncing…", "muted", 'role="status"') : connectionChip("oura", integrations.oura_status === "connected")}
+          ${
+            secretSet.has("oura_access_token")
+              ? overflowMenu("oura", "Oura Ring options", [
+                  { label: "Refresh Now", action: "sync-oura", disabled: Boolean(state.ouraSyncing) },
+                  { label: "Disconnect Oura", action: "disconnect-oura", danger: true }
+                ])
+              : ""
+          }
+        </div>
       </div>
       <p>Direct OAuth2 PKCE connection from this phone for readiness, sleep stages, HRV, lowest HR, and temperature deviation.</p>
       ${integrations.oura_last_error ? `<div class="banner warn" style="margin-top:8px">${escapeHtml(integrations.oura_last_error)}</div>` : ""}
@@ -344,24 +378,20 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         </label>
         <div class="btn-row" style="margin-top:8px">
           <button type="submit" class="btn small primary">${secretSet.has("oura_access_token") ? "Reconnect Oura" : "Connect Oura Ring"}</button>
-          ${
-            secretSet.has("oura_access_token")
-              ? `<button type="button" class="btn small" data-action="sync-oura" ${state.ouraSyncing ? "disabled" : ""}>${state.ouraSyncing ? "Syncing…" : "Refresh Now"}</button>
-                 <button type="button" class="btn small danger" data-action="disconnect-oura">Disconnect Oura</button>`
-              : ""
-          }
         </div>
       </form>
     </div>
     <div class="card">
-      <div class="row-between">
+      <div class="card-head">
         <h2>Apple Health</h2>
-        <span class="badge ${dataQuality.healthkit_stale ? "rigid" : "soft"}">${dataQuality.healthkit_stale ? "Stale / missing" : "Fresh"}</span>
+        ${connectionChip("apple-health", integrations.hae_last_import !== null)}
       </div>
       <p>Import Health Auto Export JSON files to sync weight, sleep, HRV, resting HR, and workouts.</p>
       <dl class="kv-grid" style="margin-top:8px">
         <dt>Last Import</dt>
         <dd>${integrations.hae_last_import ? escapeHtml(integrations.hae_last_import.imported_at.slice(0, 16).replace("T", " ")) : "Never"}</dd>
+        <dt>Data Quality</dt>
+        <dd>${dataQuality.healthkit_stale ? "Stale / missing" : "Fresh"}</dd>
         <dt>Summary</dt>
         <dd>${
           integrations.hae_last_import
@@ -375,11 +405,14 @@ export async function renderSettingsView(state: AppState): Promise<string> {
       </div>
     </div>
     <div class="card">
-      <div class="row-between">
-        <h2>Hume Pod Body Composition</h2>
-        <button type="button" class="btn small" data-action="open-hume-editor">${latestHume ? "Log New Entry" : "Log First Entry"}</button>
+      <div class="card-head">
+        <h2>Hume Pod</h2>
+        ${connectionChip("hume", latestHume !== null)}
       </div>
       ${latestHume ? renderHumeSummaryMetrics(latestHume) : "<p>No Hume Pod entry saved yet.</p>"}
+      <div class="btn-row">
+        <button type="button" class="btn small primary" data-action="open-hume-editor">${latestHume ? "Log New Entry" : "Log First Entry"}</button>
+      </div>
     </div>
     ${state.humeEditorOpen ? renderHumeEntryForm(null) : ""}
   `;
@@ -394,38 +427,47 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <input id="restore-file-input" class="hidden-file" type="file" accept="application/json,.json" />
       </div>
       ${pendingRestoreBox}
-      <details>
-        <summary>Local Snapshots (Daily: ${dailySnapshots.length}/14 · Total: ${snapshots.length})</summary>
+      <details class="fold" data-persist-open="snapshots">
+        <summary><span>Local Snapshots</span><span class="fold-count">${dailySnapshots.length} of 14 daily · ${snapshots.length} total</span></summary>
         <div class="mono-list">${escapeHtml(snapshotLines)}</div>
       </details>
     </div>
     <div class="card">
-      <h2>Activity Log</h2>
-      <p>Last 30 days · ${debugLogs.length} entries. Keeps a short record of app activity to help troubleshoot problems. Private keys are never recorded.</p>
-      <div class="btn-row">
-        <button class="btn small" data-action="prune-logs">Prune &gt; 30 Days</button>
-        <button class="btn small" data-action="selftest-log">Write Redaction Test Entry</button>
-        <button class="btn small" data-action="export-logs">Export Debug Log JSON</button>
+      <div class="card-head">
+        <h2>Activity Log</h2>
+        ${overflowMenu("activity-log", "Activity Log options", [
+          { label: "Remove Entries Over 30 Days", action: "prune-logs" },
+          { label: "Write Redaction Test Entry", action: "selftest-log" }
+        ])}
       </div>
-      <details>
-        <summary>Recent Entries</summary>
+      <p>A 30-day record of app activity for troubleshooting. Private keys are never recorded.</p>
+      <div class="btn-row">
+        <button class="btn small" data-action="export-logs">Export Log</button>
+      </div>
+      <details class="fold" data-persist-open="debug-log">
+        <summary><span>Recent Entries</span><span class="fold-count">${debugLogs.length}</span></summary>
         <div class="mono-list">${escapeHtml(logLines)}</div>
       </details>
     </div>
-    <div class="card">
+    <div class="card" data-app-status>
       <h2>App & Offline Status</h2>
+      <div class="status-pills" aria-label="App status">
+        <span class="pill ${state.online ? "ok" : "warn"}">${state.online ? "Online" : "Offline"}</span>
+        <span class="pill ${state.standalone ? "ok" : "warn"}">${state.standalone ? "Home Screen" : "Browser"}</span>
+        <span class="pill ${state.persistence.persisted ? "ok" : "danger"}">${
+          state.persistence.persisted ? "Persisted" : "Unpersisted"
+        }</span>
+      </div>
       <dl class="kv-grid">
         <dt>Service Worker</dt>
         <dd>${escapeHtml(state.swStatus.state)}</dd>
         <dt>Detail</dt>
         <dd>${escapeHtml(state.swStatus.message)}</dd>
-        <dt>Display Mode</dt>
-        <dd>${state.standalone ? "standalone" : "browser"}</dd>
-        <dt>Storage Persisted</dt>
-        <dd>${state.persistence.persisted ? "true" : "false (" + state.persistence.status + ")"}</dd>
+        <dt>Storage</dt>
+        <dd>${escapeHtml(state.persistence.status)}</dd>
       </dl>
     </div>
-    <div class="card">
+    <div class="card reset-card">
       <h2>Reset / Clear All App Data</h2>
       <p>
         Erases everything saved on this phone — profile, goals, equipment, injuries, workouts,

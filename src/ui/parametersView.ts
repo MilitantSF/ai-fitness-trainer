@@ -115,20 +115,20 @@ export async function renderParametersView(state: AppState): Promise<string> {
 
   return `
     <div class="card">
-      <div class="param-toolbar">
-        <div>
-          <h2>Training Preferences</h2>
-          <span class="param-key">Settings version ${state.parametersVersion}</span>
-        </div>
-        <select data-action="filter-group" aria-label="Filter parameter group">
+      <div class="card-head">
+        <h2>Training Preferences</h2>
+        <span class="chip" aria-label="Settings version ${state.parametersVersion}">v${state.parametersVersion}</span>
+      </div>
+      <div style="margin-top:8px">
+        <select style="width:100%" data-action="filter-group" aria-label="Filter parameter group">
           ${groupOptions}
         </select>
       </div>
-      <details>
-        <summary>Change History (${changes.length}) &amp; Snapshots (${snapshots.length})</summary>
-        <p style="margin-top:8px">Recent edits:</p>
+      <details class="fold" data-persist-open="param-history">
+        <summary><span>Change History</span><span class="fold-count">${changes.length}</span></summary>
+        <p>Recent edits:</p>
         <div class="mono-list">${escapeHtml(historyLines)}</div>
-        <p style="margin-top:10px">Stored snapshots:</p>
+        <p style="margin-top:10px">Stored snapshots: ${snapshots.length}</p>
         <div class="mono-list">${escapeHtml(snapshotLines)}</div>
       </details>
     </div>

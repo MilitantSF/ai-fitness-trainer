@@ -1,0 +1,345 @@
+import { exportBackupJson, shareOrDownloadBackup } from "../../backup/backup.ts";
+import { saveHumeEntry, updateHumeEntry } from "../../data/hume.ts";
+import { loadIntegrationSettings, setAppSetting } from "../../data/settingsStore.ts";
+import type { FallbackSlot } from "../../db/enums.ts";
+import { acknowledgeAdvisoryFlag, acknowledgeAllAdvisoryFlags, addUserDayOverride, cancelDayOverride, decideProposal, generateLiveDailyPlan } from "../../grok/planEngine.ts";
+import { getDayBoundaryStatus, rolloverTrainingDay } from "../../logging/dayBoundary.ts";
+import { clearPendingWorkoutExport, startWorkoutSession } from "../../logging/logger.ts";
+import { assembleFallbackMenu } from "../../plans/fallback.ts";
+import { syncCachedFixtureSkeletonsToProfile } from "../../plans/fixtures.ts";
+import { applyFixtureStretchingSession } from "../../plans/stretching.ts";
+import type { WorkoutPlanPayload } from "../../plans/types.ts";
+import { parseHumeFormData } from "../humeView.ts";
+import type { HandlerContext } from "./context.ts";
+
+export function wireHomeHandlers(ctx: HandlerContext): void {
+  const { root, state, render } = ctx;
+  // Home actions
+  root.querySelector<HTMLButtonElement>('[data-action="start-today-workout"]')?.addEventListener("click", async (ev) => {
+    const planId = Number((ev.currentTarget as HTMLButtonElement).dataset.planId);
+    const planRec = await state.db.get("workout_plans", planId);
+    if (!planRec) return;
+    state.activeSession = await startWorkoutSession(state.db, {
+      plan_id: planId,
+      date: planRec.date,
+      kind: "prescribed",
+      plan: planRec.plan_json as WorkoutPlanPayload
+    });
+    state.tab = "workout";
+    await render(root, state);
+  });
+
+  root.querySelector<HTMLButtonElement>('[data-action="start-unplanned-workout"]')?.addEventListener("click", async () => {
+    const dayStatus = await getDayBoundaryStatus(state.db);
+    state.activeSession = await startWorkoutSession(state.db, {
+      plan_id: null,
+      date: dayStatus.currentTrainingDay,
+      kind: "unplanned",
+      plan: null
+    });
+    state.tab = "workout";
+    await render(root, state);
+  });
+
+  root.querySelector<HTMLButtonElement>('[data-action="open-fallback-menu"]')?.addEventListener("click", async () => {
+    const dayStatus = await getDayBoundaryStatus(state.db);
+    state.fallbackCandidates = await assembleFallbackMenu(state.db, {
+      day: dayStatus.currentTrainingDay,
+      slot: state.fallbackSlot
+    });
+    state.fallbackMenuOpen = true;
+    await render(root, state);
+  });
+
+  // Review Item 3: Notification Center open / close (close button, backdrop tap, Escape).
+  root.querySelector<HTMLButtonElement>('[data-action="open-notifications"]')?.addEventListener("click", async () => {
+    state.notificationsOpen = true;
+    state.fallbackMenuOpen = false;
+    state.dayOverrideFormOpen = false;
+    await render(root, state);
+  });
+
+  root.querySelectorAll<HTMLElement>('[data-action="close-notifications"]').forEach((el) => {
+    el.addEventListener("click", () => {
+      state.notificationsOpen = false;
+      void render(root, state).then(() => {
+        root.querySelector<HTMLElement>('[data-action="open-notifications"]')?.focus({ preventScroll: true });
+      });
+    });
+  });
+
+  root.querySelectorAll<HTMLElement>('[data-action="close-fallback-menu"]').forEach((el) => {
+    el.addEventListener("click", () => {
+      state.fallbackMenuOpen = false;
+      void render(root, state);
+    });
+  });
+
+  root.querySelector<HTMLSelectElement>('[data-action="change-fallback-slot"]')?.addEventListener("change", async (ev) => {
+    state.fallbackSlot = (ev.target as HTMLSelectElement).value as FallbackSlot;
+    const dayStatus = await getDayBoundaryStatus(state.db);
+    state.fallbackCandidates = await assembleFallbackMenu(state.db, {
+      day: dayStatus.currentTrainingDay,
+      slot: state.fallbackSlot
+    });
+    await render(root, state);
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="start-fallback"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const candidate = state.fallbackCandidates.find((c) => c.id === btn.dataset.candidateId);
+      if (!candidate) return;
+      state.activeSession = await startWorkoutSession(state.db, {
+        plan_id: null,
+        date: candidate.plan.day,
+        kind: "fallback",
+        plan: candidate.plan
+      });
+      state.fallbackMenuOpen = false;
+      state.tab = "workout";
+      await render(root, state);
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="rollover-day"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const confirmed = btn.dataset.confirm === "1";
+      try {
+        const updated = await rolloverTrainingDay(state.db, { confirmWithInProgress: confirmed });
+        state.inProgressRolloverConfirm = false;
+        state.notice = { type: "ok", text: `Started new training day: ${updated.current_training_day}.` };
+      } catch (err) {
+        state.inProgressRolloverConfirm = true;
+        state.notice = { type: "warn", text: err instanceof Error ? err.message : "Confirm rollover." };
+      }
+      await render(root, state);
+    });
+  });
+
+  root.querySelector<HTMLButtonElement>('[data-action="export-pending-backup"]')?.addEventListener("click", async () => {
+    try {
+      const { json, filename } = await exportBackupJson(state.db, { recordSnapshot: true });
+      const mode = await shareOrDownloadBackup(json, filename);
+      await clearPendingWorkoutExport(state.db);
+      state.pendingWorkoutExport = false;
+      state.notice = { type: "ok", text: `Backup ${mode} (${filename}).` };
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
+        state.notice = { type: "error", text: err instanceof Error ? err.message : "Export failed." };
+      }
+    }
+    await render(root, state);
+  });
+
+
+}
+
+export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
+  const { root, state, render } = ctx;
+  const revealHumeForm = ctx.revealHumeForm;
+  // Phase 2: Missing-data banner shortcut to Settings -> Integrations
+  root.querySelectorAll<HTMLButtonElement>('[data-action="open-integrations-from-home"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.tab = "settings";
+      state.settingsSubmenu = "integrations";
+      state.notice = null;
+      window.scrollTo(0, 0);
+      void render(root, state);
+    });
+  });
+
+  // Phase 2: Weekly Hume Pod prompt & entry form
+  root.querySelectorAll<HTMLButtonElement>('[data-action="open-hume-editor"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.humeEditorOpen = true;
+      state.humeEditId = null;
+      void render(root, state).then(() => revealHumeForm(root));
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="edit-hume-entry"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.humeEditorOpen = true;
+      state.humeEditId = Number(btn.dataset.id);
+      void render(root, state).then(() => revealHumeForm(root));
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="close-hume-editor"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.humeEditorOpen = false;
+      state.humeEditId = null;
+      void render(root, state);
+    });
+  });
+
+  root.querySelector<HTMLButtonElement>('[data-action="dismiss-hume-prompt"]')?.addEventListener("click", () => {
+    state.humePromptDismissedThisOpen = true;
+    void render(root, state);
+  });
+
+  root.querySelector<HTMLFormElement>('[data-form="hume-entry"]')?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const form = ev.currentTarget as HTMLFormElement;
+    const editIdRaw = form.dataset.editId;
+    try {
+      const parsed = parseHumeFormData(new FormData(form));
+      if (editIdRaw) {
+        await updateHumeEntry(state.db, Number(editIdRaw), parsed);
+        state.notice = { type: "ok", text: "Hume Pod entry updated." };
+      } else {
+        const saved = await saveHumeEntry(state.db, parsed);
+        state.notice = {
+          type: "ok",
+          text: saved.entry.is_partial
+            ? "Hume Pod entry saved (5 main metrics)."
+            : "Hume Pod entry saved (5 main metrics + 5 segments)."
+        };
+      }
+      state.humeEditorOpen = false;
+      state.humeEditId = null;
+    } catch (err) {
+      state.notice = { type: "error", text: err instanceof Error ? err.message : "Could not save Hume entry." };
+    }
+    await render(root, state);
+  });
+}
+
+export function wireHomePlanHandlers(ctx: HandlerContext): void {
+  const { root, state, render } = ctx;
+  // Phase 3: Dismiss ZDR warning banner
+  root.querySelector<HTMLButtonElement>('[data-action="dismiss-zdr-warning"]')?.addEventListener("click", async () => {
+    await setAppSetting(state.db, "zdr_warning_dismissed", true);
+    await render(root, state);
+  });
+
+  // Phase 3: Generate / Retry Live Grok daily plan
+  root.querySelectorAll<HTMLButtonElement>('[data-action="generate-live-plan"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      state.grokBusy = true;
+      await render(root, state);
+      try {
+        const dayStatus = await getDayBoundaryStatus(state.db);
+        const res = await generateLiveDailyPlan(state.db, dayStatus.currentTrainingDay, { forceRetry: true });
+        state.notice = res.usedFallback
+          ? { type: "warn", text: res.fallbackReason ?? "Live Grok unavailable; fallback served." }
+          : {
+              type: "ok",
+              text:
+                res.advisoryFlagsCount > 0
+                  ? `Live AI plan ready (${res.advisoryFlagsCount} advisory heads-up flag${res.advisoryFlagsCount === 1 ? "" : "s"}).`
+                  : "Live AI workout plan generated and validated."
+            };
+      } catch (err) {
+        state.notice = { type: "error", text: err instanceof Error ? err.message : "Failed to generate live plan." };
+      } finally {
+        state.grokBusy = false;
+      }
+      await render(root, state);
+    });
+  });
+
+  // CL-51: optional on-demand stretching / mobility session on a rest day
+  root.querySelector<HTMLButtonElement>('[data-action="generate-stretching-session"]')?.addEventListener("click", async () => {
+    state.grokBusy = true;
+    await render(root, state);
+    try {
+      const dayStatus = await getDayBoundaryStatus(state.db);
+      const integrations = await loadIntegrationSettings(state.db);
+      if (integrations.app_mode === "live") {
+        const res = await generateLiveDailyPlan(state.db, dayStatus.currentTrainingDay, {
+          targetOverride: "stretching"
+        });
+        state.notice = res.usedFallback
+          ? {
+              type: "warn",
+              text: res.fallbackReason ?? "Live Grok stretching session unavailable; a local stretching session was loaded."
+            }
+          : { type: "ok", text: "Stretching and mobility session ready. It won't count as a training day." };
+      } else {
+        await applyFixtureStretchingSession(state.db, dayStatus.currentTrainingDay);
+        state.notice = { type: "ok", text: "Bodyweight stretching and mobility session ready. It won't count as a training day." };
+      }
+    } catch (err) {
+      state.notice = { type: "error", text: err instanceof Error ? err.message : "Failed to generate stretching session." };
+    } finally {
+      state.grokBusy = false;
+    }
+    await render(root, state);
+  });
+}
+
+export function wireHomeTailHandlers(ctx: HandlerContext): void {
+  const { root, state, render } = ctx;
+  // CL-53: Acknowledge all Heads Up flags
+  root.querySelector<HTMLButtonElement>('[data-action="ack-all-advisory-flags"]')?.addEventListener("click", async () => {
+    await acknowledgeAllAdvisoryFlags(state.db);
+    await render(root, state);
+  });
+
+  // Phase 3: Acknowledge advisory flag
+  root.querySelectorAll<HTMLButtonElement>('[data-action="ack-advisory-flag"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const ids = String(btn.dataset.ids ?? btn.dataset.id ?? "")
+        .split(",")
+        .map((x) => Number(x))
+        .filter((x) => Number.isFinite(x));
+      for (const id of ids) {
+        await acknowledgeAdvisoryFlag(state.db, id);
+      }
+      await render(root, state);
+    });
+  });
+
+  // Phase 3: Approve / Decline day-count proposal
+  root.querySelectorAll<HTMLButtonElement>('[data-action="decide-proposal"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = Number(btn.dataset.id);
+      const decision = btn.dataset.decision === "approved" ? "approved" : "declined";
+      if (Number.isFinite(id)) {
+        await decideProposal(state.db, id, decision);
+        const saved = await state.db.get("plan_proposals", id);
+        await syncCachedFixtureSkeletonsToProfile(state.db);
+        state.notice = {
+          type: "ok",
+          text: decision === "approved" ? `Proposal approved. It ${saved?.applied_at ? "is active now" : `starts ${saved?.effective_start_date ?? "on its start date"}`}.` : "Proposal declined and logged."
+        };
+      }
+      await render(root, state);
+    });
+  });
+
+  // Phase 3: User day overrides
+  root.querySelector<HTMLButtonElement>('[data-action="open-day-override"]')?.addEventListener("click", () => {
+    state.dayOverrideFormOpen = true;
+    void render(root, state);
+  });
+  root.querySelectorAll<HTMLButtonElement>('[data-action="close-day-override"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.dayOverrideFormOpen = false;
+      void render(root, state);
+    });
+  });
+  root.querySelector<HTMLFormElement>('[data-form="add-day-override"]')?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget as HTMLFormElement);
+    const kind = String(fd.get("kind")) === "remove_day" ? "remove_day" : "extra_day";
+    const date = String(fd.get("date") ?? "").trim();
+    const note = String(fd.get("note") ?? "").trim() || null;
+    if (date) {
+      await addUserDayOverride(state.db, { kind, date, note });
+      state.notice = { type: "ok", text: kind === "extra_day" ? `Extra training day added for ${date}.` : `${date} is now a rest day.` };
+      state.dayOverrideFormOpen = false;
+    }
+    await render(root, state);
+  });
+  root.querySelectorAll<HTMLButtonElement>('[data-action="cancel-day-override"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = Number(btn.dataset.id);
+      if (Number.isFinite(id)) {
+        await cancelDayOverride(state.db, id);
+      }
+      await render(root, state);
+    });
+  });
+}

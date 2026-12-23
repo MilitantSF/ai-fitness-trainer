@@ -152,17 +152,50 @@ describe("Phase 3.5 Home", () => {
     expect(override).not.toContain('data-sheet="fallback"');
   });
 
-  it("groups notices in one card, folding everything after the third", async () => {
-    const html = await renderHomeView(await setup(MON, { pendingWorkoutExport: true, inProgressRolloverConfirm: true }));
-    expect(html.match(/data-notices/g)).toHaveLength(1);
-    const card = html.slice(html.indexOf("data-notices"), html.indexOf("</section>"));
-    const rows = card.match(/class="notice-row /g)!.length;
-    expect(rows).toBeGreaterThan(3);
-    expect(card).toContain(`${rows - 3} more</summary>`);
-    expect(card.slice(0, card.indexOf("notices-more")).match(/class="notice-row /g)).toHaveLength(3);
+  it("moves Home notices out of the page into the Notification Center sheet", async () => {
+    const state = await setup(MON, { pendingWorkoutExport: true, inProgressRolloverConfirm: true });
+    const html = await renderHomeView(state);
+    // Collapsed by default: no inline Notices card, and the Today card is the first card on Home.
+    expect(html).not.toContain("data-notices");
+    expect(html).not.toContain('data-sheet="notifications"');
+    expect(state.homeNoticeCount).toBeGreaterThan(3);
+    expect(html).not.toContain('class="notice-row ');
+
+    state.notificationsOpen = true;
+    const open = await renderHomeView(state);
+    expect(open).toContain('data-sheet="notifications"');
+    const sheet = open.slice(open.indexOf('data-sheet="notifications"'));
+    expect(sheet).toContain(`Notifications (${state.homeNoticeCount})`);
+    expect(sheet).toContain('data-action="close-notifications"');
+    expect(sheet.match(/class="notice-row /g)).toHaveLength(state.homeNoticeCount!);
+    expect(sheet).not.toContain("notices-more");
     for (const a of ["export-pending-backup", "rollover-day", "open-hume-editor", "open-integrations-from-home"])
-      expect(card).toContain(`data-action="${a}"`);
-    expect(card).toContain('id="home-hae-file-input"');
+      expect(sheet).toContain(`data-action="${a}"`);
+    expect(sheet).toContain('id="home-hae-file-input"');
+    // The sheet is rendered after the Today card, so it never pushes it down.
+    expect(open.indexOf("data-today-card")).toBeLessThan(open.indexOf('data-sheet="notifications"'));
+  });
+
+  it("reports zero pending notices on a quiet Home and never opens an empty sheet", async () => {
+    const state = await setup(MON, { notificationsOpen: true, humePromptDismissedThisOpen: true });
+    // Fresh readings from every source, plus a recent Hume entry, so no data-quality notice is pending.
+    const nowIso = new Date().toISOString();
+    await state.db.add("oura_daily", {
+      day: nowIso.slice(0, 10), readiness_score: 80, sleep_score: 82, hrv_avg: 55, resting_hr: 52, total_sleep_sec: 27000,
+      stage_seconds: null, efficiency: 90, temp_deviation: 0, suspect: false, suspect_reasons: [], fetched_at: nowIso, oura_status: "ok", raw_json: null
+    });
+    await state.db.add("healthkit_metrics", {
+      metric_name: "weight", value: 180, units: "lb", canonical_value: 180, source: "test", measured_at: nowIso, day: MON
+    });
+    await saveHumeEntry(state.db, { measured_at: nowIso, weight_lb: 180, body_fat_pct: 18, lean_mass: 140, skeletal_muscle_mass: 80, visceral_fat: 8, bmr: 1800 });
+    const html = await renderHomeView(state);
+    expect(state.homeNoticeCount).toBe(0);
+    expect(state.notificationsOpen).toBe(false);
+    expect(html).not.toContain('data-sheet="notifications"');
+    const main = read("../main.ts");
+    expect(main).toContain('data-action="open-notifications"');
+    expect(main).toContain("noticeCount > 0");
+    expect(main).toContain('data-action="close-notifications"');
   });
 
   it("renders real trend values, a sparkline per metric and Log Hume in the card menu", async () => {

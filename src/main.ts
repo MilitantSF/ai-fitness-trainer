@@ -354,6 +354,15 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
       ? `<button class="status-alert" data-action="open-app-status" aria-label="${statusIssues.join(", ")}. Open app status"><span aria-hidden="true"></span></button>`
       : "";
 
+  // Review Item 3: Home Notification Center bell, top-right of the header; hidden when nothing is pending.
+  const noticeCount = state.tab === "home" ? (state.homeNoticeCount ?? 0) : 0;
+  const notificationBell =
+    noticeCount > 0
+      ? `<button type="button" class="notif-bell glass ${statusAlert ? "has-status" : ""}" data-action="open-notifications" aria-haspopup="dialog" aria-expanded="${
+          state.notificationsOpen ? "true" : "false"
+        }" aria-label="Notifications, ${noticeCount} pending">${icon("bell")}<span class="notif-badge" aria-hidden="true">${noticeCount}</span></button>`
+      : "";
+
   root.innerHTML = `
     <div class="app-shell">
       <header class="topbar ${liveWorkout ? "topbar-workout" : ""}">
@@ -363,6 +372,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
           ${liveWorkout ? "" : '<span class="subtitle">Your personal trainer, right on your phone</span>'}
           ${liveWorkout ? `<button class="brand-home" data-nav="home">${icon("chevron")}<span>Home</span></button>` : ""}
           ${statusAlert}
+          ${notificationBell}
         </div>
         ${state.tab === "onboarding" ? renderOnboardingProgress(state) : ""}
         ${liveWorkout ? renderRestTimerBar(state) : ""}
@@ -805,6 +815,23 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     });
     state.fallbackMenuOpen = true;
     await render(root, state);
+  });
+
+  // Review Item 3: Notification Center open / close (close button, backdrop tap, Escape).
+  root.querySelector<HTMLButtonElement>('[data-action="open-notifications"]')?.addEventListener("click", async () => {
+    state.notificationsOpen = true;
+    state.fallbackMenuOpen = false;
+    state.dayOverrideFormOpen = false;
+    await render(root, state);
+  });
+
+  root.querySelectorAll<HTMLElement>('[data-action="close-notifications"]').forEach((el) => {
+    el.addEventListener("click", () => {
+      state.notificationsOpen = false;
+      void render(root, state).then(() => {
+        root.querySelector<HTMLElement>('[data-action="open-notifications"]')?.focus({ preventScroll: true });
+      });
+    });
   });
 
   root.querySelectorAll<HTMLElement>('[data-action="close-fallback-menu"]').forEach((el) => {

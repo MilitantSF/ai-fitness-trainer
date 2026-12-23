@@ -85,24 +85,17 @@ export function buildHeadsUpRows(
   return rows;
 }
 
-/** Notices beyond this many fold away so today's workout stays near the top. */
-const VISIBLE_NOTICES = 3;
-
-function renderNoticesCard(notices: NoticeOptions[]): string {
-  if (notices.length === 0) return "";
-  const rows = notices.map(noticeRow);
-  const hidden = rows.slice(VISIBLE_NOTICES);
-  return `
-    <section class="card notices-card" data-notices>
-      <h3>Notices</h3>
-      ${rows.slice(0, VISIBLE_NOTICES).join("")}
-      ${
-        hidden.length > 0
-          ? `<details class="notices-more" data-persist-open="notices-more"><summary>${hidden.length} more</summary>${hidden.join("")}</details>`
-          : ""
-      }
-    </section>
-  `;
+/**
+ * Review Item 3: pending Home notices live in the Notification Center sheet, opened from the
+ * header bell, so the primary workout card always sits at the top of Home.
+ */
+function renderNotificationSheet(notices: NoticeOptions[]): string {
+  return bottomSheet({
+    id: "notifications",
+    title: `Notifications (${notices.length})`,
+    closeAction: "close-notifications",
+    body: `<div class="notification-list" data-notifications>${notices.map(noticeRow).join("")}</div>`
+  });
 }
 
 function round1(n: number): number {
@@ -480,7 +473,13 @@ export async function renderHomeView(state: AppState): Promise<string> {
     });
   }
 
-  const noticesCard = renderNoticesCard(notices);
+  // Review Item 3: the header bell shows this count; 0 hides the bell entirely.
+  state.homeNoticeCount = notices.length;
+  if (notices.length === 0) state.notificationsOpen = false;
+  const notificationSheet =
+    notices.length > 0 && state.notificationsOpen && !state.fallbackMenuOpen && !state.dayOverrideFormOpen
+      ? renderNotificationSheet(notices)
+      : "";
   const humeEditorHtml = state.humeEditorOpen ? renderHumeEntryForm(null) : "";
 
   // Phase 2 / 3.5: 7-day trends with sparklines from the stored daily values
@@ -557,7 +556,6 @@ export async function renderHomeView(state: AppState): Promise<string> {
   ]);
 
   return `
-    ${noticesCard}
     ${humeEditorHtml}
     ${calendarStrip}
 
@@ -607,5 +605,6 @@ export async function renderHomeView(state: AppState): Promise<string> {
     ${strengthCard}
     ${fallbackSheet}
     ${dayOverrideSheet}
+    ${notificationSheet}
   `;
 }

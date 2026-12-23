@@ -118,9 +118,11 @@ export function syncOverlaysAfterRender(root: HTMLElement): void {
     layer.classList.add("is-entering");
     layer.querySelector<HTMLElement>(".sheet")?.focus({ preventScroll: true });
   } else if (!layer && visibleSheet !== null) {
-    root
-      .querySelector<HTMLElement>(`details[data-menu="${SHEET_RETURN_MENU}"] > summary`)
-      ?.focus({ preventScroll: true });
+    const returnTo =
+      visibleSheet === "notifications"
+        ? '[data-action="open-notifications"]'
+        : `details[data-menu="${SHEET_RETURN_MENU}"] > summary`;
+    root.querySelector<HTMLElement>(returnTo)?.focus({ preventScroll: true });
   }
   visibleSheet = id;
 }

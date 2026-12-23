@@ -4,6 +4,7 @@
  */
 const ICON_PATHS = {
   home: '<path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.8V20h13V9.8"/><path d="M10 20v-5.5h4V20"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/><path d="M12 3.5V5"/>',
   dumbbell: '<path d="M2.5 12h2M19.5 12h2M8.5 12h7"/><rect x="4.5" y="8.5" width="2" height="7" rx="1"/><rect x="6.5" y="6" width="2.5" height="12" rx="1"/><rect x="15" y="6" width="2.5" height="12" rx="1"/><rect x="17.5" y="8.5" width="2" height="7" rx="1"/>',
   history: '<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M12 7.5V12l3 2"/>',
   trophy: '<path d="M7.5 4h9v5.5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 5.5H4V7a3.5 3.5 0 0 0 3.7 3.5M16.5 5.5H20V7a3.5 3.5 0 0 1-3.7 3.5"/><path d="M12 14v3.5M8.5 20h7M9.5 20c0-1.6 1-2.5 2.5-2.5s2.5.9 2.5 2.5"/>',

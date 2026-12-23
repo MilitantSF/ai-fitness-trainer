@@ -2141,44 +2141,6 @@ html.sheet-open {
   white-space: nowrap;
 }
 
-.notices-card {
-  padding: 8px 12px;
-}
-
-.notices-card h3 {
-  margin: 4px 0 2px;
-}
-
-.notices-card .notice-row {
-  margin: 0;
-  padding: 5px 0;
-  border: 0;
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-}
-
-.notices-card > .notice-row:first-of-type {
-  border-top: 0;
-}
-
-.notices-more {
-  margin: 0;
-  border-top: 1px solid var(--border);
-}
-
-.notices-more > summary {
-  padding: 10px 0;
-  color: var(--accent);
-  font-size: 0.84rem;
-  text-align: center;
-  list-style: none;
-}
-
-.notices-more > summary::-webkit-details-marker {
-  display: none;
-}
-
 /* Cards with a title and a corner menu */
 .card-head {
   display: flex;
@@ -3217,4 +3179,52 @@ code {
 .conn-body p {
   margin-top: 10px;
   font-size: 0.86rem;
+}
+
+/* Review Item 3: Home Notification Center bell with count badge (top-right header). */
+.notif-bell {
+  position: absolute;
+  top: 50%;
+  right: -4px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  border: 1px solid var(--card-edge);
+  color: var(--text, #e6eefc);
+  cursor: pointer;
+}
+
+.notif-bell.has-status {
+  right: 38px;
+}
+
+.notif-bell .icon {
+  width: 21px;
+  height: 21px;
+}
+
+.notif-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #04121a;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 10px rgb(34 211 238 / 0.55);
+}
+
+.notification-list .notice-row:last-child {
+  margin-bottom: 0;
 }

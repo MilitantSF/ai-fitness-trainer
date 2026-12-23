@@ -9,6 +9,7 @@ import { getDayBoundaryStatus } from "../logging/dayBoundary.ts";
 import { listCompletedWorkouts } from "../logging/logger.ts";
 import { isStretchOnlyPlan } from "../plans/movementMeta.ts";
 import { loadWeekSchedule } from "../plans/schedule.ts";
+import { loadWeekBoard } from "../plans/weekMoves.ts";
 import { isRestDayPayload, isStretchingSessionPayload } from "../plans/stretching.ts";
 import type { WorkoutPlanPayload } from "../plans/types.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
@@ -24,6 +25,7 @@ import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
 import { deltaPill, sparkline, strengthDirection, strengthGauge, trendDelta } from "./charts.ts";
 import { bottomSheet, injuryRatingStrip, noticeRow, overflowMenu, statusChip, type NoticeOptions } from "./components.ts";
 import { icon } from "./icons.ts";
+import { renderCalendarStrip, renderWeekSheet } from "./weekView.ts";
 import { escapeHtml, formatFriendlyDate, type AppState } from "./state.ts";
 
 /** "full body" / "safe_standard" → "Full Body" / "Safe Standard". */
@@ -41,7 +43,7 @@ export interface HeadsUpRow {
 const RULE_TITLES: Record<string, string> = {
   V29b: "Weekly muscle coverage",
   V12: "Effort above your RPE limit",
-  V30b: "Added day muscle spacing"
+  V30b: "Muscle spacing you chose"
 };
 
 /** CL-53: turn pending advisory flags into clean rows; all V29b coverage flags collapse into one row. */
@@ -214,26 +216,20 @@ export async function renderHomeView(state: AppState): Promise<string> {
     `
       : "";
 
-  // Thin Monday–Sunday Calendar Strip (§4.7)
-  const calendarStrip = `
-    <div class="calendar-strip" aria-label="Weekly training calendar">
-      ${skeleton
-        .map((d) => {
-          const isToday = d.date === dayStatus.currentTrainingDay;
-          const isDone = completedDates.has(d.date);
-          const isPlanned = d.day_kind !== "rest";
-          return `
-            <div class="cal-day ${isToday ? "today" : ""}"${isToday ? ' aria-current="date"' : ""}>
-              <span class="cal-wd">${d.weekday.toUpperCase()}</span>
-              <span class="cal-mark ${isDone ? "done" : isPlanned ? "dot" : "rest"}" role="img" aria-label="${
-                isDone ? "Completed" : isPlanned ? "Planned" : "Rest"
-              }">${isDone ? icon("checkCircle") : isPlanned ? "" : icon("minus")}</span>
-            </div>
-          `;
+  // Thin Monday–Sunday Calendar Strip (§4.7), pinned under the header. A tap expands the week.
+  const calendarStrip = renderCalendarStrip(
+    skeleton,
+    dayStatus.currentTrainingDay,
+    completedDates,
+    Boolean(state.weekOpen)
+  );
+  const weekSheet =
+    state.weekOpen && !state.fallbackMenuOpen && !state.dayOverrideFormOpen
+      ? renderWeekSheet(await loadWeekBoard(state.db, dayStatus.currentTrainingDay), {
+          busy: Boolean(state.grokBusy),
+          message: state.weekMessage
         })
-        .join("")}
-    </div>
-  `;
+      : "";
 
   // Dominant Today's Workout Card (§4.3 #1, §4.8)
   const hasInProgress = state.activeSession !== null;
@@ -556,8 +552,8 @@ export async function renderHomeView(state: AppState): Promise<string> {
   ]);
 
   return `
-    ${humeEditorHtml}
     ${calendarStrip}
+    ${humeEditorHtml}
 
     <section class="card hero-card" data-today-card>
       <div class="card-head">
@@ -605,6 +601,6 @@ export async function renderHomeView(state: AppState): Promise<string> {
     ${strengthCard}
     ${fallbackSheet}
     ${dayOverrideSheet}
-    ${notificationSheet}
+    ${weekSheet || notificationSheet}
   `;
 }

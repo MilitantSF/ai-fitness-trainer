@@ -91,6 +91,10 @@ export interface AppState {
   dayOverrideFormOpen?: boolean;
   /** Phase 3.5: movement form opened from the exercise overflow menu. */
   movementForm?: { movementId: number; kind: "substitute" | "pain" } | null;
+  /** The graphical week view is open below the Home calendar strip. */
+  weekOpen?: boolean;
+  /** Short confirmation shown inside the week view after a move. */
+  weekMessage?: string | null;
   /** Review Item 3: Home Notification Center sheet is open. */
   notificationsOpen?: boolean;
   /** Review Item 3: pending Home notice count from the last Home render (drives the header bell). */

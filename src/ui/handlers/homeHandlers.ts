@@ -205,6 +205,31 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
   });
 }
 
+/** Asks Grok for today's plan and shows the result, or the safe fallback. */
+export async function runLivePlan(ctx: HandlerContext): Promise<void> {
+  const { root, state, render } = ctx;
+  state.grokBusy = true;
+  await render(root, state);
+  try {
+    const dayStatus = await getDayBoundaryStatus(state.db);
+    const res = await generateLiveDailyPlan(state.db, dayStatus.currentTrainingDay, { forceRetry: true });
+    state.notice = res.usedFallback
+      ? { type: "warn", text: res.fallbackReason ?? "Live Grok unavailable; fallback served." }
+      : {
+          type: "ok",
+          text:
+            res.advisoryFlagsCount > 0
+              ? `Live AI plan ready (${res.advisoryFlagsCount} advisory heads-up flag${res.advisoryFlagsCount === 1 ? "" : "s"}).`
+              : "Live AI workout plan generated and validated."
+        };
+  } catch (err) {
+    state.notice = { type: "error", text: err instanceof Error ? err.message : "Failed to generate live plan." };
+  } finally {
+    state.grokBusy = false;
+  }
+  await render(root, state);
+}
+
 export function wireHomePlanHandlers(ctx: HandlerContext): void {
   const { root, state, render } = ctx;
   // Phase 3: Dismiss ZDR warning banner
@@ -215,28 +240,7 @@ export function wireHomePlanHandlers(ctx: HandlerContext): void {
 
   // Phase 3: Generate / Retry Live Grok daily plan
   root.querySelectorAll<HTMLButtonElement>('[data-action="generate-live-plan"]').forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      state.grokBusy = true;
-      await render(root, state);
-      try {
-        const dayStatus = await getDayBoundaryStatus(state.db);
-        const res = await generateLiveDailyPlan(state.db, dayStatus.currentTrainingDay, { forceRetry: true });
-        state.notice = res.usedFallback
-          ? { type: "warn", text: res.fallbackReason ?? "Live Grok unavailable; fallback served." }
-          : {
-              type: "ok",
-              text:
-                res.advisoryFlagsCount > 0
-                  ? `Live AI plan ready (${res.advisoryFlagsCount} advisory heads-up flag${res.advisoryFlagsCount === 1 ? "" : "s"}).`
-                  : "Live AI workout plan generated and validated."
-            };
-      } catch (err) {
-        state.notice = { type: "error", text: err instanceof Error ? err.message : "Failed to generate live plan." };
-      } finally {
-        state.grokBusy = false;
-      }
-      await render(root, state);
-    });
+    btn.addEventListener("click", () => void runLivePlan(ctx));
   });
 
   // CL-51: optional on-demand stretching / mobility session on a rest day

@@ -23,6 +23,7 @@ import { noticeRow } from "./ui/components.ts";
 import { icon } from "./ui/icons.ts";
 import type { HandlerContext } from "./ui/handlers/context.ts";
 import { wireOnboardingHandlers } from "./ui/handlers/onboardingHandlers.ts";
+import { wireWeekHandlers } from "./ui/handlers/weekHandlers.ts";
 import { wireWorkoutHandlers } from "./ui/handlers/workoutHandlers.ts";
 import { wireHistoryHandlers } from "./ui/handlers/historyHandlers.ts";
 import { wireInjuriesHandlers } from "./ui/handlers/injuriesHandlers.ts";
@@ -34,6 +35,7 @@ import {
   wireHomeTailHandlers
 } from "./ui/handlers/homeHandlers.ts";
 import { installOverlayHandlers, syncOverlaysAfterRender } from "./ui/overlays.ts";
+import { syncPinnedOffsets } from "./ui/pinnedChrome.ts";
 import { dismissLaunchSplash } from "./pwa/splash.ts";
 import { createWorkoutAccordionState, resolveExpandedMovementId } from "./ui/workoutAccordion.ts";
 
@@ -284,7 +286,6 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
         <div class="brand">
           <img class="brand-watermark" src="${import.meta.env.BASE_URL}icon-192.png" alt="" aria-hidden="true" />
           <h1>Fitness AI</h1>
-          ${liveWorkout ? "" : '<span class="subtitle">Your personal trainer, right on your phone</span>'}
           ${liveWorkout ? `<button class="brand-home" data-nav="home">${icon("chevron")}<span>Home</span></button>` : ""}
           ${statusAlert}
           ${notificationBell}
@@ -302,6 +303,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
     ${bottomNav}
   `;
 
+  syncPinnedOffsets(root);
   syncOverlaysAfterRender(root);
   wireEvents(root, state);
   wireHeightWheels(root);
@@ -440,6 +442,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
 
   wireOnboardingHandlers(handlerCtx(root, state));
   wireHomeHandlers(handlerCtx(root, state));
+  wireWeekHandlers(handlerCtx(root, state));
   wireWorkoutHandlers(handlerCtx(root, state));
   wireHistoryHandlers(handlerCtx(root, state));
   wireInjuriesHandlers(handlerCtx(root, state));

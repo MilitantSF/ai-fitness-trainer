@@ -81,9 +81,9 @@ export function noticeRow(n: NoticeOptions): string {
 }
 
 /** Floating Liquid Glass bottom sheet with a tap-to-dismiss scrim. */
-export function bottomSheet(opts: { id: string; title: string; closeAction: string; body: string }): string {
+export function bottomSheet(opts: { id: string; title: string; closeAction: string; body: string; className?: string }): string {
   return `
-    <div class="sheet-layer" data-sheet="${opts.id}">
+    <div class="sheet-layer${opts.className ? " " + opts.className : ""}" data-sheet="${opts.id}">
       <div class="sheet-scrim" data-action="${opts.closeAction}" aria-hidden="true"></div>
       <section class="sheet glass" role="dialog" aria-modal="true" aria-label="${escapeHtml(opts.title)}" tabindex="-1">
         <div class="sheet-head">

@@ -27,6 +27,13 @@ const ICON_PATHS = {
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.01"/>',
   arrowUp: '<path d="M12 19V5.5M6.5 11 12 5.5 17.5 11"/>',
   arrowDown: '<path d="M12 5v13.5M6.5 13l5.5 5.5 5.5-5.5"/>',
+  push: '<path d="M4 12h11M10.5 7.5 15 12l-4.5 4.5M19.5 5v14"/>',
+  pull: '<path d="M20 12H9M13.5 7.5 9 12l4.5 4.5M4.5 5v14"/>',
+  body: '<circle cx="12" cy="4.8" r="2.1"/><path d="M4.5 9.5c5 1.3 10 1.3 15 0M12 10.3v4.2M12 14.5 8.5 21M12 14.5l3.5 6.5"/>',
+  bar: '<path d="M4 5h16M8.5 5v4.5M15.5 5v4.5M8.5 9.5c0 2 1.5 2.5 3.5 2.5s3.5-.5 3.5-2.5M12 12v8"/>',
+  moon: '<path d="M19.5 14.3A8 8 0 0 1 9.7 4.5a8 8 0 1 0 9.8 9.8z"/>',
+  lock: '<rect x="5.5" y="10.5" width="13" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+  grip: '<path d="M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01" stroke-width="2.8"/>',
   minus: '<path d="M6 12h12"/>'
 } as const;
 

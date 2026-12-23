@@ -4,7 +4,7 @@
  */
 const MENU_OPEN = "details[data-menu][open]";
 const openSections = new Set<string>();
-/** Both Home sheets are opened from the Today card menu, so focus returns there. */
+/** Most Home sheets are opened from the Today card menu, so focus returns there. */
 const SHEET_RETURN_MENU = "today";
 let visibleSheet: string | null = null;
 
@@ -61,7 +61,9 @@ export function installOverlayHandlers(): void {
         document.querySelector<HTMLElement>(".bottom-nav")?.getBoundingClientRect().top ?? window.innerHeight;
       const box = panel?.getBoundingClientRect();
       const anchorTop = el.getBoundingClientRect().top;
-      const headerBottom = document.querySelector<HTMLElement>(".topbar")?.getBoundingClientRect().bottom ?? 0;
+      const headerBottom = (
+        document.querySelector<HTMLElement>("[data-home-pinned]") ?? document.querySelector<HTMLElement>(".topbar")
+      )?.getBoundingClientRect().bottom ?? 0;
       if (box && box.bottom > navTop - 6 && anchorTop - box.height > headerBottom) el.classList.add("opens-up");
       if (el.querySelector("summary")?.matches(":focus-visible")) menuItems(el)[0]?.focus();
     },
@@ -121,6 +123,8 @@ export function syncOverlaysAfterRender(root: HTMLElement): void {
     const returnTo =
       visibleSheet === "notifications"
         ? '[data-action="open-notifications"]'
+        : visibleSheet === "week"
+          ? '[data-action="open-week"]'
         : `details[data-menu="${SHEET_RETURN_MENU}"] > summary`;
     root.querySelector<HTMLElement>(returnTo)?.focus({ preventScroll: true });
   }

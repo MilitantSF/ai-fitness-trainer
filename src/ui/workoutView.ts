@@ -38,7 +38,7 @@ function compactSessionRow(row: {
         <strong>${escapeHtml(row.title)}</strong>
         <span class="param-key">${escapeHtml(row.sub)}</span>
       </div>
-      ${checkButton(row.done, row.label, row.done ? "disabled" : `data-action="${row.action}" data-log-id="${row.logId}"`)}
+      ${checkButton(row.done, row.label, `data-action="${row.action}" data-log-id="${row.logId}" aria-pressed="${row.done ? "true" : "false"}"`)}
     </div>
   `;
 }
@@ -66,7 +66,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
         title: `${warmupState.warmup.equipment_name} · ${warmupState.warmup.minutes} min`,
         sub: warmupState.done ? "✓ Warm-up done" : "Warm-up at an easy pace, not counted as cardio",
         done: warmupState.done,
-        label: warmupState.done ? "Warm-up done" : "Mark Warm-up Done",
+        label: warmupState.done ? "Undo Warm-up Done" : "Mark Warm-up Done",
         action: "complete-warmup",
         logId: session.log.id
       })
@@ -80,7 +80,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
         title: `${cardioState.cardio.equipment_name} · ${cardioState.cardio.minutes} min`,
         sub: cardioState.done ? "✓ Cardio done" : `Cardio at ${cardioState.cardio.effort} effort`,
         done: cardioState.done,
-        label: cardioState.done ? "Cardio done" : "Mark Cardio Done",
+        label: cardioState.done ? "Undo Cardio Done" : "Mark Cardio Done",
         action: "complete-cardio",
         logId: session.log.id
       })

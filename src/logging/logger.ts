@@ -244,6 +244,50 @@ export async function markSessionWarmupDone(db: FitnessDb, logId: number): Promi
   return rec;
 }
 
+/** Remove every logged_cardio row for this session with the given kind. */
+async function deleteSessionCardioRows(db: FitnessDb, logId: number, kind: LoggedCardioRecord["kind"]): Promise<void> {
+  const rows = await db.getByIndex("logged_cardio", "log_id", logId);
+  for (const r of rows) {
+    if (r.kind === kind && r.id !== undefined) await db.delete("logged_cardio", r.id);
+  }
+}
+
+/** Undo the session cardio completion: removes the kind "dedicated" row(s) written by markSessionCardioDone. */
+export async function unmarkSessionCardioDone(db: FitnessDb, logId: number): Promise<boolean> {
+  await deleteSessionCardioRows(db, logId, "dedicated");
+  return !(await getSessionCardio(db, logId)).done;
+}
+
+/** Toggle the session cardio completion in place. Returns the new done state. */
+export async function toggleSessionCardioDone(db: FitnessDb, logId: number): Promise<boolean> {
+  const { cardio, done } = await getSessionCardio(db, logId);
+  if (!cardio) return done;
+  if (done) {
+    await unmarkSessionCardioDone(db, logId);
+    return (await getSessionCardio(db, logId)).done;
+  }
+  await markSessionCardioDone(db, logId);
+  return (await getSessionCardio(db, logId)).done;
+}
+
+/** CL-58 undo: remove the kind "warmup" row(s) written by markSessionWarmupDone for this session. */
+export async function unmarkSessionWarmupDone(db: FitnessDb, logId: number): Promise<boolean> {
+  await deleteSessionCardioRows(db, logId, "warmup");
+  return !(await getSessionWarmup(db, logId)).done;
+}
+
+/** CL-58: toggle the planned initial warm-up completion in place. Returns the new done state. */
+export async function toggleSessionWarmupDone(db: FitnessDb, logId: number): Promise<boolean> {
+  const state = await getSessionWarmup(db, logId);
+  if (!state.warmup) return state.done;
+  if (state.done) {
+    await unmarkSessionWarmupDone(db, logId);
+    return (await getSessionWarmup(db, logId)).done;
+  }
+  await markSessionWarmupDone(db, logId);
+  return (await getSessionWarmup(db, logId)).done;
+}
+
 export async function addMovementToSession(
   db: FitnessDb,
   logId: number,

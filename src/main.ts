@@ -32,8 +32,8 @@ import {
   getInProgressWorkout,
   hasPendingWorkoutExport,
   loadWorkoutSession,
-  markSessionCardioDone,
-  markSessionWarmupDone,
+  toggleSessionCardioDone,
+  toggleSessionWarmupDone,
   startWorkoutSession,
   syncSessionToCatalog,
   updateLoggedMovement,
@@ -928,16 +928,16 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     });
   });
 
-  // CL-58: mark the planned initial warm-up done (logged_cardio kind "warmup", never counted as cardio).
+  // CL-58: toggle the planned initial warm-up done or undone (logged_cardio kind "warmup", never counted as cardio).
   root.querySelector<HTMLButtonElement>('[data-action="complete-warmup"]')?.addEventListener("click", async () => {
     if (!state.activeSession?.log.id) return;
-    await markSessionWarmupDone(state.db, state.activeSession.log.id);
+    await toggleSessionWarmupDone(state.db, state.activeSession.log.id);
     await render(root, state);
   });
 
   root.querySelector<HTMLButtonElement>('[data-action="complete-cardio"]')?.addEventListener("click", async () => {
     if (!state.activeSession?.log.id) return;
-    await markSessionCardioDone(state.db, state.activeSession.log.id);
+    await toggleSessionCardioDone(state.db, state.activeSession.log.id);
     await render(root, state);
   });
 

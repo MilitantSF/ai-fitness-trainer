@@ -305,7 +305,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
             ? `<div class="banner warn" style="margin-top:8px">${escapeHtml(integrations.xai_last_error)}</div>`
             : ""
         }
-        <label style="display:block;margin-top:10px">xAI API Key
+        <label class="field-block">xAI API Key
           <input type="password" name="xai_api_key" autocomplete="off" placeholder="xai-…" />
         </label>
         ${
@@ -339,7 +339,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         </p>
         ${hasOura ? '<div class="inline-ok">Oura Ring is connected on this device.</div>' : ""}
         ${integrations.oura_last_error ? `<div class="banner warn" style="margin-top:8px">${escapeHtml(integrations.oura_last_error)}</div>` : ""}
-        <label style="display:block;margin-top:10px">Oura Developer Client ID
+        <label class="field-block">Oura Developer Client ID
           <input type="text" name="oura_client_id" value="${escapeHtml(integrations.oura_client_id)}" placeholder="Paste your Oura Client ID" autocomplete="off" />
         </label>
         <div class="param-key" style="margin-top:6px;word-break:break-all">

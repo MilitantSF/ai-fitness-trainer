@@ -91,7 +91,7 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
     const { movement, sets, prescribed } = item;
     const lastRec = await getLastMovementRecord(state.db, movement.movement_key);
     const lastHint = lastRec
-      ? `Last time (${lastRec.date}): ${lastRec.load_basis === "bodyweight" ? "BW" : `${lastRec.top_load} lb`}`
+      ? `Last time (${formatFriendlyDate(lastRec.date)}): ${lastRec.load_basis === "bodyweight" ? "BW" : `${lastRec.top_load} lb`}`
       : "No prior history";
 
     const mainBasis: LoadBasis = (sets.find((s) => s.set_type !== "warmup") ?? sets[0])?.load_basis ?? "total";

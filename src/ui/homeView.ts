@@ -26,6 +26,11 @@ import { bottomSheet, injuryRatingStrip, noticeRow, overflowMenu, statusChip, ty
 import { icon } from "./icons.ts";
 import { escapeHtml, formatFriendlyDate, type AppState } from "./state.ts";
 
+/** "full body" / "safe_standard" → "Full Body" / "Safe Standard". */
+function titleWords(text: string): string {
+  return text.replace(/_/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase());
+}
+
 export interface HeadsUpRow {
   rule: string;
   title: string;
@@ -283,7 +288,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
           <select data-action="change-fallback-slot">
             ${FALLBACK_SLOTS.map(
               (slot) =>
-                `<option value="${slot}" ${state.fallbackSlot === slot ? "selected" : ""}>${slot}</option>`
+                `<option value="${slot}" ${state.fallbackSlot === slot ? "selected" : ""}>${titleWords(slot)}</option>`
             ).join("")}
           </select>
         </label>
@@ -294,7 +299,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
               <div class="list-row">
                 <div>
                   <strong>${escapeHtml(c.label)}</strong>
-                  <div class="param-key">${escapeHtml(c.tier)} · ${escapeHtml(c.subtitle)}</div>
+                  <div class="param-key">${escapeHtml(titleWords(c.tier))} · ${escapeHtml(c.subtitle)}</div>
                 </div>
                 <button class="btn small primary" data-action="start-fallback" data-candidate-id="${escapeHtml(c.id)}">Start</button>
               </div>

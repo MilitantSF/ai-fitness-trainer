@@ -1344,12 +1344,6 @@ summary {
   gap: 6px;
   flex-shrink: 0;
 }
-.accordion-chevron {
-  font-size: 1.1rem;
-  width: 1.2em;
-  text-align: center;
-  opacity: 0.8;
-}
 .badge.ok {
   border-color: var(--ok-line);
   background: rgb(92 207 255 / 0.06);
@@ -1535,11 +1529,6 @@ summary {
   background: var(--surface-2);
 }
 
-.settings-menu-chevron {
-  font-size: 1.5rem;
-  line-height: 1;
-  color: var(--muted);
-}
 
 .settings-submenu-head {
   position: relative;
@@ -1729,13 +1718,6 @@ label {
   font-size: 0.9rem;
 }
 
-.pr-chevron {
-  flex: 0 0 auto;
-  color: var(--muted);
-  font-size: 0.8rem;
-  width: 14px;
-  text-align: center;
-}
 
 .pr-detail {
   margin: 0 0 8px;
@@ -2754,7 +2736,7 @@ html.sheet-open {
 
 .mov-form input[type="text"],
 .mov-form select {
-  flex: 1 1 140px;
+  flex: 1 1 100%;
   min-width: 0;
 }
 
@@ -3145,4 +3127,22 @@ form[data-form="hume-entry"] {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+.field-block {
+  display: block;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.field-block input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+
+/* Phase 3.5 P5: monospace stays in raw logs only. */
+code {
+  font-family: inherit;
 }

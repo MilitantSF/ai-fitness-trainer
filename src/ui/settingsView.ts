@@ -73,6 +73,12 @@ function renderSettingsMenu(entries: SettingsMenuEntry[]): string {
   `;
 }
 
+const SECRET_LABELS: Record<(typeof SECRET_NAMES)[number], string> = {
+  xai_api_key: "xAI Key",
+  oura_access_token: "Oura Access Key",
+  oura_refresh_token: "Oura Renewal Key"
+};
+
 export async function renderSettingsView(state: AppState): Promise<string> {
   const [snapshots, storedSecrets, debugLogs, profiles, goal, equipment, dayStatus, integrations, dataQuality, latestHume] =
     await Promise.all([
@@ -103,7 +109,7 @@ export async function renderSettingsView(state: AppState): Promise<string> {
   const secretSet = new Set(storedSecrets);
 
   const secretRows = SECRET_NAMES.map(
-    (name) => `<dt>${name}</dt><dd>${secretSet.has(name) ? "Saved (encrypted)" : "Not set"}</dd>`
+    (name) => `<dt>${SECRET_LABELS[name]}</dt><dd>${secretSet.has(name) ? "Saved (encrypted)" : "Not set"}</dd>`
   ).join("");
 
   const snapshotLines =

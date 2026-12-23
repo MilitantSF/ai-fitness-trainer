@@ -11,7 +11,7 @@ const PAD = 4;
  * the line, so gaps are never filled in with invented readings.
  */
 export function sparkline(daily: ReadonlyArray<number | null>, label: string): string {
-  const values = daily.filter((v): v is number => v !== null);
+  const values = daily.filter((v): v is number => Number.isFinite(v));
   const min = Math.min(...values);
   const span = Math.max(...values) - min;
   const step = (W - PAD * 2) / Math.max(1, daily.length - 1);
@@ -22,7 +22,7 @@ export function sparkline(daily: ReadonlyArray<number | null>, label: string): s
   let missing = "";
   let previousMissing = true;
   daily.forEach((v, i) => {
-    if (v === null) {
+    if (v === null || !Number.isFinite(v)) {
       missing += `<circle class="missing" cx="${x(i)}" cy="${H - PAD}" r="1.6"/>`;
       previousMissing = true;
       return;

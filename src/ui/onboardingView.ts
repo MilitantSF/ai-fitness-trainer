@@ -21,7 +21,7 @@ import { isWeekLocked, pendingScheduleChange } from "../plans/schedule.ts";
 import { getOuraRedirectUri } from "../data/oura.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
-import { brandMark, statusChip } from "./components.ts";
+import { brandMark, optionList, statusChip } from "./components.ts";
 import { icon, iconBadge } from "./icons.ts";
 import { escapeHtml, type AppState } from "./state.ts";
 import { renderAddEquipmentForm, renderEquipmentList } from "./equipmentPresetControls.ts";
@@ -429,12 +429,12 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         <form data-form="onb-add-injury" class="form-grid" style="margin-bottom:14px">
           <label>Body area *
             <select name="body_area" required>
-              ${BODY_AREAS.map((a) => `<option value="${a}">${escapeHtml(BODY_AREA_LABELS[a])}</option>`).join("")}
+              ${optionList(BODY_AREAS, (a) => BODY_AREA_LABELS[a])}
             </select>
           </label>
           <label>Severity *
             <select name="severity" required>
-              ${INJURY_SEVERITIES.map((s) => `<option value="${s}">${s}</option>`).join("")}
+              ${optionList(INJURY_SEVERITIES)}
             </select>
           </label>
           <label style="grid-column:1/-1">Description

@@ -5,7 +5,7 @@ import type {
   MovementHistoryRecord,
   ProgressionStateRecord
 } from "../db/schema.ts";
-import { availableLoads, nextLoad } from "../equipment/loads.ts";
+import { nextLoad } from "../equipment/loads.ts";
 import { getEffectiveParameters } from "../parameters/engine.ts";
 
 export interface CatalogSetEntry {
@@ -92,19 +92,6 @@ export function matchOwnedEquipment(
 ): EquipmentRecord[] {
   const used = new Set(equipmentUsed.map((e) => normalizeMovementKey(e)));
   return ownedEquipment.filter((e) => e.removed_at === null && used.has(normalizeMovementKey(e.name)));
-}
-
-/**
- * Loads a movement can be set to with the user's equipment, or null when unknown.
- * Barbell lifts return bar-plus-plates totals, never single plate sizes.
- */
-export function getAvailableLoadsForEquipment(
-  equipmentUsed: readonly string[],
-  ownedEquipment: readonly EquipmentRecord[],
-  loadBasis: LoadBasis = "total"
-): number[] | null {
-  const active = ownedEquipment.filter((e) => e.removed_at === null);
-  return availableLoads(matchOwnedEquipment(equipmentUsed, active), loadBasis, active)?.options ?? null;
 }
 
 export interface RecordMovementHistoryInput {

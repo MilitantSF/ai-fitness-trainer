@@ -14,7 +14,7 @@ import { normalizeGoalRecord } from "../onboarding/goals.ts";
 import { getEffectiveParameters, type EffectiveParameter } from "../parameters/engine.ts";
 import { barWeight, barbellTotals, isBarbell, isPlateSet, platePairs } from "../equipment/loads.ts";
 import { PAIN_AVOID_MAX, buildInjuryPolicy } from "../injuries/policy.ts";
-import { inferMovementMeta, movementMetaFromPlans } from "../plans/movementMeta.ts";
+import { inferMovementMeta, movementMetaFromPlans, normalizeMovementText } from "../plans/movementMeta.ts";
 import { loadWeekSchedule, mondayOf, pendingScheduleChange } from "../plans/schedule.ts";
 import { getSplitDefinition, resolvePreferredSplit } from "../plans/splits.ts";
 import { loadTrainingHistory } from "../plans/trainingHistory.ts";
@@ -70,15 +70,6 @@ const LOWER_BACK_COMPOUND_PATTERNS: readonly RegExp[] = [
   /\brack pulls?\b/,
   /\bfarmers? (carry|carries|walks?)\b/
 ];
-
-function normalizeMovementText(value: string): string {
-  return String(value ?? "")
-    .toLowerCase()
-    .replace(/['’]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 /**
  * CL-60: true when a movement (by name or key) gives the lower back / spinal erectors

@@ -295,11 +295,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
   wireWorkoutMovementFocus(root, state);
 }
 
-/**
- * CL-25: when the user focuses, taps, or types inside a movement card, or scrolls a
- * card to the top of the viewport, swap the sticky rest timer to that movement's
- * prescribed rest (never interrupting a running countdown).
- */
+/** Updates the header rest timer in place, without a full render. */
 function refreshRestTimerBar(root: HTMLDivElement, state: AppState): void {
   const bar = root.querySelector<HTMLElement>("[data-rest-timer]");
   if (!bar) return;
@@ -318,12 +314,11 @@ function refreshRestTimerBar(root: HTMLDivElement, state: AppState): void {
   if (toggle) toggle.textContent = t.running ? "Pause" : "Start";
 }
 
-let workoutScrollHandler: (() => void) | null = null;
+/**
+ * CL-25: focusing or tapping a movement card swaps the header rest timer to that movement's
+ * prescribed rest (never interrupting a running countdown).
+ */
 function wireWorkoutMovementFocus(root: HTMLDivElement, state: AppState): void {
-  if (workoutScrollHandler) {
-    window.removeEventListener("scroll", workoutScrollHandler);
-    workoutScrollHandler = null;
-  }
   if (state.tab !== "workout" || !state.activeSession) return;
 
   const focusMovement = (target: EventTarget | null) => {
@@ -341,35 +336,11 @@ function wireWorkoutMovementFocus(root: HTMLDivElement, state: AppState): void {
     card.addEventListener("focusin", (ev) => focusMovement(ev.target));
     card.addEventListener("pointerdown", (ev) => focusMovement(ev.target));
   });
-
-  let scrollTimer: number | null = null;
-  workoutScrollHandler = () => {
-    if (scrollTimer !== null) window.clearTimeout(scrollTimer);
-    scrollTimer = window.setTimeout(() => {
-      if (state.tab !== "workout" || !state.activeSession || state.restTimer.running) return;
-      const header = root.querySelector<HTMLElement>(".topbar");
-      const line = (header?.getBoundingClientRect().bottom ?? 0) + 8;
-      let best: HTMLElement | null = null;
-      root.querySelectorAll<HTMLElement>("[data-movement-card]").forEach((card) => {
-        const rect = card.getBoundingClientRect();
-        if (rect.bottom > line && rect.top <= line + window.innerHeight * 0.5) {
-          if (!best) best = card;
-        }
-      });
-      if (best) focusMovement(best);
-    }, 150);
-  };
-  // CL-23: scroll position no longer swaps the rest timer; the expanded movement does.
-  void workoutScrollHandler;
 }
 
 /** The Hume form can open far from the control that opened it, so bring it into view. */
 function revealHumeForm(root: HTMLDivElement): void {
   root.querySelector<HTMLElement>('[data-form="hume-entry"]')?.scrollIntoView({ block: "start", behavior: "smooth" });
-}
-
-function handlerCtx(root: HTMLDivElement, state: AppState): HandlerContext {
-  return { root, state, render, refreshParameters, stopTimer, refreshRestTimerBar, revealHumeForm };
 }
 
 function wireEvents(root: HTMLDivElement, state: AppState): void {
@@ -418,19 +389,19 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     btn.addEventListener("click", () => state.waitingSwUpdate?.());
   });
 
-  wireOnboardingHandlers(handlerCtx(root, state));
-  wireHomeHandlers(handlerCtx(root, state));
-  wireWeekHandlers(handlerCtx(root, state));
-  wireWorkoutHandlers(handlerCtx(root, state));
-  wireHistoryHandlers(handlerCtx(root, state));
-  wireInjuriesHandlers(handlerCtx(root, state));
-  wireSettingsHandlers(handlerCtx(root, state));
-  wireHomeNoticeHandlers(handlerCtx(root, state));
-  wireSettingsIntegrationHandlers(handlerCtx(root, state));
-  wireHomePlanHandlers(handlerCtx(root, state));
-  wireScheduleHandlers(handlerCtx(root, state));
-  wireHomeTailHandlers(handlerCtx(root, state));
-
+  const ctx: HandlerContext = { root, state, render, refreshParameters, stopTimer, refreshRestTimerBar, revealHumeForm };
+  wireOnboardingHandlers(ctx);
+  wireHomeHandlers(ctx);
+  wireWeekHandlers(ctx);
+  wireWorkoutHandlers(ctx);
+  wireHistoryHandlers(ctx);
+  wireInjuriesHandlers(ctx);
+  wireSettingsHandlers(ctx);
+  wireHomeNoticeHandlers(ctx);
+  wireSettingsIntegrationHandlers(ctx);
+  wireHomePlanHandlers(ctx);
+  wireScheduleHandlers(ctx);
+  wireHomeTailHandlers(ctx);
 }
 
 void bootstrap();

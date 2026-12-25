@@ -5,7 +5,7 @@ import {
   findPainToInjurySuggestions,
   listInjuries
 } from "../injuries/injuries.ts";
-import { injuryRatingStrip, noticeRow } from "./components.ts";
+import { injuryRatingStrip, noticeRow, optionList } from "./components.ts";
 import { escapeHtml, formatFriendlyDate, type AppState } from "./state.ts";
 
 const SOURCE_LABELS: Record<InjurySource, string> = {
@@ -74,12 +74,12 @@ const ADD_INJURY_FORM = `
     <div class="form-grid">
       <label>Body area *
         <select name="body_area" required>
-          ${BODY_AREAS.map((a) => `<option value="${a}">${escapeHtml(BODY_AREA_LABELS[a])}</option>`).join("")}
+          ${optionList(BODY_AREAS, (a) => BODY_AREA_LABELS[a])}
         </select>
       </label>
       <label>Severity *
         <select name="severity" required>
-          ${INJURY_SEVERITIES.map((s) => `<option value="${s}">${s}</option>`).join("")}
+          ${optionList(INJURY_SEVERITIES)}
         </select>
       </label>
       <label style="grid-column:1/-1">Description

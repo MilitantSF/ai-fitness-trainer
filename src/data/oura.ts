@@ -3,7 +3,7 @@ import { addDaysIso, formatIsoWithOffset, toLocalIsoDate } from "../db/dates.ts"
 import type { OuraDailyRecord } from "../db/schema.ts";
 import { appendDebugLog } from "../debug-log/logger.ts";
 import { getEffectiveParameters } from "../parameters/engine.ts";
-import { deleteSecret, getSecret, hasSecret, setSecret } from "../secrets/store.ts";
+import { deleteSecret, getSecret, setSecret } from "../secrets/store.ts";
 import { getAppSetting, setAppSetting, type OuraConnectionStatus } from "./settingsStore.ts";
 
 export const OURA_AUTHORIZE_URL = "https://cloud.ouraring.com/oauth/authorize";
@@ -732,8 +732,4 @@ export async function disconnectOura(db: FitnessDb): Promise<void> {
   await setAppSetting(db, "oura_status", "disconnected");
   await setAppSetting(db, "oura_last_error", null);
   clearStoredPkceSession();
-}
-
-export async function isOuraConnected(db: FitnessDb): Promise<boolean> {
-  return hasSecret(db, "oura_access_token");
 }

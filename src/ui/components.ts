@@ -6,6 +6,11 @@ export function brandMark(size: "sm" | "lg" = "lg"): string {
   return `<img class="brand-mark brand-mark-${size}" src="${import.meta.env.BASE_URL}icon-192.png" alt="" aria-hidden="true" data-brand-mark />`;
 }
 
+/** <option> elements for a fixed value list. */
+export function optionList<T extends string>(values: readonly T[], label: (value: T) => string = (v) => v): string {
+  return values.map((v) => `<option value="${v}">${escapeHtml(label(v))}</option>`).join("");
+}
+
 export function emptyState(title: string, text: string, attrs = ""): string {
   return `
     <div class="empty-state" ${attrs}>

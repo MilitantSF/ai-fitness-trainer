@@ -34,6 +34,15 @@ const RULES: Rule[] = [
   [/press/, "vertical_push", ["shoulders"], ["triceps"]]
 ];
 
+/** Lowercase words separated by single spaces, for matching a movement name or key against patterns. */
+export function normalizeMovementText(value: string): string {
+  return String(value ?? "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
 /** Name-based muscle tagging, used only when a movement has no stored muscle groups. */
 export function inferMovementMeta(name: string): MovementMeta {
   const n = normalizeMovementKey(String(name ?? "").replace(/['’]/g, "").replace(/_/g, " "));

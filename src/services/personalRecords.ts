@@ -23,7 +23,7 @@ import type {
   LoggedSetRecord,
   WorkoutLogRecord
 } from "../db/schema.ts";
-import { isMobilityMovement, isStretchOnlyPlan } from "../plans/movementMeta.ts";
+import { isMobilityMovement, isStretchOnlyPlan, normalizeMovementText } from "../plans/movementMeta.ts";
 import type { PlannedExercise, WorkoutPlanPayload } from "../plans/types.ts";
 
 export type PrCategory = "upper" | "lower" | "core" | "cardio";
@@ -113,15 +113,6 @@ export interface PriorBaseline {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function normalizeText(value: string): string {
-  return String(value ?? "")
-    .toLowerCase()
-    .replace(/['’]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
@@ -241,7 +232,7 @@ const UPPER_PATTERNS: readonly RegExp[] = [
 
 /** Keyword fallback when no stored muscle-group metadata exists. */
 export function categorizeByName(movementNameOrKey: string): ResistanceCategory {
-  const text = normalizeText(movementNameOrKey);
+  const text = normalizeMovementText(movementNameOrKey);
   if (CORE_PATTERNS.some((re) => re.test(text))) return "core";
   if (LOWER_PATTERNS.some((re) => re.test(text))) return "lower";
   if (UPPER_PATTERNS.some((re) => re.test(text))) return "upper";

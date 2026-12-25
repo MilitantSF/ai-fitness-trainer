@@ -148,11 +148,6 @@ const LEGACY_ADDONS: Record<string, SplitAddon[]> = {
   adaptive: ["grok", "grok"]
 };
 
-export function hasSplitChoice(days: number | null | undefined): boolean {
-  const n = normalizeSplitDayCount(days);
-  return n === 4 || n === 5;
-}
-
 export function addonCountForDays(days: number | null | undefined): 0 | 1 | 2 {
   const n = normalizeSplitDayCount(days);
   return n === 4 ? 1 : n === 5 ? 2 : 0;
@@ -191,10 +186,6 @@ export function normalizeSplitDayCount(value: number | null | undefined): SplitD
   if (rounded <= 3) return 3;
   if (rounded >= 6) return 6;
   return rounded as 4 | 5;
-}
-
-export function getDefaultSplitKey(days: number | null | undefined): string {
-  return buildSplitKey(days);
 }
 
 /**

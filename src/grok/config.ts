@@ -25,7 +25,6 @@ export const REQUEST_SCHEMA_VERSION = "req-2";
 export const RESPONSE_SCHEMA_VERSION = "resp-2";
 export const RULEBOOK_VERSION = "rb-2";
 export const METHODOLOGY_VERSION = "meth-2";
-export const PROMPT_VERSION = "p-2-revised";
 
 export interface CoachReference {
   specialty: string;

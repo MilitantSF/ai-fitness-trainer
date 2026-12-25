@@ -19,7 +19,15 @@ import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/pro
 import { wireSplitSelector } from "./ui/profileForm.ts";
 import { renderRestTimerBar, renderWorkoutView, restRingOffset } from "./ui/workoutView.ts";
 import { createRestTimerState, syncRestTimerToSession } from "./ui/restTimer.ts";
-import { noticeRow } from "./ui/components.ts";
+import {
+  ingestNotice,
+  renderNotificationBell,
+  renderNotificationSheet,
+  startPreview,
+  syncNotificationPreview,
+  wireNotificationHandlers
+} from "./ui/notificationCenter.ts";
+import { browserScrollEnv, createScrollReset, resetScroll } from "./ui/screenScroll.ts";
 import { icon } from "./ui/icons.ts";
 import type { HandlerContext } from "./ui/handlers/context.ts";
 import { wireOnboardingHandlers } from "./ui/handlers/onboardingHandlers.ts";
@@ -43,6 +51,8 @@ async function bootstrap(): Promise<void> {
   const root = document.querySelector<HTMLDivElement>("#app");
   if (!root) return;
   installOverlayHandlers();
+  // A reload starts at the top instead of the offset the browser remembered.
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 
   const db = await FitnessDb.open();
   await seedParametersAndProfile(db);
@@ -129,6 +139,7 @@ async function bootstrap(): Promise<void> {
 
   state.swStatus = await registerServiceWorker((applyUpdate) => {
     state.waitingSwUpdate = applyUpdate;
+    startPreview(state, "An app update is ready", "ok");
     state.swStatus = {
       state: "update-available",
       message: "A newer offline shell is ready.",
@@ -172,35 +183,11 @@ function stopTimer(state: AppState): void {
   state.restTimer.running = false;
 }
 
+let scrollReset: ReturnType<typeof createScrollReset> | null = null;
+
 async function render(root: HTMLDivElement, state: AppState): Promise<void> {
-  // Phase 3.5: slim one-line strips; the longer explanation opens on tap.
-  const persistenceBanner = !state.persistence.persisted
-    ? noticeRow({
-        level: "warn",
-        role: "alert",
-        key: "persistence",
-        title: "Your data is not yet protected",
-        detail: "Install to Home Screen and export regular backups so iOS does not evict your data.",
-        actions: '<button class="btn small" data-action="request-persist">Protect My Data</button>'
-      })
-    : "";
-
-  const swBanner = state.waitingSwUpdate
-    ? noticeRow({
-        level: "ok",
-        title: "An app update is ready",
-        actions: '<button class="btn small primary" data-action="apply-sw-update">Activate</button>'
-      })
-    : "";
-
-  const noticeBanner = state.notice
-    ? noticeRow({
-        level: state.notice.type === "error" ? "danger" : state.notice.type,
-        role: state.notice.type === "error" ? "alert" : "status",
-        title: state.notice.text,
-        actions: `<button class="icon-btn" data-action="dismiss-notice" aria-label="Dismiss">${icon("close")}</button>`
-      })
-    : "";
+  // Status messages never sit above the page: they go to the Notification Center and preview in the bell.
+  ingestNotice(state);
 
   if (state.tab === "workout") {
     syncRestTimerToSession(state.restTimer, state.activeSession);
@@ -271,14 +258,9 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
       ? `<button class="status-alert" data-action="open-app-status" aria-label="${statusIssues.join(", ")}. Open app status"><span aria-hidden="true"></span></button>`
       : "";
 
-  // Review Item 3: Home Notification Center bell, top-right of the header; hidden when nothing is pending.
-  const noticeCount = state.tab === "home" ? (state.homeNoticeCount ?? 0) : 0;
-  const notificationBell =
-    noticeCount > 0
-      ? `<button type="button" class="notif-bell glass ${statusAlert ? "has-status" : ""}" data-action="open-notifications" aria-haspopup="dialog" aria-expanded="${
-          state.notificationsOpen ? "true" : "false"
-        }" aria-label="Notifications, ${noticeCount} pending">${icon("bell")}<span class="notif-badge" aria-hidden="true">${noticeCount}</span></button>`
-      : "";
+  // Notification Center bell, top-right of the header on every tab. Home adds its own pending notices.
+  const notificationBell = renderNotificationBell(state, statusAlert !== "");
+  const notificationSheet = state.tab === "home" ? "" : renderNotificationSheet(state);
 
   root.innerHTML = `
     <div class="app-shell">
@@ -294,16 +276,16 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
         ${liveWorkout ? renderRestTimerBar(state) : ""}
       </header>
 
-      ${persistenceBanner}
-      ${swBanner}
-      ${noticeBanner}
-
       <main>${contentHtml}</main>
     </div>
+    ${notificationSheet}
     ${bottomNav}
   `;
 
   syncPinnedOffsets(root);
+  scrollReset ??= createScrollReset(browserScrollEnv(root));
+  scrollReset(state);
+  syncNotificationPreview(root, state);
   syncOverlaysAfterRender(root);
   wireEvents(root, state);
   wireHeightWheels(root);
@@ -399,7 +381,9 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       state.tab = target;
       // CL-48: tapping the Settings tab always opens the Settings root menu.
       if (target === "settings") state.settingsSubmenu = "menu";
-      state.notice = null;
+      state.notificationsOpen = false;
+      // The render below resets the scroll on a new screen; this covers tapping the current tab.
+      resetScroll(browserScrollEnv(root));
       void render(root, state);
     });
   });
@@ -409,7 +393,6 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
     btn.addEventListener("click", () => {
       const sub = btn.dataset.submenu as AppState["settingsSubmenu"] | undefined;
       state.settingsSubmenu = sub ?? "menu";
-      state.notice = null;
       state.resetConfirmOpen = false;
       window.scrollTo(0, 0);
       void render(root, state);
@@ -418,26 +401,21 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
   root.querySelector<HTMLButtonElement>('[data-action="open-app-status"]')?.addEventListener("click", () => {
     state.tab = "settings";
     state.settingsSubmenu = "data";
-    state.notice = null;
     void render(root, state).then(() => {
       root.querySelector<HTMLElement>("[data-app-status]")?.scrollIntoView({ block: "center" });
     });
   });
   root.querySelector<HTMLButtonElement>('[data-action="settings-back"]')?.addEventListener("click", () => {
     state.settingsSubmenu = "menu";
-    state.notice = null;
     state.resetConfirmOpen = false;
     window.scrollTo(0, 0);
     void render(root, state);
   });
 
-  root.querySelector<HTMLButtonElement>('[data-action="dismiss-notice"]')?.addEventListener("click", () => {
-    state.notice = null;
-    void render(root, state);
-  });
+  wireNotificationHandlers(root, state, render);
 
-  root.querySelector<HTMLButtonElement>('[data-action="apply-sw-update"]')?.addEventListener("click", () => {
-    state.waitingSwUpdate?.();
+  root.querySelectorAll<HTMLButtonElement>('[data-action="apply-sw-update"]').forEach((btn) => {
+    btn.addEventListener("click", () => state.waitingSwUpdate?.());
   });
 
   wireOnboardingHandlers(handlerCtx(root, state));

@@ -51,23 +51,6 @@ export function wireHomeHandlers(ctx: HandlerContext): void {
     await render(root, state);
   });
 
-  // Review Item 3: Notification Center open / close (close button, backdrop tap, Escape).
-  root.querySelector<HTMLButtonElement>('[data-action="open-notifications"]')?.addEventListener("click", async () => {
-    state.notificationsOpen = true;
-    state.fallbackMenuOpen = false;
-    state.dayOverrideFormOpen = false;
-    await render(root, state);
-  });
-
-  root.querySelectorAll<HTMLElement>('[data-action="close-notifications"]').forEach((el) => {
-    el.addEventListener("click", () => {
-      state.notificationsOpen = false;
-      void render(root, state).then(() => {
-        root.querySelector<HTMLElement>('[data-action="open-notifications"]')?.focus({ preventScroll: true });
-      });
-    });
-  });
-
   root.querySelectorAll<HTMLElement>('[data-action="close-fallback-menu"]').forEach((el) => {
     el.addEventListener("click", () => {
       state.fallbackMenuOpen = false;
@@ -142,8 +125,7 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
     btn.addEventListener("click", () => {
       state.tab = "settings";
       state.settingsSubmenu = "integrations";
-      state.notice = null;
-      window.scrollTo(0, 0);
+      state.notificationsOpen = false;
       void render(root, state);
     });
   });
@@ -153,6 +135,7 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
     btn.addEventListener("click", () => {
       state.humeEditorOpen = true;
       state.humeEditId = null;
+      state.notificationsOpen = false;
       void render(root, state).then(() => revealHumeForm(root));
     });
   });

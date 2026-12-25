@@ -196,7 +196,7 @@ describe("Phase 3.5 Home", () => {
     expect(state.homeNoticeCount).toBe(0);
     expect(state.notificationsOpen).toBe(false);
     expect(html).not.toContain('data-sheet="notifications"');
-    const main = ["../main.ts", ...handlerFiles()].map(read).join("\n");
+    const main = ["../main.ts", "./notificationCenter.ts", ...handlerFiles()].map(read).join("\n");
     expect(main).toContain('data-action="open-notifications"');
     expect(main).toContain("noticeCount > 0");
     expect(main).toContain('data-action="close-notifications"');

@@ -108,7 +108,7 @@ export function moveWarning(check: MoveCheck, minGap: number): string {
 
 const LOCK_TEXT = { past: "Past day, locked", completed: "Completed, locked", started: "In progress, locked" } as const;
 
-function weekCard({ day, lock }: WeekBoardDay, today: string, busy: boolean): string {
+function weekCard({ day, lock }: WeekBoardDay, today: string, busy: boolean, staged: boolean): string {
   const look = sessionLook(day);
   const isRest = look.key === "rest";
   const canDrag = !lock && !busy && !isRest;
@@ -123,9 +123,9 @@ function weekCard({ day, lock }: WeekBoardDay, today: string, busy: boolean): st
       ? { icon: "grip", text: "Can be moved" }
       : { icon: "minus", text: busy ? "Locked for a moment" : "Open day" };
   return `
-    <button type="button" class="week-card look-${look.key}${isToday ? " today" : ""}${lock ? " is-locked is-" + lock : ""}${canDrag ? " can-drag" : ""}"
+    <button type="button" class="week-card look-${look.key}${isToday ? " today" : ""}${lock ? " is-locked is-" + lock : ""}${canDrag ? " can-drag" : ""}${staged ? " is-staged" : ""}"
       data-week-day="${day.date}" data-week-label="${escapeHtml(look.label)}"${canDrag ? " data-draggable" : ""}${canDrop ? " data-droppable" : ' aria-disabled="true"'}${isToday ? ' aria-current="date"' : ""}
-      aria-label="${escapeHtml(formatFriendlyDate(day.date))}, ${escapeHtml(look.label)}${tags.length ? ", " + escapeHtml(tags.join(", ")) : ""}. ${status.text}">
+      aria-label="${escapeHtml(formatFriendlyDate(day.date))}, ${escapeHtml(look.label)}${tags.length ? ", " + escapeHtml(tags.join(", ")) : ""}. ${status.text}${staged ? ". Changed, not saved" : ""}">
       <span class="week-date"><span class="week-wd">${isToday ? "TODAY" : day.weekday.toUpperCase()}</span><span class="week-num">${Number(day.date.slice(8))}</span></span>
       <span class="week-badge">${icon(look.icon)}</span>
       <span class="week-body">
@@ -146,7 +146,11 @@ function weekCard({ day, lock }: WeekBoardDay, today: string, busy: boolean): st
 const HINT = "Drag a workout to another day, or tap it and then tap a day.";
 
 /** The expanded week. Drop colors are worked out up front so they appear the moment a drag starts. */
-export function renderWeekSheet(board: WeekBoard, opts: { busy: boolean; message?: string | null }): string {
+export function renderWeekSheet(
+  board: WeekBoard,
+  opts: { busy: boolean; message?: string | null; staged?: number }
+): string {
+  const staged = opts.staged ?? 0;
   const tones = Object.fromEntries(
     Object.entries(board.checks).map(([from, targets]) => [
       from,
@@ -156,6 +160,8 @@ export function renderWeekSheet(board: WeekBoard, opts: { busy: boolean; message
   const movable = !opts.busy && board.days.some((d) => !d.lock && d.day.day_kind !== "rest");
   const hint = opts.busy
     ? "Your workout is being built. You can move days in a moment."
+    : staged > 0
+      ? `${staged} ${staged === 1 ? "move" : "moves"} not saved yet. Keep going, or use the check to save.`
     : movable
       ? HINT
       : "No workouts left to move this week.";
@@ -163,11 +169,20 @@ export function renderWeekSheet(board: WeekBoard, opts: { busy: boolean; message
     id: "week",
     title: "This Week",
     closeAction: "close-week",
-    className: "week-layer",
+    className: `week-layer${staged > 0 ? " is-dirty" : ""}`,
+    headActions:
+      staged > 0
+        ? `<div class="week-actions">
+            <button type="button" class="icon-btn week-save" data-action="save-week" aria-label="Save ${staged} ${staged === 1 ? "move" : "moves"}">${icon("check")}</button>
+            <button type="button" class="icon-btn week-discard" data-action="discard-week" data-sheet-close aria-label="Discard moves">${icon("close")}</button>
+          </div>`
+        : `<div class="week-actions">
+            <button type="button" class="icon-btn" data-action="close-week" data-sheet-close aria-label="Close">${icon("close")}</button>
+          </div>`,
     body: `
       <div class="week-board" data-week-board data-week-moves="${escapeHtml(JSON.stringify(opts.busy ? {} : tones))}">
         <p class="week-hint" role="status" data-week-hint data-default-hint="${escapeHtml(hint)}">${escapeHtml(opts.message ?? hint)}</p>
-        <div class="week-list">${board.days.map((d) => weekCard(d, board.today, opts.busy)).join("")}</div>
+        <div class="week-list">${board.days.map((d) => weekCard(d, board.today, opts.busy, board.changed.includes(d.day.date))).join("")}</div>
         <div class="week-legend" aria-hidden="true"><span class="lg-ok">Good fit</span><span class="lg-warn">Too close</span></div>
         <div class="week-confirm" role="alertdialog" aria-label="Move not recommended" data-week-confirm hidden>
           ${icon("alert")}

@@ -1,6 +1,6 @@
 /**
  * Touch-first moving for the week view: press and drag a card, or tap a card and then a day.
- * Works on the rendered cards only; saving is the caller's job.
+ * Works on the rendered cards only; staging the move is the caller's job.
  */
 const DRAG_START_PX = 6;
 /** Drop warnings by origin and target date. An empty string means the drop is recommended. */
@@ -8,7 +8,7 @@ type MoveMap = Record<string, Record<string, string>>;
 
 export function wireWeekBoard(
   root: HTMLElement,
-  commit: (from: string, to: string, approved: boolean) => void
+  stage: (move: { from: string; to: string; approved: boolean; dragged: boolean }) => void
 ): void {
   // A re-render during a drag replaces the cards, so clear anything it left behind.
   document.querySelectorAll(".week-ghost").forEach((el) => el.remove());
@@ -22,7 +22,7 @@ export function wireWeekBoard(
   const cardFor = (date: string) => cards.find((c) => dateOf(c) === date);
 
   let active: string | null = null;
-  let pending: { from: string; to: string } | null = null;
+  let pending: { from: string; to: string; dragged: boolean } | null = null;
   let drag: { card: HTMLElement; id: number; x: number; y: number; ghost: HTMLElement | null; over: string | null } | null = null;
   let suppressClick = false;
   let done = false;
@@ -55,21 +55,22 @@ export function wireWeekBoard(
     activate(null);
   };
 
-  const save = (from: string, to: string, approved: boolean) => {
+  // The caller redraws the week after each move, so these cards take only one.
+  const accept = (from: string, to: string, approved: boolean, dragged: boolean) => {
     if (done) return;
     done = true;
-    commit(from, to, approved);
+    stage({ from, to, approved, dragged });
   };
 
-  const drop = (from: string, to: string) => {
+  const drop = (from: string, to: string, dragged: boolean) => {
     const warning = moves[from]?.[to];
     if (warning === undefined) {
       activate(null);
     } else if (warning === "") {
       activate(null);
-      save(from, to, false);
+      accept(from, to, false, dragged);
     } else {
-      pending = { from, to };
+      pending = { from, to, dragged };
       activate(from);
       cardFor(to)?.classList.add("drop-target");
       confirmBox.querySelector<HTMLElement>("[data-week-confirm-text]")!.textContent = warning;
@@ -116,7 +117,7 @@ export function wireWeekBoard(
       const date = dateOf(card);
       if (active !== null) {
         if (date === active) activate(null);
-        else if (moves[active]?.[date] !== undefined) drop(active, date);
+        else if (moves[active]?.[date] !== undefined) drop(active, date, false);
       } else if (card.hasAttribute("data-draggable")) {
         activate(date);
       }
@@ -155,7 +156,7 @@ export function wireWeekBoard(
       suppressClick = true;
       // The click that follows a drag lands on this card; if none comes, do not eat the next tap.
       window.setTimeout(() => (suppressClick = false), 0);
-      if (to) drop(from, to);
+      if (to) drop(from, to, true);
       else activate(null);
     });
     const cancel = (ev: PointerEvent) => {
@@ -170,7 +171,7 @@ export function wireWeekBoard(
 
   board.querySelector("[data-week-cancel]")?.addEventListener("click", closeConfirm);
   board.querySelector("[data-week-approve]")?.addEventListener("click", () => {
-    if (pending) save(pending.from, pending.to, true);
+    if (pending) accept(pending.from, pending.to, true, pending.dragged);
   });
   // Escape backs out of the move first; a second Escape closes the week.
   board.closest<HTMLElement>(".sheet")?.addEventListener("keydown", (ev) => {

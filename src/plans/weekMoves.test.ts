@@ -24,7 +24,8 @@ import { renderSplitFields } from "../ui/profileForm.ts";
 import { moveWarning, renderCalendarStrip, renderWeekSheet, sessionLook } from "../ui/weekView.ts";
 import { getOrCreateDailyFixturePlan } from "./fixtures.ts";
 import { loadWeekSchedule, pendingScheduleChange } from "./schedule.ts";
-import { loadWeekBoard, moveWorkoutDay, swapDays } from "./weekMoves.ts";
+import { describeWeekChange } from "../ui/handlers/weekHandlers.ts";
+import { commitWeekMoves, loadWeekBoard, moveWorkoutDay, swapDays } from "./weekMoves.ts";
 
 const [MON, TUE, WED, THU, FRI, SAT, SUN] = [14, 15, 16, 17, 18, 19, 20].map((n) => "2026-12-" + n) as [
   string, string, string, string, string, string, string
@@ -194,6 +195,97 @@ describe("moving and swapping", () => {
     const req = await request(WED);
     expect(req.user_day_overrides).toEqual([]);
     expect(rules(answer(req), req)).toEqual([]);
+  });
+});
+
+describe("staging several moves", () => {
+  const boardWeek = (b: Awaited<ReturnType<typeof loadWeekBoard>>) =>
+    b.days.filter((d) => d.day.day_kind !== "rest").map((d) => d.day.weekday + ":" + sessionLook(d.day).label);
+
+  it("shows staged moves without saving anything until they are committed together", async () => {
+    await open(WED);
+    await getOrCreateDailyFixturePlan(db, WED);
+    const staged = [{ from: WED, to: THU }, { from: FRI, to: SAT }, { from: THU, to: FRI }];
+    const board = await loadWeekBoard(db, WED, staged);
+    expect(boardWeek(board)).toEqual(["mon:Push", "fri:Pull", "sat:Legs"]);
+    expect(board.changed).toEqual([WED, FRI, SAT]);
+    expect(await week(WED)).toEqual(["mon:Push", "wed:Pull", "fri:Legs"]);
+    expect(await db.getAll("user_day_overrides")).toEqual([]);
+
+    const saved = await commitWeekMoves(db, staged);
+    expect(await week(WED)).toEqual(["mon:Push", "fri:Pull", "sat:Legs"]);
+    expect(saved.today).toMatchObject({ date: WED, day_kind: "rest" });
+    expect(describeWeekChange(saved.changed)).toBe("Week saved. Pull is now on Fri, Dec 18. Legs is now on Sat, Dec 19.");
+    // Today's old plan is dropped and rebuilt from the new layout.
+    expect((await getTodayPlanForHome(db, WED)).payload.day_kind).toBe("rest");
+    // One record per changed day, and a plan Grok makes from it passes.
+    expect((await db.getAll("user_day_overrides")).map((o) => o.date).sort()).toEqual([WED, FRI, SAT]);
+    const req = await request(WED);
+    expect(rules(answer(req), req)).toEqual([]);
+  });
+
+  it("treats moves that cancel out as no change", async () => {
+    await open(WED);
+    const back = [{ from: WED, to: THU }, { from: THU, to: WED }];
+    expect((await loadWeekBoard(db, WED, back)).changed).toEqual([]);
+    expect(await commitWeekMoves(db, back)).toEqual({ changed: [], today: null });
+    expect(await db.getAll("user_day_overrides")).toEqual([]);
+  });
+
+  it("judges each drop against the earlier staged moves, and saves nothing unless every warning is approved", async () => {
+    await open(MON, 6, "ppl_2x_6");
+    // Thursday's Push goes to Sunday, so Monday's Push may now move to Tuesday or Wednesday.
+    expect((await loadWeekBoard(db, MON)).checks[MON]![TUE]!.recommended).toBe(false);
+    const first = { from: THU, to: SUN, approved: true };
+    expect((await loadWeekBoard(db, MON, [first])).checks[MON]![TUE]!.gaps.some((g) => g.muscle_group === "chest" && g.dates.includes(THU))).toBe(false);
+    const good = { from: MON, to: WED, approved: true };
+    await expect(commitWeekMoves(db, [good, { from: THU, to: SUN }])).rejects.toThrow(/Your week changed/);
+    await expect(commitWeekMoves(db, [good, { from: "2026-12-13", to: SUN }])).rejects.toThrow(/locked/);
+    expect(await db.getAll("user_day_overrides")).toEqual([]);
+  });
+
+  it("saves an approval only for spacing that is still broken at the end, so Grok's plan passes V24", async () => {
+    await open(MON, 6, "ppl_2x_6");
+    // Approved, then undone by a later move: nothing is left to approve on Tuesday.
+    const staged = [{ from: MON, to: TUE, approved: true }];
+    const kept = await loadWeekBoard(db, MON, staged);
+    expect(kept.changed).toEqual([MON, TUE]);
+    await commitWeekMoves(db, staged);
+    const gaps = (await loadWeekSchedule(db, MON)).approvedGaps;
+    expect(gaps).toContainEqual({ muscle_group: "chest", dates: [TUE, THU] });
+    const req = await request(MON);
+    expect(rules(answer(req), req)).toEqual([]);
+
+    await open(MON, 6, "ppl_2x_6");
+    await commitWeekMoves(db, [...staged, { from: TUE, to: MON, approved: true }, { from: MON, to: SUN, approved: true }]);
+    const after = (await loadWeekSchedule(db, MON)).approvedGaps;
+    expect(after.some((g) => g.dates.includes(TUE) && g.muscle_group === "chest")).toBe(false);
+    const again = await request(MON);
+    expect(rules(answer(again), again)).toEqual([]);
+  });
+
+  it("matches saving the same moves one at a time", async () => {
+    const moves = [{ from: TUE, to: FRI, approved: true }, { from: WED, to: SAT, approved: true }, { from: MON, to: FRI, approved: true }];
+    await open(MON, 6, "ppl_2x_6");
+    for (const m of moves) await moveWorkoutDay(db, m);
+    const [oneByOne, gapsA] = [await week(MON), (await loadWeekSchedule(db, MON)).approvedGaps];
+    db.close();
+    await open(MON, 6, "ppl_2x_6");
+    await commitWeekMoves(db, moves);
+    expect(await week(MON)).toEqual(oneByOne);
+    const key = (g: { muscle_group: string; dates: readonly string[] }) => g.muscle_group + g.dates.join();
+    expect((await loadWeekSchedule(db, MON)).approvedGaps.map(key).sort()).toEqual(gapsA.map(key).sort());
+  });
+
+  it("shows a neutral close when clean, and save plus discard once a move is staged", async () => {
+    await open(WED);
+    const clean = renderWeekSheet(await loadWeekBoard(db, WED), { busy: false });
+    expect(clean).not.toMatch(/save-week|discard-week|is-staged/);
+    const dirty = renderWeekSheet(await loadWeekBoard(db, WED, [{ from: WED, to: THU }]), { busy: false, staged: 1 });
+    expect(dirty).toContain('class="icon-btn week-save" data-action="save-week"');
+    expect(dirty).toContain('class="icon-btn week-discard" data-action="discard-week" data-sheet-close');
+    expect(dirty.match(/ is-staged/g)).toHaveLength(2);
+    expect(dirty).toContain("Move Anyway");
   });
 });
 

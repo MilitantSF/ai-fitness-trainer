@@ -23,8 +23,9 @@ import { getLatestHumeEntry, shouldShowWeeklyHumePrompt } from "../data/hume.ts"
 import { computeSevenDayTrendsAndReadings, type NumericTrendSeries } from "../data/trends.ts";
 import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
 import { deltaPill, sparkline, strengthDirection, strengthGauge, trendDelta } from "./charts.ts";
-import { bottomSheet, injuryRatingStrip, noticeRow, overflowMenu, statusChip, type NoticeOptions } from "./components.ts";
+import { bottomSheet, injuryRatingStrip, overflowMenu, statusChip, type NoticeOptions } from "./components.ts";
 import { icon } from "./icons.ts";
+import { renderNotificationSheet } from "./notificationCenter.ts";
 import { renderCalendarStrip, renderWeekSheet } from "./weekView.ts";
 import { escapeHtml, formatFriendlyDate, type AppState } from "./state.ts";
 
@@ -87,21 +88,24 @@ export function buildHeadsUpRows(
   return rows;
 }
 
-/**
- * Review Item 3: pending Home notices live in the Notification Center sheet, opened from the
- * header bell, so the primary workout card always sits at the top of Home.
- */
-function renderNotificationSheet(notices: NoticeOptions[]): string {
-  return bottomSheet({
-    id: "notifications",
-    title: `Notifications (${notices.length})`,
-    closeAction: "close-notifications",
-    body: `<div class="notification-list" data-notifications>${notices.map(noticeRow).join("")}</div>`
-  });
-}
-
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
+}
+
+/** The open week with its staged moves. Moves that no longer fit the saved week are dropped. */
+async function renderOpenWeek(state: AppState, today: string): Promise<string> {
+  const load = () => loadWeekBoard(state.db, today, state.weekDraft);
+  const board = await load().catch((err: unknown) => {
+    if (!state.weekDraft?.length) throw err;
+    state.weekDraft = [];
+    state.weekMessage = err instanceof Error ? err.message : "Your week changed. Please make those moves again.";
+    return load();
+  });
+  return renderWeekSheet(board, {
+    busy: Boolean(state.grokBusy),
+    message: state.weekMessage,
+    staged: state.weekDraft?.length ?? 0
+  });
 }
 
 export async function renderHomeView(state: AppState): Promise<string> {
@@ -225,10 +229,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
   );
   const weekSheet =
     state.weekOpen && !state.fallbackMenuOpen && !state.dayOverrideFormOpen
-      ? renderWeekSheet(await loadWeekBoard(state.db, dayStatus.currentTrainingDay), {
-          busy: Boolean(state.grokBusy),
-          message: state.weekMessage
-        })
+      ? await renderOpenWeek(state, dayStatus.currentTrainingDay)
       : "";
 
   // Dominant Today's Workout Card (§4.3 #1, §4.8)
@@ -469,13 +470,10 @@ export async function renderHomeView(state: AppState): Promise<string> {
     });
   }
 
-  // Review Item 3: the header bell shows this count; 0 hides the bell entirely.
+  // Review Item 3: the header bell adds this to its count.
   state.homeNoticeCount = notices.length;
-  if (notices.length === 0) state.notificationsOpen = false;
   const notificationSheet =
-    notices.length > 0 && state.notificationsOpen && !state.fallbackMenuOpen && !state.dayOverrideFormOpen
-      ? renderNotificationSheet(notices)
-      : "";
+    state.fallbackMenuOpen || state.dayOverrideFormOpen ? "" : renderNotificationSheet(state, notices);
   const humeEditorHtml = state.humeEditorOpen ? renderHumeEntryForm(null) : "";
 
   // Phase 2 / 3.5: 7-day trends with sparklines from the stored daily values

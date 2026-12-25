@@ -8,7 +8,7 @@ import type {
   WeeklyPlanDayRecord
 } from "../db/schema.ts";
 import { getEffectiveParameters } from "../parameters/engine.ts";
-import { loadWeekSchedule, targetAndSlotFor } from "./schedule.ts";
+import { loadWeekSchedule, targetAndSlotFor, type WeekSchedule } from "./schedule.ts";
 import { HARD_GAP_DAYS } from "./splits.ts";
 import { loadTrainingHistory } from "./trainingHistory.ts";
 import type { WeeklySkeletonDay } from "./types.ts";
@@ -16,6 +16,7 @@ import type { WeeklySkeletonDay } from "./types.ts";
 /** Dragging sessions between days in the Home calendar, and the spacing rules that color each drop. */
 
 const MAX_HARD_PER_WEEK = 2;
+const WEEK_CHANGED = "Your week changed, so those moves were not saved. Please make them again.";
 
 export type DayLock = "past" | "completed" | "started";
 
@@ -38,6 +39,8 @@ export interface WeekBoard {
   days: WeekBoardDay[];
   /** checks[from][to] for every session that can move. */
   checks: Record<string, Record<string, MoveCheck>>;
+  /** Dates that staged moves changed. Empty when the view matches what is saved. */
+  changed: string[];
 }
 
 interface HardDay {
@@ -104,7 +107,13 @@ export function checkMove(
   return { recommended: gaps.length === 0 && overCap.length === 0, gaps, overCap };
 }
 
-export async function loadWeekBoard(db: FitnessDb, today: string): Promise<WeekBoard> {
+interface OpenedWeek {
+  schedule: WeekSchedule;
+  ctx: MoveContext;
+  locks: ReadonlyMap<string, DayLock | null>;
+}
+
+async function openWeek(db: FitnessDb, today: string): Promise<OpenedWeek> {
   const [schedule, next, history, logs, plans, parameters] = await Promise.all([
     loadWeekSchedule(db, today),
     loadWeekSchedule(db, addDaysIso(today, 7)),
@@ -123,16 +132,80 @@ export async function loadWeekBoard(db: FitnessDb, today: string): Promise<WeekB
     if (date > today) return null;
     return inProgress ? "started" : finishedToday ? "completed" : null;
   };
-  const days = schedule.days.map((day) => ({ day, lock: lockOf(day.date) }));
-  const minGap =
-    parameters.find((p) => p.definition.key === "min_gap_days_same_muscle")?.value ?? HARD_GAP_DAYS;
+  const locks = new Map(schedule.days.map((d) => [d.date, lockOf(d.date)]));
   const ctx: MoveContext = {
     today,
-    minGap,
+    minGap: parameters.find((p) => p.definition.key === "min_gap_days_same_muscle")?.value ?? HARD_GAP_DAYS,
     trained: history.days.map((d) => ({ date: d.day, groups: d.hard_groups })),
-    closedDates: new Set(days.filter((d) => d.lock === "past" || d.lock === "completed").map((d) => d.day.date)),
+    closedDates: new Set([...locks].filter(([, lock]) => lock === "past" || lock === "completed").map(([date]) => date)),
     nextWeek: next.days
   };
+  return { schedule, ctx, locks };
+}
+
+/** A move made in the open week view and not saved yet. */
+export interface StagedMove {
+  from: string;
+  to: string;
+  /** The user confirmed the spacing warning for this drop. */
+  approved?: boolean;
+}
+
+interface Replay {
+  days: WeeklySkeletonDay[];
+  /** Which saved date each date's session came from. */
+  sources: ReadonlyMap<string, string>;
+  /** Dates that hold a different session than the saved week. */
+  changed: string[];
+  /** Approved warnings still in force, each with the day it was dropped on. */
+  approvals: Array<{ dropDate: string; gap: ApprovedGap }>;
+  lastCheck: MoveCheck;
+  /** True when a drop needs the user's confirmation first. The replay stops there. */
+  needsApproval: boolean;
+}
+
+/** Applies moves in order, checking each one against the week the earlier moves left behind. */
+function replayMoves({ schedule, ctx, locks }: OpenedWeek, moves: readonly StagedMove[]): Replay {
+  let days = [...schedule.days];
+  const sources = new Map(days.map((d) => [d.date, d.date]));
+  let approvals: Replay["approvals"] = [];
+  let lastCheck: MoveCheck = { recommended: true, gaps: [], overCap: [] };
+  let needsApproval = false;
+  for (const { from, to, approved } of moves) {
+    const session = days.find((d) => d.date === from);
+    if (from === to || !session || session.day_kind === "rest" || locks.get(from) !== null || locks.get(to) !== null) {
+      throw new Error("That day is locked, so this workout can't move there.");
+    }
+    lastCheck = checkMove(days, from, to, ctx);
+    days = swapDays(days, from, to);
+    const a = sources.get(from)!;
+    sources.set(from, sources.get(to)!).set(to, a);
+    if (!lastCheck.recommended && !approved) {
+      needsApproval = true;
+      break;
+    }
+    // An approval covers the sessions it was given for, not whatever lands there next.
+    approvals = approvals.filter(({ gap }) => !gap.dates.some((d) => d === from || d === to));
+    approvals.push(...lastCheck.gaps.map((gap) => ({ dropDate: to, gap })));
+  }
+  const wasRest = new Set(schedule.days.filter((d) => d.day_kind === "rest").map((d) => d.date));
+  // One rest day standing in for another changes nothing.
+  const changed = days
+    .filter((d) => sources.get(d.date) !== d.date && !(d.day_kind === "rest" && wasRest.has(d.date)))
+    .map((d) => d.date);
+  return { days, sources, changed, approvals, lastCheck, needsApproval };
+}
+
+/** The week to show and move days in. `staged` moves are applied on top of what is saved. */
+export async function loadWeekBoard(
+  db: FitnessDb,
+  today: string,
+  staged: readonly StagedMove[] = []
+): Promise<WeekBoard> {
+  const opened = await openWeek(db, today);
+  const { days: week, changed, needsApproval } = replayMoves(opened, staged);
+  if (needsApproval) throw new Error(WEEK_CHANGED);
+  const days = week.map((day) => ({ day, lock: opened.locks.get(day.date) ?? null }));
   const openDays = days.filter((d) => d.lock === null);
   const checks: WeekBoard["checks"] = {};
   for (const { day } of openDays) {
@@ -140,10 +213,10 @@ export async function loadWeekBoard(db: FitnessDb, today: string): Promise<WeekB
     checks[day.date] = Object.fromEntries(
       openDays
         .filter((t) => t.day.date !== day.date)
-        .map((t) => [t.day.date, checkMove(schedule.days, day.date, t.day.date, ctx)])
+        .map((t) => [t.day.date, checkMove(week, day.date, t.day.date, opened.ctx)])
     );
   }
-  return { today, minGap, days, checks };
+  return { today, minGap: opened.ctx.minGap, days, checks, changed };
 }
 
 export interface MoveResult {
@@ -183,67 +256,92 @@ function toSession(d: WeeklySkeletonDay, stored: WeeklyPlanDayRecord | undefined
   };
 }
 
-/**
- * Saves a drag. Both dates get a full record of what they now hold, and any plan not yet started
- * for those dates is dropped so it is built again. No network call happens here.
- */
-export async function moveWorkoutDay(
-  db: FitnessDb,
-  input: { from: string; to: string; approved?: boolean }
-): Promise<MoveResult> {
-  const { from, to } = input;
-  const today = (await db.getAll("profile"))[0]!.current_training_day;
-  const board = await loadWeekBoard(db, today);
-  const check = board.checks[from]?.[to];
-  if (!check) throw new Error("That day is locked, so this workout can't move there.");
-  const schedule = await loadWeekSchedule(db, today);
-  const after = swapDays(schedule.days, from, to);
-  const dayAt = (week: readonly WeeklySkeletonDay[], date: string) => week.find((d) => d.date === date)!;
-  const result: MoveResult = {
-    saved: false,
-    check,
-    moved: dayAt(after, to),
-    origin: dayAt(after, from),
-    today: from === today || to === today ? dayAt(after, today) : null
-  };
-  if (!check.recommended && !input.approved) return result;
+async function currentTrainingDay(db: FitnessDb): Promise<string> {
+  return (await db.getAll("profile"))[0]!.current_training_day;
+}
 
-  const storedOn = (date: string) =>
-    schedule.storedDays.find((d) => d.weekday === dayAt(schedule.days, date).weekday);
-  const dates = [from, to];
-  const record = (date: string, source: string): UserDayOverrideRecord => ({
-    kind: "moved_day",
-    date,
-    target_muscle_groups: [],
-    note: null,
-    status: "active",
-    session: toSession(dayAt(after, date), storedOn(source)),
-    // Kept on the drop day only; the pair itself says which dates it covers.
-    approved_gaps: date === to ? check.gaps : [],
-    schedule: schedule.config
+/**
+ * Saves replayed moves in one transaction. Every changed date gets a full record of what it now
+ * holds, and any plan not yet started for it is dropped so it is built again. No network call here.
+ */
+async function saveReplay(db: FitnessDb, { schedule }: OpenedWeek, replay: Replay): Promise<void> {
+  const { days, sources, changed, approvals } = replay;
+  if (changed.length === 0) return;
+  const isChanged = (date: string) => changed.includes(date);
+  const dayAt = (date: string) => days.find((d) => d.date === date)!;
+  const records = changed.map((date): UserDayOverrideRecord => {
+    const source = schedule.days.find((d) => d.date === sources.get(date))!;
+    return {
+      kind: "moved_day",
+      date,
+      target_muscle_groups: [],
+      note: null,
+      status: "active",
+      session: toSession(dayAt(date), schedule.storedDays.find((d) => d.weekday === source.weekday)),
+      // Kept on one changed day only; the pair itself says which dates it covers.
+      approved_gaps: approvals
+        .filter(({ dropDate, gap }) => (isChanged(dropDate) ? dropDate : gap.dates.find(isChanged)) === date)
+        .map(({ gap }) => gap),
+      schedule: schedule.config
+    };
   });
-  const records = [record(from, to), record(to, from)];
   const [overrides, plans] = await Promise.all([db.getAll("user_day_overrides"), db.getAll("workout_plans")]);
 
   await db.runTransaction(["user_day_overrides", "workout_plans"], "readwrite", async (tx) => {
     const store = tx.objectStore("user_day_overrides");
     for (const o of overrides) {
       if (o.status !== "active") continue;
-      if (dates.includes(o.date)) {
+      if (isChanged(o.date)) {
         store.put({ ...o, status: "cancelled" });
-      } else if (o.approved_gaps?.some((g) => g.dates.some((d) => dates.includes(d)))) {
-        // An approval covers the sessions it was given for, not whatever lands there next.
-        store.put({ ...o, approved_gaps: o.approved_gaps.filter((g) => !g.dates.some((d) => dates.includes(d))) });
+      } else if (o.approved_gaps?.some((g) => g.dates.some(isChanged))) {
+        store.put({ ...o, approved_gaps: o.approved_gaps.filter((g) => !g.dates.some(isChanged)) });
       }
     }
     for (const r of records) store.add(r);
     for (const p of plans) {
-      if (dates.includes(p.date) && (p.state === "validated" || p.state === "fallback")) {
+      if (isChanged(p.date) && (p.state === "validated" || p.state === "fallback")) {
         tx.objectStore("workout_plans").put({ ...p, state: "skipped" });
       }
     }
   });
-  return { ...result, saved: true };
+}
+
+export interface WeekCommitResult {
+  /** Every day whose session changed, as it now stands. */
+  changed: WeeklySkeletonDay[];
+  /** Today's new session when today changed, otherwise null. */
+  today: WeeklySkeletonDay | null;
+}
+
+/** Saves every staged move together, or none of them. Each one is checked again first. */
+export async function commitWeekMoves(db: FitnessDb, moves: readonly StagedMove[]): Promise<WeekCommitResult> {
+  const today = await currentTrainingDay(db);
+  const opened = await openWeek(db, today);
+  const replay = replayMoves(opened, moves);
+  if (replay.needsApproval) throw new Error(WEEK_CHANGED);
+  await saveReplay(db, opened, replay);
+  const changed = replay.days.filter((d) => replay.changed.includes(d.date));
+  return { changed, today: changed.find((d) => d.date === today) ?? null };
+}
+
+/** Saves one move straight away. Nothing is saved while a spacing warning is unconfirmed. */
+export async function moveWorkoutDay(
+  db: FitnessDb,
+  input: { from: string; to: string; approved?: boolean }
+): Promise<MoveResult> {
+  const { from, to } = input;
+  const today = await currentTrainingDay(db);
+  const opened = await openWeek(db, today);
+  const replay = replayMoves(opened, [input]);
+  const dayAt = (date: string) => replay.days.find((d) => d.date === date)!;
+  if (!replay.needsApproval) await saveReplay(db, opened, replay);
+  return {
+    saved: !replay.needsApproval,
+    check: replay.lastCheck,
+    moved: dayAt(to),
+    origin: dayAt(from),
+    today: from === today || to === today ? dayAt(today) : null
+  };
 }
 
 /** After Grok plans the week, dragged days take the details it filled in, like every other day. */

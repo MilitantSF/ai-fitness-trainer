@@ -100,6 +100,12 @@ body {
 
 html {
   scroll-padding-top: calc(var(--topbar-h) + var(--pinned-h) + 12px);
+  /*
+   * iOS lays out a Home Screen app in a shorter viewport while the page is shorter than the screen,
+   * which lifts everything fixed to the bottom on short tabs. Making every page taller than that
+   * viewport keeps the bottom bar on one line. The extra height is 0 without a top safe area.
+   */
+  min-height: calc(100% + env(safe-area-inset-top));
 }
 
 .topbar {
@@ -325,6 +331,7 @@ main > form.card:last-child {
   color: var(--text);
 }
 
+/* One position for every tab. Never set top, bottom or transform on this bar per screen. */
 .bottom-nav {
   position: fixed;
   left: max(12px, calc(50% - 260px));
@@ -3232,22 +3239,23 @@ code {
   font-size: 0.86rem;
 }
 
-/* Review Item 3: Home Notification Center bell with count badge (top-right header). */
+/* Notification Center bell. It opens leftward into a one-line preview pill, then closes again. */
 .notif-bell {
   position: absolute;
   top: 50%;
   right: -4px;
   z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 44px;
   height: 44px;
+  padding: 0;
   transform: translateY(-50%);
-  border-radius: 50%;
+  border-radius: 22px;
   border: 1px solid var(--card-edge);
   color: var(--text, #e6eefc);
+  font: inherit;
   cursor: pointer;
+  transition: width 440ms cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-tap-highlight-color: transparent;
 }
 
 .notif-bell.has-status {
@@ -3255,8 +3263,106 @@ code {
 }
 
 .notif-bell .icon {
+  position: absolute;
+  top: 10.5px;
+  right: 10.5px;
   width: 21px;
   height: 21px;
+}
+
+.notif-preview {
+  position: absolute;
+  inset: 0 45px 0 13px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+.notif-text {
+  flex: 0 0 auto;
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill-open .notif-bell {
+  width: var(--pill-w, 44px);
+}
+
+.pill-open .notif-preview {
+  opacity: 1;
+  transition: opacity 260ms ease 160ms;
+}
+
+.notif-bell[data-level="ok"] > .icon {
+  color: var(--ok);
+}
+
+.notif-bell[data-level="warn"] > .icon {
+  color: var(--warn);
+}
+
+.notif-bell[data-level="danger"] > .icon {
+  color: var(--danger);
+}
+
+/* Long messages scroll once, with soft edges. */
+.notif-bell.is-scrolling .notif-preview {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 16px), transparent);
+}
+
+.notif-bell.is-scrolling .notif-text {
+  padding-left: 10px;
+}
+
+/* Reduced motion: no scrolling. The full message is one tap away. */
+.notif-bell.is-clipped .notif-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The centered title and logo slide aside so the pill never covers them. */
+.brand h1,
+.brand-watermark {
+  transition: transform 440ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+}
+
+.brand.pill-open h1 {
+  transform: translateX(var(--title-shift, 0));
+}
+
+.brand.pill-open .brand-watermark {
+  transform: translate(calc(-50% + var(--title-shift, 0px)), -50%);
+}
+
+.brand.hides-title.pill-open h1,
+.brand.hides-title.pill-open .brand-watermark {
+  opacity: 0;
+}
+
+.brand.is-instant,
+.brand.is-instant * {
+  transition: none !important;
+}
+
+.sr-live {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.notification-clear {
+  display: block;
+  margin: 12px auto 0;
 }
 
 .notif-badge {
@@ -3289,18 +3395,112 @@ code {
   transform-origin: top center;
 }
 
+/* Pulls down from the strip and rolls back up into it. Only clip-path, transform and opacity move. */
 .week-layer.is-entering .sheet {
-  animation: week-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: week-down 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes week-in {
+.week-layer.is-entering .week-board {
+  animation: week-content-down 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.week-layer.is-closing {
+  pointer-events: none;
+}
+
+.week-layer.is-closing .sheet {
+  animation: week-up 300ms cubic-bezier(0.5, 0, 0.75, 0.4) both;
+}
+
+.week-layer.is-closing .week-board {
+  animation: week-content-up 300ms cubic-bezier(0.5, 0, 0.75, 0.4) both;
+}
+
+.week-layer.is-closing .sheet-scrim {
+  animation: fade-out 300ms ease-in both;
+}
+
+.week-layer.is-entering :is(.sheet, .week-board),
+.week-layer.is-closing :is(.sheet, .week-board) {
+  will-change: clip-path, transform, opacity;
+}
+
+@keyframes week-down {
   from {
-    clip-path: inset(0 0 86% 0 round 28px);
-    opacity: 0.4;
+    clip-path: inset(0 0 88% 0 round 28px);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
   }
   to {
-    clip-path: inset(0 0 0 0 round 28px);
+    clip-path: inset(0 0 0% 0 round 28px);
   }
+}
+
+@keyframes week-content-down {
+  from {
+    transform: translateY(-34px);
+  }
+}
+
+@keyframes week-up {
+  from {
+    clip-path: inset(0 0 0% 0 round 28px);
+  }
+  70% {
+    opacity: 1;
+  }
+  to {
+    clip-path: inset(0 0 90% 0 round 28px);
+    opacity: 0;
+  }
+}
+
+@keyframes week-content-up {
+  to {
+    transform: translateY(-34px);
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Room for two buttons on the right, with the title still centered. */
+.week-layer .sheet-head {
+  grid-template-columns: 92px 1fr 92px;
+}
+
+.week-actions {
+  grid-column: 3;
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.week-actions .icon-btn {
+  width: 44px;
+  height: 44px;
+}
+
+.week-save {
+  color: var(--ok);
+  background: rgb(95 227 178 / 0.16);
+  box-shadow: inset 0 0 0 1px var(--ok-line);
+}
+
+.week-discard {
+  color: var(--danger);
+  background: rgb(255 138 138 / 0.13);
+  box-shadow: inset 0 0 0 1px var(--danger-line);
+}
+
+.week-card.is-staged {
+  border-color: var(--ok-line);
+  background: rgb(95 227 178 / 0.1);
 }
 
 .week-layer .sheet-head {
@@ -3615,7 +3815,7 @@ button.btn.warn-solid {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .week-layer.is-entering .sheet,
+  .week-layer.is-entering :is(.sheet, .week-board),
   .week-confirm {
     animation: none;
   }

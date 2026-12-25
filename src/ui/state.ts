@@ -4,6 +4,7 @@ import type { FallbackSlot } from "../db/enums.ts";
 import type { FullWorkoutSession } from "../logging/logger.ts";
 import type { EffectiveParameter } from "../parameters/engine.ts";
 import type { FallbackCandidate } from "../plans/types.ts";
+import type { StagedMove } from "../plans/weekMoves.ts";
 import type { PersistenceResult, SwStatus } from "../pwa/platform.ts";
 
 export type ActiveTab =
@@ -19,6 +20,22 @@ export type ActiveTab =
 export interface UiNotice {
   type: "ok" | "error" | "warn";
   text: string;
+}
+
+/** A status message kept in the Notification Center until it is dismissed or the app closes. */
+export interface AppNotification {
+  id: number;
+  level: "ok" | "warn" | "danger";
+  text: string;
+  read: boolean;
+}
+
+export interface NotificationPreview {
+  id: number;
+  level: AppNotification["level"];
+  text: string;
+  startedAt: number;
+  until: number;
 }
 
 export interface RestTimerState {
@@ -62,7 +79,10 @@ export interface AppState {
   expandedPrKey?: string | null;
   showStopEarlyForm: boolean;
   restTimer: RestTimerState;
+  /** Set by handlers. The next render moves it into `notifications` and previews it in the bell. */
   notice: UiNotice | null;
+  notifications?: AppNotification[];
+  notificationPreview?: NotificationPreview | null;
   pendingRestoreJson: string | null;
   pendingRestoreFilename: string | null;
   inProgressRolloverConfirm: boolean;
@@ -93,9 +113,11 @@ export interface AppState {
   movementForm?: { movementId: number; kind: "substitute" | "pain" } | null;
   /** The graphical week view is open below the Home calendar strip. */
   weekOpen?: boolean;
-  /** Short confirmation shown inside the week view after a move. */
+  /** Moves made in the open week view and not saved yet. */
+  weekDraft?: StagedMove[];
+  /** Short note shown inside the week view after a move. */
   weekMessage?: string | null;
-  /** Review Item 3: Home Notification Center sheet is open. */
+  /** Review Item 3: Notification Center sheet is open. */
   notificationsOpen?: boolean;
   /** Review Item 3: pending Home notice count from the last Home render (drives the header bell). */
   homeNoticeCount?: number;

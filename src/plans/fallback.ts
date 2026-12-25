@@ -1,4 +1,5 @@
-import { getAvailableLoadsForEquipment, type CatalogSetEntry } from "../catalog/catalog.ts";
+import { matchOwnedEquipment, type CatalogSetEntry } from "../catalog/catalog.ts";
+import { loadableWeight, warmupLoads } from "../equipment/loads.ts";
 import { FitnessDb } from "../db/client.ts";
 import { toWholeRpe } from "../rpe.ts";
 import type { CoverageGroup, FallbackSlot, GoalType } from "../db/enums.ts";
@@ -191,6 +192,20 @@ export function resolveFallbackLoad(
   return earlier ? earlier.top_load : 0;
 }
 
+/** The past load on today's equipment. Held, or lowered to a weight that can be loaded. */
+function heldLoad(
+  row: MovementHistoryRecord,
+  history: readonly MovementHistoryRecord[],
+  equipment: readonly EquipmentRecord[]
+): number {
+  return loadableWeight(
+    resolveFallbackLoad(row, history),
+    matchOwnedEquipment(row.equipment_used, equipment),
+    row.load_basis,
+    equipment
+  );
+}
+
 interface HistoryContext {
   day: string;
   slot: FallbackSlot;
@@ -258,7 +273,7 @@ function buildHistoryCandidates(
       if (ctx.allowed && !meta.primary.some((g) => ctx.allowed!.has(g))) continue;
       for (const g of [...meta.primary, ...meta.secondary]) groups.add(g);
       const reps = repRangeFor(row);
-      const load = resolveFallbackLoad(row, ctx.history); // never increased (§3.11)
+      const load = heldLoad(row, ctx.history, ctx.equipment); // never increased (§3.11)
       built.push({
         movement_name: row.movement_name,
         movement_key: row.movement_key,
@@ -611,7 +626,7 @@ export async function assembleFallbackMenu(
     if (past) {
       const meta = metaForRow(past, known);
       const reps = repRangeFor(past);
-      const load = resolveFallbackLoad(past, history);
+      const load = heldLoad(past, history, activeEquipment);
       drafts.push({
         ...generated,
         movement_name: past.movement_name,
@@ -683,7 +698,7 @@ export async function assembleFallbackMenu(
         : paramMap.get("warmup_max_pct_of_working_load")?.value ?? 50,
     warmupFromLoadLb:
       paramMap.get("warmup_from_load_lb")?.enabled === false ? 30 : paramMap.get("warmup_from_load_lb")?.value ?? 30,
-    loadsFor: (ex) => getAvailableLoadsForEquipment(ex.equipment_used, activeEquipment, ex.load_basis)
+    loadsFor: (ex) => warmupLoads(matchOwnedEquipment(ex.equipment_used, activeEquipment), ex.load_basis, activeEquipment)
   };
   for (const c of results) {
     c.plan = applyFallbackWarmupOpener(c.plan, warmupSettings);

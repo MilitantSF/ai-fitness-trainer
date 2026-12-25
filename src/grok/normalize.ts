@@ -11,7 +11,7 @@
  * themselves (including V23) are unchanged for raw payloads.
  */
 import { normalizeMovementKey } from "../catalog/catalog.ts";
-import { availableLoads } from "../equipment/loads.ts";
+import { loadableWeight, warmupLoads } from "../equipment/loads.ts";
 import { buildWarmupSets } from "../plans/fallback.ts";
 import { toWholeRpe } from "../rpe.ts";
 import type { GrokResponsePayload } from "./config.ts";
@@ -95,12 +95,14 @@ export function ensureOpeningWarmup(
   const at = resp.exercises.findIndex((e) => e.category === "main");
   const opening = resp.exercises[at];
   if (!opening || opening.sets.some((s) => s?.set_type === "warmup")) return same;
-  const working = opening.sets[0];
-  if (!working || typeof working.load !== "number" || typeof working.rest_sec !== "number" || typeof working.rpe_target !== "number") return same;
-  if (working.load < (request.parameters.soft.warmup_from_load_lb ?? 30)) return same;
+  const first = opening.sets[0];
+  if (!first || typeof first.load !== "number" || typeof first.rest_sec !== "number" || typeof first.rpe_target !== "number") return same;
+  if (first.load < (request.parameters.soft.warmup_from_load_lb ?? 30)) return same;
   const used = new Set((opening.equipment_used ?? []).map((n) => normalizeMovementKey(String(n))));
   const matched = request.equipment.filter((e) => used.has(normalizeMovementKey(e.name)));
-  const options = availableLoads(matched, working.load_basis, request.equipment)?.options ?? null;
+  // Ramp up to the weight that will really be on the bar, since V14 rounds the working sets later.
+  const working = { ...first, load: loadableWeight(first.load, matched, first.load_basis, request.equipment) };
+  const options = warmupLoads(matched, working.load_basis, request.equipment);
   const warmups = buildWarmupSets(working, minSets, request.parameters.soft.warmup_max_pct_of_working_load ?? 50, options);
   if (warmups.length === 0) return same;
   const clone = structuredClone(resp);

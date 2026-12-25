@@ -164,6 +164,52 @@ describe("guardrails", () => {
     expect(odd.blockingErrors.some((e) => e.rule === "V14") || used === good).toBe(true);
   });
 
+  it("never lets a weight the home gym cannot make through V14, for working or warm-up sets", async () => {
+    const req = await request();
+    // Worked out by hand from the owned plates: one pair each of 25, 35, 45 and 55 lb.
+    const plateSums = [0, 50, 70, 90, 110, 120, 140, 160, 180, 200, 210, 230, 250, 270, 320].concat([160, 190, 230]);
+    const steps = (from: number, to: number, by: number) => Array.from({ length: (to - from) / by + 1 }, (_, i) => from + i * by);
+    const gear: Array<[string, string, number[]]> = [
+      ["Rogue Ohio Bar, 45 lb", "total", plateSums.map((n) => n + 45)],
+      ["Kabuki Transformer Bar", "total", plateSums.map((n) => n + 55)],
+      ["REP x PÉPIN FAST Series Adjustable Dumbbells", "per_hand", steps(10, 85, 5)],
+      ["Rogue FM-6 Twin Stack Functional Trainer", "per_hand", steps(5, 150, 5)],
+      ["Rogue FM-6 Twin Stack Functional Trainer", "total", steps(10, 300, 10)],
+      // Weight on a belt is one plate or one dumbbell.
+      ["Rogue XM-43M Monster Multi-Grip Crossmember", "total", steps(10, 85, 5)]
+    ];
+    for (const [name, basis, real] of gear) {
+      for (let load = 1; load <= 420; load += 3.5) {
+        const r = response(req);
+        r.exercises = [exercise(
+          { movement_name: "Test Lift", movement_key: "test lift", equipment_used: [name], load_basis: basis },
+          { load, load_basis: basis }
+        )] as never;
+        r.exercises[0]!.sets[0]!.set_type = "warmup";
+        const res = validateGrokResponse(r, req);
+        expect(res.blockingErrors.filter((e) => e.rule !== "V05")).toEqual([]);
+        for (const s of res.normalizedResponse!.exercises[0]!.sets) {
+          expect(real, `${name} ${basis} ${load} -> ${s.load}`).toContain(s.load);
+          // Rounded down, unless the lightest setting is already heavier.
+          expect(s.load <= load || s.load === Math.min(...real)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("builds missing warm-ups from the weight that will really be loaded", async () => {
+    const req = await request();
+    const r = response(req);
+    r.exercises = [exercise(
+      { movement_name: "Barbell Bench Press", movement_key: "barbell bench press", equipment_used: ["Rogue Ohio Bar, 45 lb"], load_basis: "total" },
+      { load: 137.5, load_basis: "total" }
+    )] as never;
+    const res = validateGrokResponse(ensureOpeningWarmup(r, req).value as GrokResponsePayload, req);
+    const sets = res.normalizedResponse!.exercises[0]!.sets;
+    expect(sets.filter((s) => s.set_type === "warmup").map((s) => s.load)).toEqual([45, 95]);
+    expect(sets.filter((s) => s.set_type === "working").map((s) => s.load)).toEqual([135, 135, 135]);
+  });
+
   it("asks for a lower weekly minimum when the user has fewer days, and caps the gap setting at 2", async () => {
     await expect(updateParameter(db, { key: "min_training_days", value: 5 })).rejects.toThrow(/more than the 3 days/);
     await expect(updateParameter(db, { key: "min_gap_days_same_muscle", value: 3 })).rejects.toThrow();

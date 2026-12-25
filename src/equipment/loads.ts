@@ -35,8 +35,13 @@ export function isBarbell(e: LoadEquipment): boolean {
 export function barWeight(e: LoadEquipment): number {
   if (typeof e.bar_weight_lb === "number") return e.bar_weight_lb;
   for (const text of [e.name, e.profile?.load_specs ?? ""]) {
-    const m = /(\d+(?:\.\d+)?)\s*lb/i.exec(text);
-    if (m) return Number(m[1]);
+    // Other numbers (a "300 lb set", a load rating) are not the bar, so only believable bar weights count.
+    const isBar = (n: number) => n >= 10 && n <= 100;
+    for (const m of text.matchAll(/(\d+(?:\.\d+)?)\s*lb/gi)) if (isBar(Number(m[1]))) return Number(m[1]);
+    for (const m of text.matchAll(/(\d+(?:\.\d+)?)\s*kg/gi)) {
+      const lb = Math.round((Number(m[1]) * 2.20462) / 5) * 5;
+      if (isBar(lb)) return lb;
+    }
   }
   return /\bez\b|curl bar/i.test(e.name) ? 25 : 45;
 }
@@ -53,21 +58,26 @@ export function platePairs(e: LoadEquipment): Record<string, number> | null {
   return sizes.length > 0 && sizes.every((s) => found[String(s)]) ? found : null;
 }
 
-/** Bar plus every pair combination. `exact` is false when plate quantities are not known. */
+const MAX_BARBELL_TOTAL = 1000;
+
+/**
+ * Bar plus every pair combination, or null when no plate sizes are known. When only the quantities
+ * are unknown, `exact` is false and each size may repeat, so heavy lifts are never capped.
+ */
 export function barbellTotals(
   bar: LoadEquipment,
   plateSets: readonly LoadEquipment[]
 ): { totals: number[]; exact: boolean } | null {
-  if (plateSets.length === 0) return null;
+  if (!plateSets.some((p) => p.load_options_lb?.length)) return null;
   let sums = new Set<number>([0]);
   let exact = true;
   for (const set of plateSets) {
     const pairs = platePairs(set);
     if (!pairs) exact = false;
     for (const size of set.load_options_lb ?? []) {
-      const count = pairs?.[String(size)] ?? 4;
+      const count = pairs?.[String(size)] ?? Math.floor(MAX_BARBELL_TOTAL / (2 * size));
       const next = new Set<number>();
-      for (const s of sums) for (let i = 0; i <= count; i++) if (s + 2 * size * i <= 1000) next.add(s + 2 * size * i);
+      for (const s of sums) for (let i = 0; i <= count; i++) if (s + 2 * size * i <= MAX_BARBELL_TOTAL) next.add(s + 2 * size * i);
       sums = next;
     }
   }
@@ -98,8 +108,48 @@ export function availableLoads(
     } else if (e.load_options_lb) pool.push(...e.load_options_lb);
   }
   if (pool.length === 0) for (const e of used.filter(isPlateSet)) pool.push(...(e.load_options_lb ?? []));
+  // Weight added to a bodyweight lift hangs from a belt or is held, so it is one plate or one dumbbell.
+  if (pool.length === 0 && machines.every((e) => e.load_basis === "bodyweight" || e.load_basis === "none")) {
+    for (const e of owned) if (isPlateSet(e) || e.load_basis === "per_hand") pool.push(...(e.load_options_lb ?? []));
+  }
   const options = [...new Set(pool.filter((n) => Number.isFinite(n)))].sort((a, b) => a - b);
   return options.length > 0 ? { options, exact: true } : null;
+}
+
+/** Smallest total change assumed for a bar when no plates are listed: a pair of 2.5 lb plates. */
+const UNLISTED_PLATE_STEP = 5;
+
+/**
+ * The heaviest weight at or below `target` that the equipment can really be set to, or its lightest
+ * setting when the target is below that. A barbell total always includes the bar, so it is never
+ * lighter than the bar. Returns `target` unchanged only when the equipment lists no loads at all.
+ */
+export function loadableWeight(
+  target: number,
+  used: readonly LoadEquipment[],
+  basis: LoadBasis | string,
+  owned: readonly LoadEquipment[] = used
+): number {
+  if (!(target > 0)) return target;
+  if (basis === "bodyweight") return 0;
+  const avail = availableLoads(used, basis, owned);
+  if (avail) return avail.options.filter((v) => v <= target + 1e-9).pop() ?? avail.options[0]!;
+  const bar = used.find(isBarbell);
+  if (!bar) return target;
+  const base = barWeight(bar);
+  return base + Math.max(0, Math.floor((target - base) / UNLISTED_PLATE_STEP + 1e-9)) * UNLISTED_PLATE_STEP;
+}
+
+/** Weights safe to offer without asking, e.g. for warm-ups. A bar with no listed plates offers itself. */
+export function warmupLoads(
+  used: readonly LoadEquipment[],
+  basis: LoadBasis | string,
+  owned: readonly LoadEquipment[] = used
+): number[] | null {
+  const avail = availableLoads(used, basis, owned);
+  if (avail) return avail.options;
+  const bar = basis === "bodyweight" ? undefined : used.find(isBarbell);
+  return bar ? [barWeight(bar)] : null;
 }
 
 /**
@@ -120,6 +170,8 @@ export function nextLoad(
     if (below !== undefined && below > last) return below;
     return avail.options.find((v) => v > last) ?? last;
   }
-  const rounded = Math.round(raw * 2) / 2;
-  return used.some(isBarbell) ? Math.max(rounded, last + 5) : rounded;
+  if (used.some(isBarbell)) {
+    return Math.max(loadableWeight(raw, used, basis, owned), loadableWeight(last, used, basis, owned) + UNLISTED_PLATE_STEP);
+  }
+  return Math.round(raw * 2) / 2;
 }

@@ -12,7 +12,7 @@ import {
   type BodyArea,
   type CoverageGroup
 } from "../db/enums.ts";
-import { availableLoads } from "../equipment/loads.ts";
+import { loadableWeight } from "../equipment/loads.ts";
 import {
   BODY_AREA_TO_GROUPS,
   MODIFIED_RPE_MAX,
@@ -108,18 +108,6 @@ function normEquip(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9\s]+/g, " ")
     .replace(/\s+/g, " ");
-}
-
-function roundDownToAvailable(load: number, options: number[]): number {
-  const sorted = [...options].filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
-  if (sorted.length === 0) return load;
-  if (sorted.includes(load)) return load;
-  let best: number | null = null;
-  for (const opt of sorted) {
-    if (opt <= load) best = opt;
-    else break;
-  }
-  return best !== null ? best : sorted[0]!;
 }
 
 /**
@@ -432,16 +420,13 @@ export function validateGrokResponse(
         }
       }
 
-      // V14: Normalise load to available load_options_lb (including matching load_modes station); never rejects
-      if (s.load > 0 && matchedEquipRecords.length > 0) {
-        // Barbell lifts use bar-plus-plates totals. Unknown plate counts are never clamped (H1).
-        const available = availableLoads(matchedEquipRecords, s.load_basis, request.equipment);
-        if (available?.exact) {
-          const rounded = roundDownToAvailable(s.load, available.options);
-          if (rounded !== s.load) {
-            normalizations.push(`V14: rounded "${ex.movement_name}" set #${s.set_number} from ${s.load} to ${rounded} lb.`);
-            s.load = rounded;
-          }
+      // V14: every set, warm-ups included, uses a weight the owned equipment can make; never rejects.
+      // Barbell totals include the bar. Unknown plate counts are never capped (H1).
+      if (s.load > 0) {
+        const rounded = loadableWeight(s.load, matchedEquipRecords, s.load_basis, request.equipment);
+        if (rounded !== s.load) {
+          normalizations.push(`V14: rounded "${ex.movement_name}" set #${s.set_number} from ${s.load} to ${rounded} lb.`);
+          s.load = rounded;
         }
       }
 

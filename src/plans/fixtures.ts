@@ -1,4 +1,5 @@
-import { getAvailableLoadsForEquipment, normalizeMovementKey, roundDownToAvailableLoad } from "../catalog/catalog.ts";
+import { matchOwnedEquipment, normalizeMovementKey } from "../catalog/catalog.ts";
+import { availableLoads, barWeight, isBarbell, loadableWeight } from "../equipment/loads.ts";
 import { toWholeRpe } from "../rpe.ts";
 import { FitnessDb } from "../db/client.ts";
 import {
@@ -75,9 +76,14 @@ export function detectEquipmentCapabilities(
 
   return {
     active,
-    barbell: find(/barbell|ohio bar|transformer bar|squat bar/i),
+    // A pad, collar or plate set can have "barbell" in its name but holds no load itself.
+    barbell:
+      active.find(
+        (e) => /barbell|ohio bar|transformer bar|squat bar/i.test(e.name) && !/plates?\b|\bpads?\b|collars?|clips?\b|holder|\brack\b/i.test(e.name)
+      ) ?? null,
     dumbbells: find(/dumbbell|db/i),
-    cable: find(/cable|functional trainer|fm-6|pulldown|stack/i),
+    // A handle or rope alone has no weight stack.
+    cable: active.find((e) => /cable|functional trainer|fm-6|pulldown|stack/i.test(e.name) && !/attachment|handle|\brope\b/i.test(e.name)) ?? null,
     pullup: find(/pull-?up|crossmember|xm-43|chin-?up/i),
     bench: find(/bench/i),
     rower,
@@ -341,10 +347,16 @@ export function pickMovementForPattern(
   const key = normalizeMovementKey(name);
   const prog = progressionMap.get(key);
   const cal = calibrationMap.get(key);
-  const resolvedLoad =
-    loadBasis === "bodyweight"
-      ? 0
-      : prog?.next_suggested_load ?? prog?.last_load ?? cal?.load ?? defaultLoad;
+  // Starting guesses and old logs both land on a weight the owned equipment can make.
+  const used = matchOwnedEquipment(equipmentUsed, caps.active);
+  const bar = used.find(isBarbell);
+  const starter = bar && !availableLoads(used, loadBasis, caps.active) ? barWeight(bar) : defaultLoad;
+  const resolvedLoad = loadableWeight(
+    prog?.next_suggested_load ?? prog?.last_load ?? cal?.load ?? starter,
+    used,
+    loadBasis,
+    caps.active
+  );
 
   const sets = Array.from({ length: opts.setsCount }, (_, i) => ({
     set_number: i + 1,
@@ -500,11 +512,13 @@ export function applyInjuryPolicyToExercises(
     const action = injuryActionForMovement(policy, ex.movement_pattern, ex.movement_name);
     if (action === "avoid") continue;
     if (action === "modify") {
-      const options = getAvailableLoadsForEquipment(ex.equipment_used, equipment, ex.load_basis);
+      const active = getActiveEquipment(equipment);
+      const used = matchOwnedEquipment(ex.equipment_used, active);
+      const known = availableLoads(used, ex.load_basis, active) !== null || used.some(isBarbell);
       kept.push({
         ...ex,
         note: MODIFIED_NOTE,
-        sets: modifySetsForInjury(ex.sets, (n) => (options ? roundDownToAvailableLoad(n, options) : Math.floor(n / 2.5) * 2.5))
+        sets: modifySetsForInjury(ex.sets, (n) => (known ? loadableWeight(n, used, ex.load_basis, active) : Math.floor(n / 2.5) * 2.5))
       });
     } else kept.push(ex);
   }

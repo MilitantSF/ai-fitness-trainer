@@ -19,7 +19,7 @@ import { renderOnboardingView } from "../ui/onboardingView.ts";
 import { renderSettingsView } from "../ui/settingsView.ts";
 import type { AppState } from "../ui/state.ts";
 import { createRestTimerState } from "../ui/restTimer.ts";
-import { createWorkoutAccordionState } from "../ui/workoutAccordion.ts";
+import { createWheelState } from "../ui/workoutWheel.ts";
 
 const FM6 = "Rogue FM-6 Twin Stack Functional Trainer";
 const SUMMARY =
@@ -65,7 +65,7 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     profileDraft: null,
     profileError: null,
     equipmentPresetMessage: null,
-    workoutAccordion: createWorkoutAccordionState(),
+    workoutWheel: createWheelState(),
     settingsSubmenu: "menu"
   } as unknown as AppState;
 }

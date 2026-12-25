@@ -83,6 +83,7 @@ import {
   type WorkoutLogState,
   type WorkoutPlanState
 } from "./enums.ts";
+import type { CooldownMovement, WarmupMovement } from "../plans/types.ts";
 
 export const DB_NAME = "fitness-trainer";
 export const DB_VERSION = 1;
@@ -372,6 +373,9 @@ export interface WorkoutLogRecord {
   counts_as_training?: boolean;
   /** Muscle groups the plan meant to train hard. */
   planned_hard_groups?: CoverageGroup[];
+  /** The session's own warm-up and cool-down, with what was done or skipped. */
+  warmup_movements?: WarmupMovement[];
+  cooldown_movements?: CooldownMovement[];
 }
 
 export interface LoggedMovementRecord {

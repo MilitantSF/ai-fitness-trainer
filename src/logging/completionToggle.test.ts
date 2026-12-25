@@ -6,12 +6,14 @@ import { seedParametersAndProfile } from "../parameters/engine.ts";
 import {
   getSessionCardio,
   getSessionWarmup,
+  loadWorkoutSession,
   startWorkoutSession,
   toggleSessionCardioDone,
   toggleSessionWarmupDone
 } from "./logger.ts";
 import type { WorkoutPlanPayload } from "../plans/types.ts";
 import { renderWorkoutView } from "../ui/workoutView.ts";
+import { showCard } from "../ui/workoutWheel.ts";
 import type { AppState } from "../ui/state.ts";
 
 function plan(): WorkoutPlanPayload {
@@ -72,50 +74,55 @@ describe("Warm-up and cardio completion toggle in place (review Item 1)", () => 
     const state = {
       db: d,
       activeSession: session,
-      workoutAccordion: { expandedMovementId: null, userCollapsed: false }
+      workoutWheel: { logId: null, key: null, selectorOpen: false }
     } as unknown as AppState;
-    return { d, session, state, logId: session.log.id! };
+    /** Renders one card from what is stored now, as after a tap or a reload. */
+    const card = async (key: string) => {
+      state.activeSession = await loadWorkoutSession(d, session.log.id!);
+      showCard(state.workoutWheel, state.activeSession, key);
+      return renderWorkoutView(state);
+    };
+    return { d, card, logId: session.log.id! };
   }
 
   it("warm-up: check → uncheck → re-check round-trips in logged_cardio", async () => {
-    const { d, state, logId } = await setup();
-    let html = await renderWorkoutView(state);
-    expect(html).toContain('aria-label="Mark Warm-up Done"');
-    expect(html).toMatch(/data-action="complete-warmup"[^>]*aria-pressed="false"/);
+    const { d, card, logId } = await setup();
+    let html = await card("w:0");
+    expect(html).toContain('<span>Mark Warm-up Done</span>');
 
     expect(await toggleSessionWarmupDone(d, logId)).toBe(true);
     expect((await d.getAll("logged_cardio")).filter((r) => r.kind === "warmup")).toHaveLength(1);
-    html = await renderWorkoutView(state);
-    expect(html).toContain('aria-label="Undo Warm-up Done"');
-    expect(html).toMatch(/data-action="complete-warmup"[^>]*aria-pressed="true"/);
-    expect(html).not.toMatch(/data-action="complete-warmup"[^>]*disabled/);
+    html = await card("w:0");
+    expect(html).toContain("Undo Warm-up Done");
+    expect(html).toContain("✓ Done");
+    expect(html).not.toMatch(/data-action="complete-phase-movement"[^>]*disabled/);
 
     expect(await toggleSessionWarmupDone(d, logId)).toBe(false);
     expect((await d.getAll("logged_cardio")).filter((r) => r.kind === "warmup")).toHaveLength(0);
     expect((await getSessionWarmup(d, logId)).done).toBe(false);
-    html = await renderWorkoutView(state);
-    expect(html).toContain('aria-label="Mark Warm-up Done"');
-    expect(html).not.toContain("✓ Warm-up done");
+    html = await card("w:0");
+    expect(html).toContain("Mark Warm-up Done");
+    expect(html).not.toContain("✓ Done");
 
     expect(await toggleSessionWarmupDone(d, logId)).toBe(true);
     expect((await d.getAll("logged_cardio")).filter((r) => r.kind === "warmup")).toHaveLength(1);
   });
 
   it("cardio: check → uncheck → re-check round-trips in logged_cardio", async () => {
-    const { d, state, logId } = await setup();
+    const { d, card, logId } = await setup();
     const cardio = await getSessionCardio(d, logId);
     expect(cardio.cardio).not.toBeNull();
 
     expect(await toggleSessionCardioDone(d, logId)).toBe(true);
     expect((await d.getAll("logged_cardio")).filter((r) => r.kind === "dedicated")).toHaveLength(1);
-    let html = await renderWorkoutView(state);
-    expect(html).toContain('aria-label="Undo Cardio Done"');
-    expect(html).toMatch(/data-action="complete-cardio"[^>]*aria-pressed="true"/);
+    let html = await card("cardio");
+    expect(html).toContain("Undo Cardio Done");
+    expect(html).toContain("✓ Done");
 
     expect(await toggleSessionCardioDone(d, logId)).toBe(false);
     expect((await d.getAll("logged_cardio")).filter((r) => r.kind === "dedicated")).toHaveLength(0);
-    html = await renderWorkoutView(state);
-    expect(html).toContain('aria-label="Mark Cardio Done"');
+    html = await card("cardio");
+    expect(html).toContain("Mark Cardio Done");
 
     expect(await toggleSessionCardioDone(d, logId)).toBe(true);
     const rows = (await d.getAll("logged_cardio")).filter((r) => r.kind === "dedicated");

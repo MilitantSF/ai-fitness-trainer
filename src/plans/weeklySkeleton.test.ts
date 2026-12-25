@@ -14,7 +14,7 @@ import {
 import { renderHomeView } from "../ui/homeView.ts";
 import type { AppState } from "../ui/state.ts";
 import { createRestTimerState } from "../ui/restTimer.ts";
-import { createWorkoutAccordionState } from "../ui/workoutAccordion.ts";
+import { createWheelState } from "../ui/workoutWheel.ts";
 
 // 2026-12-18 is a Friday; its Monday–Sunday week is 2026-12-14 .. 2026-12-20.
 const DAY = "2026-12-18";
@@ -60,7 +60,7 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     profileDraft: null,
     profileError: null,
     equipmentPresetMessage: null,
-    workoutAccordion: createWorkoutAccordionState(),
+    workoutWheel: createWheelState(),
     settingsSubmenu: "menu"
   } as unknown as AppState;
 }

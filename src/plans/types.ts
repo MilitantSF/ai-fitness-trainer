@@ -48,6 +48,28 @@ export interface PlannedWarmup {
   minutes: number;
 }
 
+/** One warm-up entry: a machine opener or a drill that fits the day. */
+export interface WarmupMovement {
+  name: string;
+  cue?: string | null;
+  /** "5 min", "10 per side". */
+  duration_or_reps: string;
+  equipment?: string | null;
+  /** The easy machine opener. It mirrors the plan's `warmup` and is logged as warm-up cardio. */
+  primer?: boolean;
+  done?: boolean;
+  skipped?: boolean;
+}
+
+/** One light, general stretch after the last lift. */
+export interface CooldownMovement {
+  name: string;
+  cue?: string | null;
+  duration_or_reps: string;
+  done?: boolean;
+  skipped?: boolean;
+}
+
 export interface WeeklySkeletonDay {
   weekday: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
   date: string;
@@ -83,6 +105,9 @@ export interface WorkoutPlanPayload {
   est_minutes: number;
   warmup: PlannedWarmup | null;
   cardio_session: PlannedCardio | null;
+  /** Missing on plans saved before the 3-phase workout; filled in when the session starts. */
+  warmup_movements?: WarmupMovement[];
+  cooldown_movements?: CooldownMovement[];
   exercises: PlannedExercise[];
   grok_summary: string;
   weekly_skeleton?: WeeklySkeletonDay[];

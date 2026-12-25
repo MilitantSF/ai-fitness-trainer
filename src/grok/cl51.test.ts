@@ -18,7 +18,7 @@ import { renderHomeView } from "../ui/homeView.ts";
 import { formatFriendlyDate } from "../ui/state.ts";
 import type { AppState } from "../ui/state.ts";
 import { createRestTimerState } from "../ui/restTimer.ts";
-import { createWorkoutAccordionState } from "../ui/workoutAccordion.ts";
+import { createWheelState } from "../ui/workoutWheel.ts";
 import type { WorkoutPlanPayload } from "../plans/types.ts";
 
 // 2026-12-19 is a Saturday; the default 3-day fixture split has Sat as a rest day.
@@ -68,7 +68,7 @@ async function makeState(db: FitnessDb, extra: Partial<AppState> = {}): Promise<
     profileDraft: null,
     profileError: null,
     equipmentPresetMessage: null,
-    workoutAccordion: createWorkoutAccordionState(),
+    workoutWheel: createWheelState(),
     settingsSubmenu: "menu",
     dayOverrideFormOpen: true,
     ...extra

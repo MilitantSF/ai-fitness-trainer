@@ -6,12 +6,14 @@ import { loadEquipmentPreset } from "../equipment/homeGymPreset.ts";
 import { getEffectiveParameters, seedParametersAndProfile } from "../parameters/engine.ts";
 import {
   getSessionWarmup,
+  loadWorkoutSession,
   markSessionWarmupDone,
   startWorkoutSession
 } from "../logging/logger.ts";
 import { applyFallbackWarmupOpener, assembleFallbackMenu } from "../plans/fallback.ts";
 import type { WorkoutPlanPayload } from "../plans/types.ts";
 import { renderWorkoutView } from "../ui/workoutView.ts";
+import { movementKey, showCard } from "../ui/workoutWheel.ts";
 import type { AppState } from "../ui/state.ts";
 import { renderPromptP2 } from "./prompt.ts";
 import { buildGrokRequestPayload, type GrokRequestPayload } from "./requestBuilder.ts";
@@ -231,7 +233,7 @@ describe("CL-58 required initial warm-up opener on major workout days", () => {
     expect(tooLong.blockingErrors.some((e) => e.rule === "V28a")).toBe(true);
   });
 
-  it("active workout shows the warm-up opener above Exercise 1, logs it as kind warmup, and labels warm-up sets", async () => {
+  it("active workout shows the warm-up opener as the first card, logs it as kind warmup, and labels warm-up sets", async () => {
     const d = await openSeeded();
     const plan = applyFallbackWarmupOpener(liftingPlan(40), settings("Rogue Echo Rower"));
     const session = await startWorkoutSession(d, { plan_id: null, date: "2026-12-19", kind: "fallback", plan });
@@ -242,13 +244,16 @@ describe("CL-58 required initial warm-up opener on major workout days", () => {
     const state = {
       db: d,
       activeSession: session,
-      workoutAccordion: { expandedMovementId: null, userCollapsed: false }
+      workoutWheel: { logId: null, key: null, selectorOpen: false }
     } as unknown as AppState;
+    const opener = await renderWorkoutView(state);
+    expect(opener).toContain("data-workout-warmup");
+    expect(opener).toContain("Rogue Echo Rower");
+    expect(opener).toContain("5 min");
+    expect(opener).toContain("Mark Warm-up Done");
+    expect(state.workoutWheel.key).toBe("w:0");
+    showCard(state.workoutWheel, session, movementKey(session.movements[0]!.movement.id));
     const html = await renderWorkoutView(state);
-    expect(html).toContain("data-workout-warmup");
-    expect(html).toContain("Rogue Echo Rower · 5 min");
-    expect(html).toContain("Mark Warm-up Done");
-    expect(html.indexOf("data-workout-warmup")).toBeLessThan(html.indexOf("Dumbbell Bench Press"));
     expect(html).toContain('data-set-type="warmup">Warm-up<');
     expect(html).toContain('data-set-type="working">Working<');
     expect(html).not.toContain(">warmup ·");
@@ -258,8 +263,11 @@ describe("CL-58 required initial warm-up opener on major workout days", () => {
     const rows = await d.getAll("logged_cardio");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ log_id: session.log.id, kind: "warmup", equipment_name: "Rogue Echo Rower", minutes: 5 });
+    state.activeSession = await loadWorkoutSession(d, session.log.id!);
+    showCard(state.workoutWheel, state.activeSession, "w:0");
     const after = await renderWorkoutView(state);
-    expect(after).toContain("✓ Warm-up done");
+    expect(after).toContain("✓ Done");
+    expect(after).toContain("Undo Warm-up Done");
     expect(after).not.toContain("Mark Warm-up Done");
   });
 });

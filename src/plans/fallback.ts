@@ -16,6 +16,7 @@ import {
   pickMovementForPattern
 } from "./fixtures.ts";
 import { inferMovementMeta, isMobilityMovement, movementMetaFromPlans, type MovementMeta } from "./movementMeta.ts";
+import { withSessionPhases } from "./phases.ts";
 import { workingSetsOf } from "./sets.ts";
 import { hardAndLightGroups } from "./trainingHistory.ts";
 import type { FallbackCandidate, PlannedExercise, PlannedSet, WeeklySkeletonDay, WorkoutPlanPayload } from "./types.ts";
@@ -701,7 +702,7 @@ export async function assembleFallbackMenu(
     loadsFor: (ex) => warmupLoads(matchOwnedEquipment(ex.equipment_used, activeEquipment), ex.load_basis, activeEquipment)
   };
   for (const c of results) {
-    c.plan = applyFallbackWarmupOpener(c.plan, warmupSettings);
+    c.plan = withSessionPhases(applyFallbackWarmupOpener(c.plan, warmupSettings), policy);
   }
 
   // Tier 5: Rest day with stretching list if nothing passed

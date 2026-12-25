@@ -18,8 +18,16 @@ import type {
 } from "../db/schema.ts";
 import { inferMovementMeta, isStretchOnlyPlan } from "../plans/movementMeta.ts";
 import { firstWorkingSet, workingSetsOf } from "../plans/sets.ts";
-import type { PlannedCardio, PlannedWarmup } from "../plans/types.ts";
-import type { PlannedExercise, WorkoutPlanPayload } from "../plans/types.ts";
+import { fillCooldown, hasSessionPhases, warmupPrimer, withSessionPhases } from "../plans/phases.ts";
+import type {
+  CooldownMovement,
+  PlannedCardio,
+  PlannedExercise,
+  PlannedWarmup,
+  WarmupMovement,
+  WorkoutPlanPayload
+} from "../plans/types.ts";
+import { buildInjuryPolicy } from "../injuries/policy.ts";
 
 export const PENDING_EXPORT_RESPONSE_KEY = "phase1_pending_workout_export";
 
@@ -33,8 +41,17 @@ export interface SessionWarmupState {
   logged: LoggedCardioRecord | null;
 }
 
+/** Everything around the lifts: the warm-up before them, the cardio finisher and the cool-down after. */
+export interface SessionPhases {
+  warmup: WarmupMovement[];
+  cardio: PlannedCardio | null;
+  cardioDone: boolean;
+  cooldown: CooldownMovement[];
+}
+
 export interface FullWorkoutSession {
   log: WorkoutLogRecord;
+  phases: SessionPhases;
   movements: Array<{
     movement: LoggedMovementRecord;
     sets: LoggedSetRecord[];
@@ -78,6 +95,10 @@ export async function startWorkoutSession(
 
   const now = input.now ?? new Date();
   const ts = formatIsoWithOffset(now);
+  // Fills in phases for plans saved by an older version, and drops anything a newer injury rules out.
+  const phased = input.plan
+    ? withSessionPhases(input.plan, buildInjuryPolicy(await db.getAll("injuries")))
+    : null;
 
   const log: WorkoutLogRecord = {
     client_uuid: clientUuid,
@@ -95,7 +116,9 @@ export async function startWorkoutSession(
           counts_as_training: !isStretchOnlyPlan(input.plan),
           planned_hard_groups: [...(input.plan.hard_groups ?? [])]
         }
-      : {})
+      : {}),
+    warmup_movements: phased?.warmup_movements ?? [],
+    cooldown_movements: phased?.cooldown_movements ?? []
   };
 
   const logId = Number(await db.add("workout_logs", log));
@@ -556,7 +579,60 @@ export async function loadWorkoutSession(
     });
   }
 
-  return { log, movements };
+  return { log, movements, phases: await loadSessionPhases(db, log) };
+}
+
+/**
+ * The session's warm-up, cardio finisher and cool-down with their saved progress. A session started
+ * before these lists existed gets its machine warm-up as one entry and a general cool-down.
+ */
+export async function loadSessionPhases(db: FitnessDb, log: WorkoutLogRecord): Promise<SessionPhases> {
+  const logId = log.id!;
+  const [{ warmup: opener, done: openerDone }, { cardio, done: cardioDone }] = await Promise.all([
+    getSessionWarmup(db, logId),
+    getSessionCardio(db, logId)
+  ]);
+  let warmup = log.warmup_movements;
+  let cooldown = log.cooldown_movements;
+  if (!warmup || !cooldown) {
+    const planRec = log.plan_id === null ? undefined : await db.get("workout_plans", log.plan_id);
+    const plan = planRec?.plan_json as WorkoutPlanPayload | undefined;
+    const wraps =
+      log.kind !== "unplanned" &&
+      (plan ? hasSessionPhases(plan, isStretchOnlyPlan(plan)) : log.counts_as_training !== false);
+    warmup ??= opener ? [warmupPrimer(opener)] : [];
+    cooldown ??= wraps ? fillCooldown([], buildInjuryPolicy(await db.getAll("injuries")).avoid) : [];
+  }
+  return {
+    // The opener is logged as warm-up cardio, so that row decides whether it is done.
+    warmup: warmup.map((m) => (m.primer ? { ...m, done: openerDone } : { ...m })),
+    cardio,
+    cardioDone,
+    cooldown: cooldown.map((m) => ({ ...m }))
+  };
+}
+
+/** Saves one warm-up or cool-down entry as done, skipped, or open again. */
+export async function setPhaseMovement(
+  db: FitnessDb,
+  logId: number,
+  phase: "warmup" | "cooldown",
+  index: number,
+  status: "done" | "skipped" | "open"
+): Promise<SessionPhases> {
+  const log = await db.get("workout_logs", logId);
+  if (!log) throw new Error(`Workout log #${logId} not found.`);
+  const phases = await loadSessionPhases(db, log);
+  const target = phases[phase][index];
+  if (!target) throw new Error("That movement is no longer in this workout.");
+  target.done = status === "done";
+  target.skipped = status === "skipped";
+  if (phase === "warmup" && phases.warmup[index]!.primer) {
+    if (status === "done") await markSessionWarmupDone(db, logId);
+    else await unmarkSessionWarmupDone(db, logId);
+  }
+  await db.put("workout_logs", { ...log, warmup_movements: phases.warmup, cooldown_movements: phases.cooldown });
+  return loadSessionPhases(db, (await db.get("workout_logs", logId))!);
 }
 
 /** Compares only working sets with the prescription; warm-up sets are lighter by design. */

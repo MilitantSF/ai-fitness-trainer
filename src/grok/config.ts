@@ -112,6 +112,15 @@ export interface GrokResponseProposal {
   reason: string;
 }
 
+export interface GrokResponseWarmupMovement {
+  name: string;
+  cue: string | null;
+  duration_or_reps: string;
+  equipment: string | null;
+}
+
+export type GrokResponseCooldownMovement = Omit<GrokResponseWarmupMovement, "equipment">;
+
 export interface GrokResponsePayload {
   schema_version: "resp-2";
   request_id: string;
@@ -136,6 +145,9 @@ export interface GrokResponsePayload {
   };
   cardio_session: GrokResponseCardio | null;
   warmup: GrokResponseWarmup | null;
+  /** Drills for today, after the `warmup` opener. Absent only in answers from an older version. */
+  warmup_movements?: GrokResponseWarmupMovement[];
+  cooldown_movements?: GrokResponseCooldownMovement[];
   weekly_coverage: GrokResponseCoverageRow[];
   cardio_note: string | null;
   day_count_proposal: GrokResponseProposal | null;
@@ -166,6 +178,41 @@ const WARMUP_SCHEMA = {
       }
     }
   ]
+};
+
+const NULLABLE_TEXT = { anyOf: [{ type: "null" }, { type: "string" }] };
+
+const WARMUP_MOVEMENTS_SCHEMA = {
+  type: "array",
+  description:
+    "Today's warm-up drills, in order, after the machine opener in warmup. 2 to 4 brief dynamic drills specific to today's muscles. Empty on rest, stretching and cardio-only days.",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["name", "cue", "duration_or_reps", "equipment"],
+    properties: {
+      name: { type: "string" },
+      cue: NULLABLE_TEXT,
+      duration_or_reps: { type: "string", description: 'Short amount such as "10 per side" or "45 sec".' },
+      equipment: NULLABLE_TEXT
+    }
+  }
+};
+
+const COOLDOWN_MOVEMENTS_SCHEMA = {
+  type: "array",
+  description:
+    "3 to 4 light, general stretches after the last lift, about 3 to 5 minutes in total. Empty on rest and stretching days.",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["name", "cue", "duration_or_reps"],
+    properties: {
+      name: { type: "string" },
+      cue: NULLABLE_TEXT,
+      duration_or_reps: { type: "string", description: 'Short amount such as "30 sec per side".' }
+    }
+  }
 };
 
 const CARDIO_SCHEMA = {
@@ -205,6 +252,8 @@ export const WORKOUT_V2_RESPONSE_SCHEMA = {
     "weekly_plan",
     "cardio_session",
     "warmup",
+    "warmup_movements",
+    "cooldown_movements",
     "weekly_coverage",
     "cardio_note",
     "day_count_proposal",
@@ -305,6 +354,8 @@ export const WORKOUT_V2_RESPONSE_SCHEMA = {
     },
     cardio_session: CARDIO_SCHEMA,
     warmup: WARMUP_SCHEMA,
+    warmup_movements: WARMUP_MOVEMENTS_SCHEMA,
+    cooldown_movements: COOLDOWN_MOVEMENTS_SCHEMA,
     weekly_coverage: {
       type: "array",
       description:

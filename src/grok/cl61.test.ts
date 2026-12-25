@@ -16,6 +16,7 @@ import {
 import { assembleFallbackMenu } from "../plans/fallback.ts";
 import { buildCalibrationWorkout, getOrCreateDailyFixturePlan } from "../plans/fixtures.ts";
 import { renderWorkoutView } from "../ui/workoutView.ts";
+import { movementKey } from "../ui/workoutWheel.ts";
 import type { AppState } from "../ui/state.ts";
 import { formatRpe, renderRpeOptions, toWholeRpe } from "../rpe.ts";
 import { renderPromptP2 } from "./prompt.ts";
@@ -144,10 +145,11 @@ describe("CL-61 whole-number integer RPE (1-10) everywhere", () => {
     const state = {
       db: d,
       activeSession: session,
-      workoutAccordion: { expandedMovementId: null, userCollapsed: false },
-      finishWorkoutOpen: true
+      workoutWheel: { logId: session.log.id, key: movementKey(session.movements[0]!.movement.id), selectorOpen: false }
     } as unknown as AppState;
-    const html = await renderWorkoutView(state);
+    const setsHtml = await renderWorkoutView(state);
+    state.workoutWheel.key = "finish";
+    const html = setsHtml + (await renderWorkoutView(state));
     expect(html).toContain("<select data-set-rpe=");
     expect(html).not.toMatch(/<input[^>]*data-set-rpe/);
     expect(html).not.toContain('step="0.5" min="1" max="10"');

@@ -1,4 +1,4 @@
-import type { WorkoutAccordionState } from "./workoutAccordion.ts";
+import type { WheelState } from "./workoutWheel.ts";
 import type { FitnessDb } from "../db/client.ts";
 import type { FallbackSlot } from "../db/enums.ts";
 import type { FullWorkoutSession } from "../logging/logger.ts";
@@ -94,8 +94,8 @@ export interface AppState {
   profileError: string | null;
   /** CL-22: inline confirmation shown after tapping "Load Home Gym Preset". */
   equipmentPresetMessage: string | null;
-  /** CL-23: which live-workout movement accordion is expanded. */
-  workoutAccordion: WorkoutAccordionState;
+  /** Which card of the live workout is on stage. */
+  workoutWheel: WheelState;
   /** CL-48: active Settings submenu ("menu" = Settings root list). */
   settingsSubmenu: SettingsSubmenu;
   /** Phase 2: weekly Hume Pod prompt dismissed for current app open only. */

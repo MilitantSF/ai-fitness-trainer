@@ -20,7 +20,7 @@ import { renderParametersView } from "./parametersView.ts";
 import { createRestTimerState } from "./restTimer.ts";
 import { renderSettingsView } from "./settingsView.ts";
 import type { AppState } from "./state.ts";
-import { createWorkoutAccordionState } from "./workoutAccordion.ts";
+import { createWheelState, movementKey, showCard } from "./workoutWheel.ts";
 import { renderRestTimerBar, renderWorkoutView, restRingOffset } from "./workoutView.ts";
 import { readStyles } from "../styles/readStyles.ts";
 
@@ -61,7 +61,7 @@ async function setup(day: string, patch: Partial<AppState> = {}): Promise<AppSta
     fallbackCandidates: [],
     expandedHistoryLogId: null,
     restTimer: createRestTimerState(),
-    workoutAccordion: createWorkoutAccordionState(),
+    workoutWheel: createWheelState(),
     settingsSubmenu: "menu",
     ...patch
   } as unknown as AppState;
@@ -241,6 +241,7 @@ describe("Phase 3.5 Active Workout", () => {
   it("moves exercise actions into a menu and opens the matching form", async () => {
     const state = await live();
     const id = state.activeSession!.movements[0]!.movement.id!;
+    showCard(state.workoutWheel, state.activeSession!, movementKey(id));
     const html = await renderWorkoutView(state);
     expect(menuActions(html, `movement-${id}`)).toEqual([
       "toggle-too-easy",
@@ -255,18 +256,21 @@ describe("Phase 3.5 Active Workout", () => {
     );
   });
 
-  it("shows slim progress, one dot and one labelled check button per set, and a quiet Stop Early", async () => {
+  it("shows progress for the phase, one check button per set on stage, and Stop Early on every card", async () => {
     const state = await live();
     const [first] = state.activeSession!.movements;
     await updateLoggedMovement(state.db, first!.movement.id!, { skipped: true });
     first!.movement.skipped = true;
+    const second = state.activeSession!.movements[1]!;
+    showCard(state.workoutWheel, state.activeSession!, movementKey(second.movement.id));
     const html = await renderWorkoutView(state);
-    const sets = state.activeSession!.movements.flatMap((m) => m.sets).length;
-    expect(html).toContain(`1 of ${state.activeSession!.movements.length} exercises done`);
+    const total = state.activeSession!.movements.length;
+    expect(html).toContain(`<span class="phase-count">1/${total}</span>`);
+    expect(html).toContain(`2 of ${total} ·`);
     expect(html).not.toContain("Live Workout Logging");
-    expect(html.match(/data-action="save-set"/g)).toHaveLength(sets);
-    expect(html.match(/<i class="/g)).toHaveLength(sets);
-    expect(html).toContain('class="link-btn" data-action="open-stop-early"');
+    expect(html.match(/data-action="save-set"/g)).toHaveLength(second.sets.length);
+    expect(html.match(/<i class="/g)).toHaveLength(total);
+    expect(menuActions(html, "workout")).toEqual(["wheel-go", "wheel-go", "open-stop-early"]);
     expect(html).not.toMatch(/optional\)/i);
   });
 

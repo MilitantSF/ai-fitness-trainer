@@ -20,6 +20,7 @@ import {
   type InjuryPolicy
 } from "../injuries/policy.ts";
 import { inferMovementMeta, isMobilityMovement } from "../plans/movementMeta.ts";
+import { drillHitsInjury } from "../plans/phases.ts";
 import { workingSetsOf } from "../plans/sets.ts";
 import { hardAndLightGroups } from "../plans/trainingHistory.ts";
 import type { GrokResponsePayload } from "./config.ts";
@@ -910,6 +911,22 @@ export function validateGrokResponse(
       exercises.some((ex) => !isCoreExtra(ex));
     if (isLiftingDay && !resp.warmup && !exercises.some((ex) => (ex.sets ?? []).some((s) => s.set_type === "warmup"))) {
       advise("V28b", "Lifting day has no warm-up: no cardio opener and no lighter warm-up sets.");
+    }
+    // V34: warm-up drills and cool-down stretches. Absent in answers from an older version.
+    const drills = Array.isArray(resp.warmup_movements) ? resp.warmup_movements : [];
+    const stretches = Array.isArray(resp.cooldown_movements) ? resp.cooldown_movements : [];
+    const banned = new Set((request.constraints.banned_body_areas ?? []).filter((a): a is BodyArea => isEnumValue(BODY_AREAS, a)));
+    for (const m of [...drills, ...stretches]) {
+      if (!String(m?.name ?? "").trim() || !String(m?.duration_or_reps ?? "").trim()) {
+        block("V34", "Every warm-up and cool-down movement needs a name and a duration or reps.");
+      } else if (drillHitsInjury(m.name, banned)) {
+        block("V34", `"${m.name}" loads an area the user has injured.`);
+      }
+    }
+    for (const m of drills) {
+      if (m?.equipment && !equipByNorm.has(normEquip(m.equipment))) {
+        block("V34", `Warm-up drill equipment "${m.equipment}" is not owned.`);
+      }
     }
     if (todayPlanDay) {
       if (!sameCardio(resp.cardio_session ?? null, todayPlanDay.cardio ?? null)) {

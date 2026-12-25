@@ -17,7 +17,7 @@ import { checkStoragePersistence } from "../../pwa/platform.ts";
 import { deleteSecret, getOrCreateEncryptionKey, getSecret, setSecret } from "../../secrets/store.ts";
 import { formatShortDate, parseLayout } from "../profileForm.ts";
 import type { AppState } from "../state.ts";
-import { createWorkoutAccordionState } from "../workoutAccordion.ts";
+import { createWheelState } from "../workoutWheel.ts";
 import type { HandlerContext } from "./context.ts";
 
 export function wireSettingsHandlers(ctx: HandlerContext): void {
@@ -212,7 +212,7 @@ export function wireSettingsHandlers(ctx: HandlerContext): void {
         profileDraft: null,
         profileError: null,
         equipmentPresetMessage: null,
-    workoutAccordion: createWorkoutAccordionState(),
+    workoutWheel: createWheelState(),
         notifications: [],
         notificationPreview: null,
         notificationsOpen: false,

@@ -12,7 +12,17 @@
  */
 import { normalizeMovementKey } from "../catalog/catalog.ts";
 import { loadableWeight, warmupLoads } from "../equipment/loads.ts";
+import { BODY_AREAS, isEnumValue, type BodyArea } from "../db/enums.ts";
 import { buildWarmupSets } from "../plans/fallback.ts";
+import {
+  MAX_COOLDOWN_STRETCHES,
+  MAX_WARMUP_DRILLS,
+  drillHitsInjury,
+  fillCooldown,
+  fillWarmupDrills,
+  parsePhaseMovements
+} from "../plans/phases.ts";
+import { isMobilityMovement } from "../plans/movementMeta.ts";
 import { toWholeRpe } from "../rpe.ts";
 import type { GrokResponsePayload } from "./config.ts";
 import type { GrokRequestPayload } from "./requestBuilder.ts";
@@ -134,5 +144,62 @@ export function normalizeLiveResponseOrder(raw: unknown): { value: unknown; norm
   return {
     value: clone,
     normalizations: ["CL-57: reordered exercises so all main movements precede accessory movements (stable)."]
+  };
+}
+
+/**
+ * Makes today's warm-up and cool-down usable whatever Grok returned: malformed or repeated entries,
+ * equipment that is not owned, areas an injury rules out, and a second copy of the machine opener
+ * are dropped, and the app's own drills fill what is then missing. A plan is never rejected for its
+ * stretches.
+ */
+export function ensureSessionPhases(
+  raw: unknown,
+  request: Pick<GrokRequestPayload, "equipment" | "constraints">
+): { value: unknown; normalizations: string[] } {
+  const resp = raw as GrokResponsePayload | null;
+  if (!resp || typeof resp !== "object" || Array.isArray(resp) || !Array.isArray(resp.exercises)) {
+    return { value: raw, normalizations: [] };
+  }
+  const asked = Array.isArray(resp.warmup_movements) || Array.isArray(resp.cooldown_movements);
+  const stretchOnly = resp.day_kind === "rest" || resp.session_type === "rest" || resp.session_type === "recovery";
+  const lifts =
+    !stretchOnly &&
+    resp.day_kind === "training" &&
+    resp.exercises.some((ex) => !isMobilityMovement(String(ex?.movement_name ?? "")));
+  const cools = !stretchOnly && (lifts || Boolean(resp.cardio_session));
+  const avoid = new Set((request.constraints.banned_body_areas ?? []).filter((a): a is BodyArea => isEnumValue(BODY_AREAS, a)));
+  const owned = new Set(request.equipment.map((e) => normalizeMovementKey(e.name)));
+  const opener = resp.warmup ? normalizeMovementKey(String(resp.warmup.equipment_name ?? "")) : null;
+
+  const drills = !lifts
+    ? []
+    : fillWarmupDrills(
+        parsePhaseMovements(resp.warmup_movements)
+          .filter((m) => !drillHitsInjury(m.name, avoid))
+          .filter((m) => !m.equipment || owned.has(normalizeMovementKey(m.equipment)))
+          .filter((m) => opener === null || (normalizeMovementKey(m.equipment ?? "") !== opener && normalizeMovementKey(m.name) !== opener))
+          .slice(0, MAX_WARMUP_DRILLS),
+        resp.today_groups?.hard_groups ?? [],
+        avoid
+      );
+  const stretches = !cools
+    ? []
+    : fillCooldown(
+        parsePhaseMovements(resp.cooldown_movements)
+          .filter((m) => !drillHitsInjury(m.name, avoid))
+          .slice(0, MAX_COOLDOWN_STRETCHES),
+        avoid
+      );
+  const warmup_movements = drills.map(({ name, cue, duration_or_reps, equipment }) => ({
+    name, cue: cue ?? null, duration_or_reps, equipment: equipment ?? null
+  }));
+  const cooldown_movements = stretches.map(({ name, cue, duration_or_reps }) => ({ name, cue: cue ?? null, duration_or_reps }));
+  const changed =
+    JSON.stringify(warmup_movements) !== JSON.stringify(resp.warmup_movements ?? []) ||
+    JSON.stringify(cooldown_movements) !== JSON.stringify(resp.cooldown_movements ?? []);
+  return {
+    value: { ...resp, warmup_movements, cooldown_movements },
+    normalizations: asked && changed ? ["V34: cleaned today's warm-up drills and cool-down stretches."] : []
   };
 }

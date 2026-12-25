@@ -17,7 +17,7 @@ import { resolveHeightWheelSelection } from "./profileInteractions.ts";
 import { addTypedEquipment, saveGoalStep } from "../onboarding/service.ts";
 import type { AppState } from "./state.ts";
 import { createRestTimerState } from "./restTimer.ts";
-import { createWorkoutAccordionState } from "./workoutAccordion.ts";
+import { createWheelState } from "./workoutWheel.ts";
 
 describe("Profile step helpers (CL-10, CL-11, CL-12)", () => {
   it("converts between total inches and feet/inches", () => {
@@ -86,7 +86,7 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     profileDraft: null,
     profileError: null,
     equipmentPresetMessage: null,
-    workoutAccordion: createWorkoutAccordionState(),
+    workoutWheel: createWheelState(),
     settingsSubmenu: "menu"
   };
 }

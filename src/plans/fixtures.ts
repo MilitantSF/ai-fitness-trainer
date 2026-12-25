@@ -24,6 +24,7 @@ import {
   type InjuryPolicy
 } from "../injuries/policy.ts";
 import { isStretchOnlyPlan } from "./movementMeta.ts";
+import { withSessionPhases } from "./phases.ts";
 import { loadWeekSchedule } from "./schedule.ts";
 import type {
   PlannedExercise,
@@ -394,7 +395,11 @@ export async function buildCalibrationWorkout(
   db: FitnessDb,
   day: string
 ): Promise<WorkoutPlanPayload> {
-  const [equipment, goals] = await Promise.all([db.getAll("equipment"), db.getAll("goals")]);
+  const [equipment, goals, injuries] = await Promise.all([
+    db.getAll("equipment"),
+    db.getAll("goals"),
+    db.getAll("injuries")
+  ]);
   const caps = detectEquipmentCapabilities(equipment);
   const emptyProg = new Map<string, ProgressionStateRecord>();
   const emptyCal = new Map<string, CalibrationResultRecord>();
@@ -422,7 +427,7 @@ export async function buildCalibrationWorkout(
 
   const primaryGoal: GoalType = goals.find((g) => g.is_primary && g.active)?.goal_type ?? "strength";
 
-  return {
+  const plan: WorkoutPlanPayload = {
     source: "calibration",
     day,
     goal_type: primaryGoal,
@@ -439,6 +444,7 @@ export async function buildCalibrationWorkout(
     grok_summary:
       "Light submaximal calibration (RPE 6–7 cap) across push, pull, hinge, squat, and core to establish your starting loads."
   };
+  return withSessionPhases(plan, buildInjuryPolicy(injuries));
 }
 
 /** Offline movements per slot. Every pattern belongs to the slot's own name. */
@@ -526,6 +532,15 @@ export function applyInjuryPolicyToExercises(
 }
 
 async function buildFixturePayload(
+  db: FitnessDb,
+  day: string,
+  skeleton: WeeklySkeletonDay[]
+): Promise<WorkoutPlanPayload> {
+  const [plan, injuries] = await Promise.all([buildFixtureSession(db, day, skeleton), db.getAll("injuries")]);
+  return withSessionPhases(plan, buildInjuryPolicy(injuries));
+}
+
+async function buildFixtureSession(
   db: FitnessDb,
   day: string,
   skeleton: WeeklySkeletonDay[]

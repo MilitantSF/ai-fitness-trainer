@@ -45,7 +45,7 @@ import {
 import { installOverlayHandlers, syncOverlaysAfterRender } from "./ui/overlays.ts";
 import { syncPinnedOffsets } from "./ui/pinnedChrome.ts";
 import { dismissLaunchSplash } from "./pwa/splash.ts";
-import { createWorkoutAccordionState, resolveExpandedMovementId } from "./ui/workoutAccordion.ts";
+import { createWheelState, stageMovementId } from "./ui/workoutWheel.ts";
 
 async function bootstrap(): Promise<void> {
   const root = document.querySelector<HTMLDivElement>("#app");
@@ -124,7 +124,7 @@ async function bootstrap(): Promise<void> {
     profileDraft: null,
     profileError: null,
     equipmentPresetMessage: null,
-    workoutAccordion: createWorkoutAccordionState(),
+    workoutWheel: createWheelState(),
     settingsSubmenu: "menu"
   };
 
@@ -191,11 +191,10 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
 
   if (state.tab === "workout") {
     syncRestTimerToSession(state.restTimer, state.activeSession);
-    // CL-23: the expanded accordion movement drives the pre-loaded rest duration
-    // (never interrupting a running countdown).
-    const expandedId = resolveExpandedMovementId(state.workoutAccordion, state.activeSession);
-    if (state.activeSession && expandedId !== null) {
-      syncRestTimerToSession(state.restTimer, state.activeSession, { movementId: expandedId });
+    // The movement on stage sets the rest duration, never interrupting a running countdown.
+    const onStage = state.activeSession ? stageMovementId(state.workoutWheel, state.activeSession) : null;
+    if (onStage !== null) {
+      syncRestTimerToSession(state.restTimer, state.activeSession, { movementId: onStage });
     }
   }
 

@@ -26,7 +26,7 @@ import { renderSettingsView } from "../ui/settingsView.ts";
 import { defaultProfileDraft, renderSplitFields } from "../ui/profileForm.ts";
 import type { AppState } from "../ui/state.ts";
 import { createRestTimerState } from "../ui/restTimer.ts";
-import { createWorkoutAccordionState } from "../ui/workoutAccordion.ts";
+import { createWheelState } from "../ui/workoutWheel.ts";
 
 const MON = "2026-12-14";
 
@@ -73,7 +73,7 @@ async function makeState(db: FitnessDb, extra: Partial<AppState> = {}): Promise<
     profileDraft: null,
     profileError: null,
     equipmentPresetMessage: null,
-    workoutAccordion: createWorkoutAccordionState(),
+    workoutWheel: createWheelState(),
     settingsSubmenu: "menu",
     dayOverrideFormOpen: true,
     ...extra

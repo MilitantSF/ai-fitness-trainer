@@ -10,7 +10,7 @@ import { renderHistoryView, renderPrsView } from "./historyView.ts";
 import { renderWorkoutView } from "./workoutView.ts";
 import type { AppState } from "./state.ts";
 import { createRestTimerState } from "./restTimer.ts";
-import { createWorkoutAccordionState } from "./workoutAccordion.ts";
+import { createWheelState, movementKey, showCard } from "./workoutWheel.ts";
 import { readStyles } from "../styles/readStyles.ts";
 
 let db: FitnessDb | null = null;
@@ -59,7 +59,7 @@ async function makeState(): Promise<AppState> {
     profileDraft: null,
     profileError: null,
     equipmentPresetMessage: null,
-    workoutAccordion: createWorkoutAccordionState(),
+    workoutWheel: createWheelState(),
     settingsSubmenu: "menu"
   } as unknown as AppState;
 }
@@ -262,6 +262,7 @@ describe("CL-62 Active Workout PR pill", () => {
       "in_progress"
     );
     state.activeSession = await loadWorkoutSession(state.db, live);
+    showCard(state.workoutWheel, state.activeSession, movementKey(state.activeSession.movements[0]!.movement.id));
     const html = await renderWorkoutView(state);
     expect((html.match(/data-pr-badge/g) ?? []).length).toBe(1);
   });
@@ -275,7 +276,9 @@ describe("CL-62 Active Workout PR pill", () => {
       "in_progress"
     );
     state.activeSession = await loadWorkoutSession(state.db, live);
+    showCard(state.workoutWheel, state.activeSession, movementKey(state.activeSession.movements[0]!.movement.id));
     const html = await renderWorkoutView(state);
+    expect(html).toContain("data-set-load");
     expect(html).not.toContain("data-pr-badge");
   });
 });

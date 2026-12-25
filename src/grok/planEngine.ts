@@ -31,6 +31,7 @@ import { normalizeSplitDayCount, resolvePreferredSplit } from "../plans/splits.t
 import { loadTrainingHistory } from "../plans/trainingHistory.ts";
 import { getOrCreateDailyFixturePlan } from "../plans/fixtures.ts";
 import { applyFixtureStretchingSession } from "../plans/stretching.ts";
+import { warmupPrimer } from "../plans/phases.ts";
 import type { WeeklySkeletonDay, WorkoutPlanPayload } from "../plans/types.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { callGrokResponsesApi, type GrokErrorClass } from "./client.ts";
@@ -38,7 +39,7 @@ import type { GrokResponsePayload } from "./config.ts";
 import { renderPromptP2 } from "./prompt.ts";
 import { buildGrokRequestPayload, type GrokRequestPayload } from "./requestBuilder.ts";
 import { validateGrokResponse, type ValidationContext, type ValidationResult } from "./validators.ts";
-import { ensureOpeningWarmup, normalizeLiveResponseOrder, normalizeWholeNumberRpe } from "./normalize.ts";
+import { ensureOpeningWarmup, ensureSessionPhases, normalizeLiveResponseOrder, normalizeWholeNumberRpe } from "./normalize.ts";
 
 export interface DailyPlanResolution {
   planRecord: WorkoutPlanRecord;
@@ -88,6 +89,8 @@ function mapResponseToPlanPayload(
     hard_groups: resp.today_groups.hard_groups,
     est_minutes: resp.est_minutes,
     warmup: resp.warmup,
+    warmup_movements: [...(resp.warmup ? [warmupPrimer(resp.warmup)] : []), ...(resp.warmup_movements ?? [])],
+    cooldown_movements: resp.cooldown_movements ?? [],
     cardio_session: resp.cardio_session,
     exercises: resp.exercises.map((ex) => ({
       movement_name: ex.movement_name,
@@ -122,8 +125,14 @@ function normalizeAndValidate(
   const ordered = normalizeLiveResponseOrder(parsed);
   const whole = normalizeWholeNumberRpe(ordered.value);
   const warmed = ensureOpeningWarmup(whole.value, request);
-  const result = validateGrokResponse(warmed.value, request, context);
-  result.normalizations.unshift(...whole.normalizations, ...ordered.normalizations, ...warmed.normalizations);
+  const phased = ensureSessionPhases(warmed.value, request);
+  const result = validateGrokResponse(phased.value, request, context);
+  result.normalizations.unshift(
+    ...whole.normalizations,
+    ...ordered.normalizations,
+    ...warmed.normalizations,
+    ...phased.normalizations
+  );
   return result;
 }
 

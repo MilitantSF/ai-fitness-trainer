@@ -180,25 +180,26 @@ describe("CL-51 — rest-day UX and optional stretching sessions", () => {
     const fx = await getOrCreateDailyFixturePlan(d, SAT);
     expect(fx.payload.session_type).toBe("rest");
     expect(fx.payload.exercises).toHaveLength(0);
-    const html = await renderHomeView(await makeState(d));
+    const html = await renderHomeView({ ...(await makeState(d)), weekOpen: true, dayOverrideFormOpen: false });
     expect(html).toContain("Rest Day · ");
     expect(html).not.toContain("Fixture Mode");
     expect(html).not.toContain("Training Day ·");
-    expect(html).not.toContain("Start Today's Workout");
+    expect(html).not.toContain('data-action="start-today-workout"');
     expect(html).toContain('data-action="generate-stretching-session"');
-    expect(html).toContain("Generate Stretching Session");
+    expect(html).toContain("+ Stretch");
     expect(html).toContain('data-action="open-day-override"');
-    expect(html).toContain("up to 6 days a week");
+    const override = await renderHomeView({ ...(await makeState(d)), dayOverrideFormOpen: true });
+    expect(override).toContain("up to 6 days a week");
   });
 
   it("training day keeps Training Day badge and Start Today's Workout", async () => {
     const d = await openSeeded(MON);
     const fx = await getOrCreateDailyFixturePlan(d, MON);
     expect(fx.payload.exercises.length).toBeGreaterThan(0);
-    const html = await renderHomeView(await makeState(d));
+    const html = await renderHomeView({ ...(await makeState(d)), weekOpen: true, dayOverrideFormOpen: false });
     expect(html).toContain("Training Day · " + formatFriendlyDate(MON));
-    expect(html).toContain("Start Today's Workout");
-    expect(html).not.toContain("Generate Stretching Session");
+    expect(html.match(/data-action="start-today-workout"/g)).toHaveLength(2);
+    expect(html).not.toContain(`data-action="generate-stretching-session" data-date="${MON}"`);
   });
 
   it("fixture stretching session renders Mobility & Stretching badge and Start Stretching Session", async () => {
@@ -213,11 +214,11 @@ describe("CL-51 — rest-day UX and optional stretching sessions", () => {
     const again = await getOrCreateDailyFixturePlan(d, SAT);
     expect(again.payload.session_type).toBe("mobility");
 
-    const html = await renderHomeView(await makeState(d));
+    const html = await renderHomeView({ ...(await makeState(d)), weekOpen: true, dayOverrideFormOpen: false });
     expect(html).toContain("Mobility &amp; Stretching · " + formatFriendlyDate(SAT));
-    expect(html).toContain("Start Stretching Session");
-    expect(html).not.toContain("Start Today's Workout");
-    expect(html).not.toContain("Generate Stretching Session");
+    expect(html.match(/data-action="start-today-workout"/g)).toHaveLength(2);
+    expect(html).toContain("Optional stretching · ~20 min");
+    expect(html).not.toContain(`data-action="generate-stretching-session" data-date="${SAT}"`);
   });
 
   it("request builder flags stretching_session_requested and prompt requires real stretching movements", async () => {

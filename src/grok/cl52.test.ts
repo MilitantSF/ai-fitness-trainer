@@ -404,7 +404,8 @@ describe("CL-53 / CL-54 flags, coverage and target muscle focus", () => {
     expect(rows[0]!.title).toBe("Weekly muscle coverage");
     expect(rows[0]!.detail).toMatch(/^No planned work this week: (calves, core|core, calves)$/);
 
-    const html = await renderHomeView(await makeState(d));
+    expect(await renderHomeView(await makeState(d))).toContain('data-action="open-home-alerts"');
+    const html = await renderHomeView({ ...(await makeState(d)), homeSheet: "alerts", dayOverrideFormOpen: false });
     expect(html).toContain("Weekly muscle coverage");
     expect(html).toMatch(/No planned work this week: (calves, core|core, calves)/);
     expect(html).not.toContain(">V29b<");
@@ -416,7 +417,7 @@ describe("CL-53 / CL-54 flags, coverage and target muscle focus", () => {
     const d = await openSeeded("2026-12-15");
     await setSecret(d, "xai_api_key", "xai-test-key-123456");
     await setAppSetting(d, "app_mode", "live");
-    const rest = await renderHomeView(await makeState(d));
+    const rest = await renderHomeView({ ...(await makeState(d)), weekOpen: true, dayOverrideFormOpen: false });
     expect(rest).toContain("Rest Day");
     expect(rest).not.toContain('data-action="generate-live-plan"');
     expect(rest).toContain('data-action="generate-stretching-session"');
@@ -441,10 +442,10 @@ describe("CL-53 / CL-54 flags, coverage and target muscle focus", () => {
     const d = await openSeeded("2026-12-18");
     const profile = (await d.getAll("profile"))[0]!;
     await d.put("profile", { ...profile, available_days_per_week: 4, preferred_split: "ppl_4:cardio" });
-    const html = await renderHomeView(await makeState(d));
+    const html = await renderHomeView({ ...(await makeState(d)), weekOpen: true, dayOverrideFormOpen: false });
     expect(html).toContain("data-home-cardio");
     expect(html).toContain('data-action="start-today-workout"');
-    expect(html).not.toContain("generate-stretching-session");
+    expect(html).not.toContain('generate-stretching-session" data-date="2026-12-18"');
   });
 
   it("goal save keeps target muscles available to the skeleton", async () => {

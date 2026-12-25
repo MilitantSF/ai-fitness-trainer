@@ -199,6 +199,9 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
     }
   }
 
+  // Home's sheets belong to Home: leaving it closes them.
+  if (state.tab !== "home") Object.assign(state, { weekOpen: false, weekDraft: [], weekMessage: null, homeSheet: null });
+
   let contentHtml = "";
   switch (state.tab) {
     case "onboarding":

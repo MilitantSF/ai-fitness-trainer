@@ -30,6 +30,28 @@ async function rollUp(root: HTMLElement): Promise<void> {
   });
 }
 
+const PULL_OPEN_PX = 28;
+
+/** Pulling the strip down opens the week, like tapping it. */
+function wirePullDown(root: HTMLElement, open: () => void): void {
+  const strip = root.querySelector<HTMLElement>("[data-home-pinned]");
+  if (!strip) return;
+  let from: { x: number; y: number } | null = null;
+  strip.addEventListener("pointerdown", (ev) => {
+    from = { x: ev.clientX, y: ev.clientY };
+  });
+  strip.addEventListener("pointermove", (ev) => {
+    if (!from) return;
+    const dy = ev.clientY - from.y;
+    if (dy < PULL_OPEN_PX || dy < Math.abs(ev.clientX - from.x)) return;
+    from = null;
+    // The finger may still lift over today's tile, which must not start the workout.
+    strip.addEventListener("click", (click) => click.stopPropagation(), { capture: true });
+    open();
+  });
+  for (const end of ["pointerup", "pointercancel"]) strip.addEventListener(end, () => (from = null));
+}
+
 /** Slides the two traded sessions from their old rows to their new ones. */
 function slideTraded(root: HTMLElement, move: StagedMove, dragged: boolean): void {
   if (reducedMotion()) return;
@@ -59,7 +81,13 @@ export function wireWeekHandlers(ctx: HandlerContext): void {
     state.weekMessage = null;
   };
 
-  root.querySelector<HTMLButtonElement>('[data-action="open-week"]')?.addEventListener("click", () => {
+  root.querySelectorAll<HTMLButtonElement>('[data-action="open-week"]').forEach((el) => {
+    el.addEventListener("click", () => {
+      reset(true);
+      void render(root, state);
+    });
+  });
+  wirePullDown(root, () => {
     reset(true);
     void render(root, state);
   });

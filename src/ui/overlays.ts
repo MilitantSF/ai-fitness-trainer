@@ -4,7 +4,7 @@
  */
 const MENU_OPEN = "details[data-menu][open]";
 const openSections = new Set<string>();
-/** Most Home sheets are opened from the Today card menu, so focus returns there. */
+/** Most Home sheets are opened from the open week's menu, so focus returns there. */
 const SHEET_RETURN_MENU = "today";
 let visibleSheet: string | null = null;
 
@@ -125,6 +125,10 @@ export function syncOverlaysAfterRender(root: HTMLElement): void {
         ? '[data-action="open-notifications"]'
         : visibleSheet === "week"
           ? '[data-action="open-week"]'
+        : visibleSheet === "health"
+          ? '[data-action="open-health-sheet"]'
+        : visibleSheet === "alerts"
+          ? '[data-action="open-home-alerts"]'
         : `details[data-menu="${SHEET_RETURN_MENU}"] > summary`;
     root.querySelector<HTMLElement>(returnTo)?.focus({ preventScroll: true });
   }

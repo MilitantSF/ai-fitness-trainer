@@ -10,24 +10,49 @@ import { syncCachedFixtureSkeletonsToProfile } from "../../plans/fixtures.ts";
 import { applyFixtureStretchingSession } from "../../plans/stretching.ts";
 import type { WorkoutPlanPayload } from "../../plans/types.ts";
 import { parseHumeFormData } from "../humeView.ts";
+import { formatFriendlyDate } from "../state.ts";
 import type { HandlerContext } from "./context.ts";
 
 export function wireHomeHandlers(ctx: HandlerContext): void {
   const { root, state, render } = ctx;
   // Home actions
-  root.querySelector<HTMLButtonElement>('[data-action="start-today-workout"]')?.addEventListener("click", async (ev) => {
-    const planId = Number((ev.currentTarget as HTMLButtonElement).dataset.planId);
-    const planRec = await state.db.get("workout_plans", planId);
-    if (!planRec) return;
-    state.activeSession = await startWorkoutSession(state.db, {
-      plan_id: planId,
-      date: planRec.date,
-      kind: "prescribed",
-      plan: planRec.plan_json as WorkoutPlanPayload
+  // Today's tile and its row in the open week both start the workout.
+  let starting = false;
+  root.querySelectorAll<HTMLButtonElement>('[data-action="start-today-workout"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (starting) return;
+      starting = true;
+      const planId = Number(btn.dataset.planId);
+      const planRec = await state.db.get("workout_plans", planId);
+      if (!planRec) {
+        starting = false;
+        return;
+      }
+      state.activeSession = await startWorkoutSession(state.db, {
+        plan_id: planId,
+        date: planRec.date,
+        kind: "prescribed",
+        plan: planRec.plan_json as WorkoutPlanPayload
+      });
+      state.tab = "workout";
+      await render(root, state);
     });
-    state.tab = "workout";
-    await render(root, state);
   });
+
+  // Home widgets and the Before You Train row open a sheet instead of growing the page.
+  for (const [action, sheet] of [
+    ["open-health-sheet", "health"],
+    ["open-home-alerts", "alerts"],
+    ["close-home-sheet", null]
+  ] as const) {
+    root.querySelectorAll<HTMLElement>(`[data-action="${action}"]`).forEach((el) => {
+      el.addEventListener("click", () => {
+        state.homeSheet = sheet;
+        state.notificationsOpen = false;
+        void render(root, state);
+      });
+    });
+  }
 
   root.querySelector<HTMLButtonElement>('[data-action="start-unplanned-workout"]')?.addEventListener("click", async () => {
     const dayStatus = await getDayBoundaryStatus(state.db);
@@ -41,14 +66,16 @@ export function wireHomeHandlers(ctx: HandlerContext): void {
     await render(root, state);
   });
 
-  root.querySelector<HTMLButtonElement>('[data-action="open-fallback-menu"]')?.addEventListener("click", async () => {
-    const dayStatus = await getDayBoundaryStatus(state.db);
-    state.fallbackCandidates = await assembleFallbackMenu(state.db, {
-      day: dayStatus.currentTrainingDay,
-      slot: state.fallbackSlot
+  root.querySelectorAll<HTMLButtonElement>('[data-action="open-fallback-menu"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const dayStatus = await getDayBoundaryStatus(state.db);
+      state.fallbackCandidates = await assembleFallbackMenu(state.db, {
+        day: dayStatus.currentTrainingDay,
+        slot: state.fallbackSlot
+      });
+      state.fallbackMenuOpen = true;
+      await render(root, state);
     });
-    state.fallbackMenuOpen = true;
-    await render(root, state);
   });
 
   root.querySelectorAll<HTMLElement>('[data-action="close-fallback-menu"]').forEach((el) => {
@@ -227,32 +254,38 @@ export function wireHomePlanHandlers(ctx: HandlerContext): void {
   });
 
   // CL-51: optional on-demand stretching / mobility session on a rest day
-  root.querySelector<HTMLButtonElement>('[data-action="generate-stretching-session"]')?.addEventListener("click", async () => {
-    state.grokBusy = true;
-    await render(root, state);
-    try {
-      const dayStatus = await getDayBoundaryStatus(state.db);
-      const integrations = await loadIntegrationSettings(state.db);
-      if (integrations.app_mode === "live") {
-        const res = await generateLiveDailyPlan(state.db, dayStatus.currentTrainingDay, {
-          targetOverride: "stretching"
-        });
-        state.notice = res.usedFallback
-          ? {
-              type: "warn",
-              text: res.fallbackReason ?? "Live Grok stretching session unavailable; a local stretching session was loaded."
-            }
-          : { type: "ok", text: "Stretching and mobility session ready. It won't count as a training day." };
-      } else {
-        await applyFixtureStretchingSession(state.db, dayStatus.currentTrainingDay);
-        state.notice = { type: "ok", text: "Bodyweight stretching and mobility session ready. It won't count as a training day." };
+  root.querySelectorAll<HTMLButtonElement>('[data-action="generate-stretching-session"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (state.grokBusy) return;
+      state.grokBusy = true;
+      await render(root, state);
+      try {
+        const { currentTrainingDay } = await getDayBoundaryStatus(state.db);
+        const day = btn.dataset.date ?? currentTrainingDay;
+        const integrations = await loadIntegrationSettings(state.db);
+        if (day !== currentTrainingDay) {
+          // Grok only plans the current day, so a later rest day gets the local session.
+          await applyFixtureStretchingSession(state.db, day);
+          state.notice = { type: "ok", text: `Stretching added for ${formatFriendlyDate(day)}. It won't count as a training day.` };
+        } else if (integrations.app_mode === "live") {
+          const res = await generateLiveDailyPlan(state.db, day, { targetOverride: "stretching" });
+          state.notice = res.usedFallback
+            ? {
+                type: "warn",
+                text: res.fallbackReason ?? "Live Grok stretching session unavailable; a local stretching session was loaded."
+              }
+            : { type: "ok", text: "Stretching and mobility session ready. It won't count as a training day." };
+        } else {
+          await applyFixtureStretchingSession(state.db, day);
+          state.notice = { type: "ok", text: "Bodyweight stretching and mobility session ready. It won't count as a training day." };
+        }
+      } catch (err) {
+        state.notice = { type: "error", text: err instanceof Error ? err.message : "Failed to generate stretching session." };
+      } finally {
+        state.grokBusy = false;
       }
-    } catch (err) {
-      state.notice = { type: "error", text: err instanceof Error ? err.message : "Failed to generate stretching session." };
-    } finally {
-      state.grokBusy = false;
-    }
-    await render(root, state);
+      await render(root, state);
+    });
   });
 }
 

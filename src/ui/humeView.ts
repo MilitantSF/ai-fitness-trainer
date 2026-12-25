@@ -54,7 +54,11 @@ export function renderHumeSummaryMetrics(
   `;
 }
 
-export function renderHumeEntryForm(editing: HumeEntryWithSegments | null = null): string {
+/** In a sheet the form drops its own card, title and close button. */
+export function renderHumeEntryForm(
+  editing: HumeEntryWithSegments | null = null,
+  opts: { inSheet?: boolean } = {}
+): string {
   const e = editing?.entry ?? null;
   const segByName = new Map(editing?.segments.map((s) => [s.segment, s]) ?? []);
 
@@ -81,11 +85,15 @@ export function renderHumeEntryForm(editing: HumeEntryWithSegments | null = null
   }).join("\n");
 
   return [
-    `<form class="card" data-form="hume-entry" data-edit-id="${e?.id ?? ""}" style="border-color:var(--accent-line)">`,
-    '<div class="row-between">',
-    `<h3>${e ? "Edit Hume Pod Entry" : "Log Weekly Hume Pod"}</h3>`,
-    `<button type="button" class="icon-btn" data-action="close-hume-editor" aria-label="Close">${icon("close")}</button>`,
-    "</div>",
+    `<form${opts.inSheet ? "" : ' class="card" style="border-color:var(--accent-line)"'} data-form="hume-entry" data-edit-id="${e?.id ?? ""}">`,
+    ...(opts.inSheet
+      ? []
+      : [
+          '<div class="row-between">',
+          `<h3>${e ? "Edit Hume Pod Entry" : "Log Weekly Hume Pod"}</h3>`,
+          `<button type="button" class="icon-btn" data-action="close-hume-editor" aria-label="Close">${icon("close")}</button>`,
+          "</div>"
+        ]),
     "<p>Enter your 5 main body composition metrics. Segmental data is stored locally for history and trends.</p>",
     '<div class="form-grid" style="margin-top:8px">',
     `<label>Body Fat (%) *<input type="number" step="0.1" min="2" max="75" required name="body_fat_pct" value="${e ? e.body_fat_pct : ""}" placeholder="e.g. 16.5" /></label>`,

@@ -216,6 +216,7 @@ export function wireSettingsHandlers(ctx: HandlerContext): void {
         notifications: [],
         notificationPreview: null,
         notificationsOpen: false,
+        homeSheet: null,
         weekOpen: false,
         weekDraft: [],
         notice: { type: "ok", text: "All app data was cleared. You can start onboarding again from the beginning." }

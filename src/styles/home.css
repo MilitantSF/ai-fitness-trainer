@@ -1,11 +1,240 @@
-/* Home: today card, workout summary, trends and the strength gauge. */
+/* Home: health and strength widgets, their sheet, and today's plan list. */
 
-.hero-card {
-  border-color: rgb(92 207 255 / 0.2);
-  border-top-color: rgb(190 232 255 / 0.36);
-  background:
-  radial-gradient(120% 90% at 100% 0%, rgb(58 140 220 / 0.24) 0%, rgb(58 140 220 / 0) 62%),
-  linear-gradient(180deg, #15223d 0%, var(--surface) 100%);
+/* Everything fits, so Home does not scroll or bounce. ui/pinnedChrome.ts sets the class. */
+html.home-fits {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.home-dash {
+  display: grid;
+  gap: 12px;
+}
+
+.home-widget {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.widget-head,
+.health-row,
+.strength-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.widget-title {
+  color: var(--text-soft);
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+
+.widget-hint {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.sample-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 550;
+}
+
+.trend-label .sample-tag {
+  margin-left: 6px;
+}
+
+.health-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+
+.health-main b {
+  font-size: 2.3rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.health-main.tone-good {
+  color: #34d399;
+}
+
+.health-main.tone-fair {
+  color: var(--warn);
+}
+
+.health-main.tone-low {
+  color: var(--danger);
+}
+
+.health-widget .sparkline {
+  width: 126px;
+  height: 42px;
+}
+
+.health-sub {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.health-sub b {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.health-sub .icon {
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+}
+
+.strength-row b {
+  font-size: 1.9rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.strength-month {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  text-align: right;
+}
+
+.strength-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgb(148 180 230 / 0.13);
+}
+
+.strength-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #2f8fe0, #7fe3ff);
+  transform-origin: left;
+}
+
+.strength-areas {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.strength-areas > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 7px 9px;
+  border: 1px solid rgb(148 163 184 / 0.12);
+  border-radius: 12px;
+  background: rgb(15 23 42 / 0.7);
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.strength-areas b {
+  color: var(--text);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.alert-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 14px;
+  border: 1px solid var(--warn-line);
+  border-radius: 16px;
+  background: var(--warn-bg);
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.alert-row > .icon {
+  width: 100%;
+  height: auto;
+}
+
+.alert-row > .icon:first-child {
+  color: var(--warn);
+}
+
+.alert-row b {
+  margin-right: 5px;
+  color: var(--text);
+}
+
+/* Tall phones have room to spare, unless the Before You Train row takes it. */
+@media (min-height: 800px) {
+  .home-dash:not(:has(.alert-row)) .home-widget {
+    gap: 14px;
+    padding: 18px 16px;
+  }
+  .health-main b {
+    font-size: 2.6rem;
+  }
+  .health-widget .sparkline {
+    width: 150px;
+    height: 56px;
+  }
+  .strength-areas > span {
+    flex-direction: column;
+    gap: 1px;
+    padding: 9px 11px;
+  }
+  .strength-areas b {
+    font-size: 0.98rem;
+  }
+}
+
+/* Small phones keep the same content with tighter spacing, so Home still never scrolls. */
+@media (max-height: 740px) {
+  .home-dash {
+    gap: 8px;
+  }
+  .home-widget {
+    gap: 7px;
+    padding: 11px 14px;
+  }
+  .health-main b {
+    font-size: 1.9rem;
+  }
+  .health-widget .sparkline {
+    height: 34px;
+  }
 }
 
 .summary-list {
@@ -64,25 +293,7 @@
   border-top: 1px solid var(--border);
 }
 
-.hero-badge {
-  color: #a9dcff;
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
-.hero-title {
-  margin: 6px 0 6px !important;
-  font-size: 1.4rem !important;
-  line-height: 1.25;
-}
-
-.hero-caption {
-  margin: 10px 0 0 !important;
-  text-align: center;
-  font-size: 0.8rem !important;
-}
-
-/* Trends and gauge */
+/* Trends */
 .trend-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 84px 76px;
@@ -140,55 +351,25 @@
   font-size: 0.76rem !important;
 }
 
-.strength-card {
-  text-align: center;
+/* Both extra rows at once: the widgets give up a little height. */
+.home-pinned:has(.strip-cta) + .home-dash:has(.alert-row) {
+  gap: 8px;
 }
 
-.gauge-wrap {
-  position: relative;
-  width: min(230px, 78%);
-  margin: 6px auto 0;
+.home-pinned:has(.strip-cta) + .home-dash:has(.alert-row) .home-widget {
+  gap: 7px;
+  padding: 11px 14px;
 }
 
-.gauge {
-  display: block;
-  width: 100%;
-  overflow: visible;
+.home-pinned:has(.strip-cta) + .home-dash:has(.alert-row) .strength-areas > span {
+  flex-direction: row;
+  padding: 6px 9px;
 }
 
-.gauge-track,
-.gauge-fill {
-  fill: none;
-  stroke-width: 11;
-  stroke-linecap: round;
-}
-
-.gauge-track {
-  stroke: rgb(148 180 230 / 0.13);
-}
-
-.gauge-fill {
-  stroke: url(#gauge-gradient);
-  filter: drop-shadow(0 0 7px rgb(92 207 255 / 0.5));
-}
-
-.gauge-scale {
-  fill: var(--muted);
-  font-size: 9px;
-}
-
-.gauge-value {
-  position: absolute;
-  inset: auto 0 16%;
-  font-size: 2.15rem;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
-.gauge-value.is-empty {
-  color: var(--muted);
+@media (max-height: 740px) {
+  .home-pinned:has(.strip-cta) + .home-dash:has(.alert-row) .strength-bar {
+    display: none;
+  }
 }
 
 @media (max-width: 345px) {

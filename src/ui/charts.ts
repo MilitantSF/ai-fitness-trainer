@@ -64,7 +64,7 @@ export function trendDelta(series: NumericTrendSeries | null): number | null {
   return series.mean_7d - series.baseline.mean;
 }
 
-/** Top of the strength arc. The score has no fixed maximum, so this is a display choice only. */
+/** Top of the strength bar. The score has no fixed maximum, so this is a display choice only. */
 export const STRENGTH_GAUGE_MAX_PCT = 20;
 
 export function gaugeFill(scorePct: number | null): number {
@@ -74,22 +74,4 @@ export function gaugeFill(scorePct: number | null): number {
 
 export function strengthDirection(scorePct: number): "Gaining" | "Holding" | "Down" {
   return scorePct >= 0.5 ? "Gaining" : scorePct <= -0.5 ? "Down" : "Holding";
-}
-
-export function strengthGauge(scorePct: number | null): string {
-  const arc = "M14 92 A76 76 0 0 1 166 92";
-  const fill = gaugeFill(scorePct);
-  const text = scorePct === null ? "—" : `${scorePct > 0 ? "+" : ""}${scorePct}%`;
-  return `
-    <div class="gauge-wrap">
-      <svg class="gauge" viewBox="0 0 180 110" aria-hidden="true" data-strength-gauge="${Math.round(fill * 100)}">
-        <defs><linearGradient id="gauge-gradient" x1="0" x2="1"><stop offset="0" stop-color="#2f8fe0"/><stop offset="1" stop-color="#7fe3ff"/></linearGradient></defs>
-        <path class="gauge-track" d="${arc}"/>
-        ${fill > 0 ? `<path class="gauge-fill" d="${arc}" pathLength="100" stroke-dasharray="${Math.round(fill * 1000) / 10} 200"/>` : ""}
-        <text class="gauge-scale" x="14" y="109" text-anchor="middle">0%</text>
-        <text class="gauge-scale" x="166" y="109" text-anchor="middle">${STRENGTH_GAUGE_MAX_PCT}%</text>
-      </svg>
-      <div class="gauge-value ${scorePct === null ? "is-empty" : ""}" data-strength-score>${text}</div>
-    </div>
-  `;
 }

@@ -111,6 +111,10 @@ export interface AppState {
   dayOverrideFormOpen?: boolean;
   /** Phase 3.5: movement form opened from the exercise overflow menu. */
   movementForm?: { movementId: number; kind: "substitute" | "pain" } | null;
+  /** Home sheet opened from a widget or the Before You Train row. */
+  homeSheet?: "health" | "alerts" | null;
+  /** Completed dates already drawn on Home, so a new check animates once. */
+  seenDoneDates?: ReadonlySet<string>;
   /** The graphical week view is open below the Home calendar strip. */
   weekOpen?: boolean;
   /** Moves made in the open week view and not saved yet. */

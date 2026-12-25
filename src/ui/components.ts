@@ -85,14 +85,25 @@ export function noticeRow(n: NoticeOptions): string {
   `;
 }
 
-/** Floating Liquid Glass bottom sheet with a tap-to-dismiss scrim. `headActions` replaces the close button. */
-export function bottomSheet(opts: { id: string; title: string; closeAction: string; body: string; className?: string; headActions?: string }): string {
+/**
+ * Floating Liquid Glass bottom sheet with a tap-to-dismiss scrim. `headActions` replaces the close
+ * button and `heading` replaces the plain title.
+ */
+export function bottomSheet(opts: {
+  id: string;
+  title: string;
+  closeAction: string;
+  body: string;
+  className?: string;
+  headActions?: string;
+  heading?: string;
+}): string {
   return `
     <div class="sheet-layer${opts.className ? " " + opts.className : ""}" data-sheet="${opts.id}">
       <div class="sheet-scrim" data-action="${opts.closeAction}" aria-hidden="true"></div>
       <section class="sheet glass" role="dialog" aria-modal="true" aria-label="${escapeHtml(opts.title)}" tabindex="-1">
         <div class="sheet-head">
-          <h3>${escapeHtml(opts.title)}</h3>
+          ${opts.heading ?? `<h3>${escapeHtml(opts.title)}</h3>`}
           ${
             opts.headActions ??
             `<button type="button" class="icon-btn" data-action="${opts.closeAction}" data-sheet-close aria-label="Close">${icon("close")}</button>`

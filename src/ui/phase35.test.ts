@@ -11,7 +11,7 @@ import { finishWorkoutSession, startWorkoutSession, updateLoggedMovement } from 
 import { getEffectiveParameters, seedParametersAndProfile } from "../parameters/engine.ts";
 import { buildCalibrationWorkout } from "../plans/fixtures.ts";
 import { setSecret } from "../secrets/store.ts";
-import { deltaPill, gaugeFill, sparkline, strengthDirection, strengthGauge, trendDelta } from "./charts.ts";
+import { deltaPill, gaugeFill, sparkline, strengthDirection, trendDelta } from "./charts.ts";
 import { renderHistoryView, renderPrsView } from "./historyView.ts";
 import { renderHomeView } from "./homeView.ts";
 import { renderInjuriesView } from "./injuriesView.ts";
@@ -103,12 +103,8 @@ describe("Phase 3.5 charts", () => {
     expect(deltaPill(0.01, (d) => d.toFixed(1), "x")).toContain("delta flat");
   });
 
-  it("fills the strength arc on a 0-20% scale while showing the exact score", () => {
+  it("fills the strength bar on a 0-20% scale", () => {
     expect([null, -5, 0, 10, 20, 35].map(gaugeFill)).toEqual([0, 0, 0, 0.5, 1, 1]);
-    expect(strengthGauge(35.4)).toContain("+35.4%");
-    expect(strengthGauge(-3.2)).toContain("-3.2%");
-    expect(strengthGauge(-3.2)).not.toContain('class="gauge-fill"');
-    expect(strengthGauge(null)).toContain("—");
     expect([6.4, 0.2, -4].map(strengthDirection)).toEqual(["Gaining", "Holding", "Down"]);
   });
 
@@ -121,20 +117,19 @@ describe("Phase 3.5 charts", () => {
 });
 
 describe("Phase 3.5 Home", () => {
-  it("keeps every rest-day action reachable from the Today menu", async () => {
-    const html = await renderHomeView(await setup(SAT));
-    expect(menuActions(html, "today")).toEqual([
-      "open-fallback-menu",
-      "start-unplanned-workout",
-      "open-day-override",
-      "rollover-day"
-    ]);
+  it("keeps every rest-day action reachable from the open week", async () => {
+    const html = await renderHomeView(await setup(SAT, { weekOpen: true }));
+    expect(menuActions(html, "today")).toEqual(["open-fallback-menu", "rollover-day"]);
+    const foot = html.slice(html.indexOf('class="week-foot"'));
+    expect(foot).toContain('data-action="open-day-override"');
+    expect(foot).toContain('data-action="start-unplanned-workout"');
+    expect(html).toContain(`data-action="generate-stretching-session" data-date="${SAT}"`);
     expect(html).toContain("Rest Day · Sat, Dec 19");
     expect(html).toContain("Stretching won't count as a training day.");
   });
 
   it("adds the live plan action on training days in live mode and shows progress outside the menu", async () => {
-    const state = await setup(MON);
+    const state = await setup(MON, { weekOpen: true });
     await setAppSetting(state.db, "app_mode", "live");
     expect(menuActions(await renderHomeView(state), "today")[0]).toBe("generate-live-plan");
     state.grokBusy = true;
@@ -160,7 +155,7 @@ describe("Phase 3.5 Home", () => {
   it("moves Home notices out of the page into the Notification Center sheet", async () => {
     const state = await setup(MON, { pendingWorkoutExport: true, inProgressRolloverConfirm: true });
     const html = await renderHomeView(state);
-    // Collapsed by default: no inline Notices card, and the Today card is the first card on Home.
+    // Collapsed by default: no inline Notices card, and the calendar is the first thing on Home.
     expect(html).not.toContain("data-notices");
     expect(html).not.toContain('data-sheet="notifications"');
     expect(state.homeNoticeCount).toBeGreaterThan(3);
@@ -177,8 +172,8 @@ describe("Phase 3.5 Home", () => {
     for (const a of ["export-pending-backup", "rollover-day", "open-hume-editor", "open-integrations-from-home"])
       expect(sheet).toContain(`data-action="${a}"`);
     expect(sheet).toContain('id="home-hae-file-input"');
-    // The sheet is rendered after the Today card, so it never pushes it down.
-    expect(open.indexOf("data-today-card")).toBeLessThan(open.indexOf('data-sheet="notifications"'));
+    // The sheet is rendered after the widgets, so it never pushes them down.
+    expect(open.indexOf("data-home-dash")).toBeLessThan(open.indexOf('data-sheet="notifications"'));
   });
 
   it("reports zero pending notices on a quiet Home and never opens an empty sheet", async () => {
@@ -203,7 +198,7 @@ describe("Phase 3.5 Home", () => {
     expect(main).toContain('data-action="close-notifications"');
   });
 
-  it("renders real trend values, a sparkline per metric and Log Hume in the card menu", async () => {
+  it("renders real trend values, a sparkline per metric and Log Hume in the health sheet", async () => {
     const state = await setup(MON);
     for (const [back, lb] of [[20, 190], [15, 188], [2, 182], [0, 180]] as const) {
       await state.db.add("body_metrics", {
@@ -213,12 +208,21 @@ describe("Phase 3.5 Home", () => {
         source: "manual"
       } as never);
     }
-    const html = await renderHomeView(state);
+    const home = await renderHomeView(state);
+    expect(home.match(/data-sparkline/g)).toHaveLength(1);
+    expect(home.match(/data-strength-score/g)).toHaveLength(1);
+    state.homeSheet = "health";
+    const page = await renderHomeView(state);
+    const html = page.slice(page.indexOf('data-sheet="health"'));
+    expect(Array.from(html.matchAll(/data-trend="([a-z_]+)"/g)).map((m) => m[1])).toEqual([
+      "readiness", "weight", "body_fat", "sleep", "hrv", "resting_hr"
+    ]);
     expect(html.match(/data-sparkline/g)).toHaveLength(6);
     expect(html).toContain("181 lb");
     expect(html).toContain('aria-label="Down 4 lb against your baseline"');
-    expect(menuActions(html, "trends")).toEqual(["open-hume-editor"]);
-    expect(html.match(/data-strength-score/g)).toHaveLength(1);
+    // Weight has real readings, so only the other five carry sample values.
+    expect(html.match(/data-sample-data/g)).toHaveLength(5);
+    expect(html).toContain('data-action="open-hume-editor"');
   });
 });
 

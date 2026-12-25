@@ -290,50 +290,35 @@ export async function getLastMovementRecord(
   return completed[0] ?? null;
 }
 
+export interface StrengthScore {
+  scorePct: number | null;
+  qualifyingMovements: number;
+}
+
 /**
- * Computes the app-side Composite Strength Score (§2.6, §3.10, §4.3):
- * For each movement in movement_history with >= 2 completed inputs (and positive first_top_load),
- * computes (latest_top_load - first_top_load) / first_top_load * 100 and averages across
- * all qualifying movements. Returns null only when zero movements have >= 2 qualifying inputs.
+ * Composite Strength Score (§2.6, §3.10, §4.3) over the given history rows: for each movement with
+ * at least 2 completed loaded sessions, the change from its first top load to its latest, averaged
+ * across movements. Null when no movement qualifies.
  */
-export async function computeCompositeStrengthScore(
-  db: FitnessDb
-): Promise<{ scorePct: number | null; qualifyingMovements: number }> {
-  const all = await db.getAll("movement_history");
+export function strengthScoreOf(history: readonly MovementHistoryRecord[]): StrengthScore {
   const byKey = new Map<string, MovementHistoryRecord[]>();
-
-  for (const row of all) {
-    if (row.skipped) continue;
-    const hasCompleted =
-      Array.isArray(row.sets) && row.sets.some((s) => (s as CatalogSetEntry).completed);
-    if (!hasCompleted || row.top_load <= 0) continue;
-
-    const list = byKey.get(row.movement_key) ?? [];
-    list.push(row);
-    byKey.set(row.movement_key, list);
+  for (const row of history) {
+    if (row.skipped || row.top_load <= 0) continue;
+    if (!Array.isArray(row.sets) || !row.sets.some((s) => (s as CatalogSetEntry).completed)) continue;
+    byKey.set(row.movement_key, [...(byKey.get(row.movement_key) ?? []), row]);
   }
-
-  const pctChanges: number[] = [];
+  const changes: number[] = [];
   for (const rows of byKey.values()) {
     if (rows.length < 2) continue;
-    rows.sort((a, b) => {
-      if (a.date !== b.date) return a.date.localeCompare(b.date);
-      return (a.id ?? 0) - (b.id ?? 0);
-    });
+    rows.sort((a, b) => a.date.localeCompare(b.date) || (a.id ?? 0) - (b.id ?? 0));
     const first = rows[0]!.top_load;
-    const latest = rows[rows.length - 1]!.top_load;
-    if (first > 0) {
-      pctChanges.push(((latest - first) / first) * 100);
-    }
+    changes.push(((rows[rows.length - 1]!.top_load - first) / first) * 100);
   }
+  if (changes.length === 0) return { scorePct: null, qualifyingMovements: 0 };
+  const mean = changes.reduce((sum, v) => sum + v, 0) / changes.length;
+  return { scorePct: Math.round(mean * 10) / 10, qualifyingMovements: changes.length };
+}
 
-  if (pctChanges.length === 0) {
-    return { scorePct: null, qualifyingMovements: 0 };
-  }
-
-  const mean = pctChanges.reduce((sum, v) => sum + v, 0) / pctChanges.length;
-  return {
-    scorePct: Math.round(mean * 10) / 10,
-    qualifyingMovements: pctChanges.length
-  };
+export async function computeCompositeStrengthScore(db: FitnessDb): Promise<StrengthScore> {
+  return strengthScoreOf(await db.getAll("movement_history"));
 }

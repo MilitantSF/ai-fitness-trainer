@@ -1,4 +1,3 @@
-import { computeCompositeStrengthScore } from "../catalog/catalog.ts";
 import { FALLBACK_SLOTS } from "../db/enums.ts";
 import {
   BODY_AREA_LABELS,
@@ -6,12 +5,12 @@ import {
   getFlaggedInjuries
 } from "../injuries/injuries.ts";
 import { getDayBoundaryStatus } from "../logging/dayBoundary.ts";
-import { listCompletedWorkouts } from "../logging/logger.ts";
-import { isStretchOnlyPlan } from "../plans/movementMeta.ts";
 import { loadWeekSchedule } from "../plans/schedule.ts";
 import { loadWeekBoard } from "../plans/weekMoves.ts";
 import { isRestDayPayload, isStretchingSessionPayload } from "../plans/stretching.ts";
-import type { WorkoutPlanPayload } from "../plans/types.ts";
+import { HEALTH_METRICS, healthWidgetTrends, type HealthMetric, type HealthWidgetSeries } from "../services/healthWidgetStub.ts";
+import { loadStrengthSummary, type StrengthSummary } from "../services/strengthSummary.ts";
+import { loadPlannedStretchDates, loadWeekSummaries } from "../services/weekSummary.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import {
   getPendingProposal,
@@ -20,13 +19,13 @@ import {
   listPendingAdvisoryFlags
 } from "../grok/planEngine.ts";
 import { getLatestHumeEntry, shouldShowWeeklyHumePrompt } from "../data/hume.ts";
-import { computeSevenDayTrendsAndReadings, type NumericTrendSeries } from "../data/trends.ts";
+import { computeSevenDayTrendsAndReadings } from "../data/trends.ts";
 import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
-import { deltaPill, sparkline, strengthDirection, strengthGauge, trendDelta } from "./charts.ts";
-import { bottomSheet, injuryRatingStrip, overflowMenu, statusChip, type NoticeOptions } from "./components.ts";
+import { deltaPill, gaugeFill, sparkline, strengthDirection, trendDelta } from "./charts.ts";
+import { bottomSheet, injuryRatingStrip, type NoticeOptions } from "./components.ts";
 import { icon } from "./icons.ts";
 import { renderNotificationSheet } from "./notificationCenter.ts";
-import { renderCalendarStrip, renderWeekSheet } from "./weekView.ts";
+import { renderCalendarStrip, renderWeekSheet, type TodayAction, type WeekContext } from "./weekView.ts";
 import { escapeHtml, formatFriendlyDate, type AppState } from "./state.ts";
 
 /** "full body" / "safe_standard" → "Full Body" / "Safe Standard". */
@@ -93,19 +92,126 @@ function round1(n: number): number {
 }
 
 /** The open week with its staged moves. Moves that no longer fit the saved week are dropped. */
-async function renderOpenWeek(state: AppState, today: string): Promise<string> {
-  const load = () => loadWeekBoard(state.db, today, state.weekDraft);
+async function renderOpenWeek(
+  state: AppState,
+  ctx: WeekContext,
+  extras: Pick<Parameters<typeof renderWeekSheet>[2], "menu" | "extra">
+): Promise<string> {
+  const load = () => loadWeekBoard(state.db, ctx.today, state.weekDraft);
   const board = await load().catch((err: unknown) => {
     if (!state.weekDraft?.length) throw err;
     state.weekDraft = [];
     state.weekMessage = err instanceof Error ? err.message : "Your week changed. Please make those moves again.";
     return load();
   });
-  return renderWeekSheet(board, {
+  return renderWeekSheet(board, ctx, {
     busy: Boolean(state.grokBusy),
     message: state.weekMessage,
-    staged: state.weekDraft?.length ?? 0
+    staged: state.weekDraft?.length ?? 0,
+    ...extras
   });
+}
+
+const TREND_ROWS: Record<HealthMetric, { label: string; value: (v: number) => string; change: (abs: number) => string }> = {
+  readiness: { label: "Readiness", value: (v) => String(v), change: (d) => String(round1(d)) },
+  weight: { label: "Weight", value: (v) => `${v} lb`, change: (d) => `${round1(d)} lb` },
+  body_fat: { label: "Body Fat", value: (v) => `${v}%`, change: (d) => `${round1(d)} pt` },
+  sleep: { label: "Sleep", value: (v) => `${(v / 3600).toFixed(1)} h`, change: (d) => `${Math.round(d / 60)} min` },
+  hrv: { label: "HRV", value: (v) => `${v} ms`, change: (d) => `${round1(d)} ms` },
+  resting_hr: { label: "Resting HR", value: (v) => `${v} bpm`, change: (d) => `${round1(d)} bpm` }
+};
+
+/** The newest reading of the last 7 days. */
+function latestOf({ series }: HealthWidgetSeries): number | null {
+  return series?.daily.filter((v) => v !== null).at(-1) ?? null;
+}
+
+export function readinessStatus(score: number): { text: string; tone: "good" | "fair" | "low" } {
+  return score >= 85
+    ? { text: "Optimal", tone: "good" }
+    : score >= 70
+      ? { text: "Good", tone: "good" }
+      : score >= 60
+        ? { text: "Fair", tone: "fair" }
+        : { text: "Pay attention", tone: "low" };
+}
+
+function hoursMinutes(seconds: number): string {
+  const min = Math.round(seconds / 60);
+  return `${Math.floor(min / 60)}h ${min % 60}m`;
+}
+
+const SAMPLE_TAG = '<span class="sample-tag" data-sample-data>Sample data</span>';
+
+function healthWidget(health: Record<HealthMetric, HealthWidgetSeries>): string {
+  const readiness = latestOf(health.readiness);
+  const sleep = latestOf(health.sleep);
+  const hrv = latestOf(health.hrv);
+  const status = readiness === null ? null : readinessStatus(readiness);
+  const sample = health.readiness.sample || health.sleep.sample || health.hrv.sample;
+  return `
+    <button type="button" class="card home-widget health-widget" data-action="open-health-sheet" data-trends aria-haspopup="dialog">
+      <span class="widget-head"><span class="widget-title">Readiness &amp; Recovery</span>${sample ? SAMPLE_TAG : '<span class="widget-hint">7 days</span>'}</span>
+      <span class="health-row">
+        <span class="health-main tone-${status?.tone ?? "none"}"><b data-readiness>${readiness ?? "—"}</b><span>${status?.text ?? "No reading yet"}</span></span>
+        ${sparkline(health.readiness.series?.daily ?? Array<null>(7).fill(null), "Readiness")}
+      </span>
+      <span class="health-sub"><span>Sleep <b>${sleep === null ? "—" : hoursMinutes(sleep)}</b></span><span>HRV <b>${hrv === null ? "—" : `${hrv} ms`}</b></span>${icon("chevron")}</span>
+    </button>
+  `;
+}
+
+function healthSheet(health: Record<HealthMetric, HealthWidgetSeries>, latestHume: string): string {
+  const compared = HEALTH_METRICS.some((m) => trendDelta(health[m].series) !== null);
+  return bottomSheet({
+    id: "health",
+    title: "Health Trends",
+    closeAction: "close-home-sheet",
+    className: "health-layer",
+    body: `
+      <div class="trend-list">
+        ${HEALTH_METRICS.map((metric) => {
+          const { label, value, change } = TREND_ROWS[metric];
+          const { series, sample } = health[metric];
+          const delta = trendDelta(series);
+          return `
+          <div class="trend-row" data-trend="${metric}">
+            <div><span class="trend-label">${label}${sample ? SAMPLE_TAG : ""}</span><span class="trend-value">${
+              series?.mean_7d !== null && series?.mean_7d !== undefined ? value(series.mean_7d) : "—"
+            }</span></div>
+            ${sparkline(series?.daily ?? Array<null>(7).fill(null), label)}
+            ${delta === null ? '<span class="delta flat" aria-label="No baseline to compare yet">—</span>' : deltaPill(delta, change, "against your baseline")}
+          </div>`;
+        }).join("")}
+      </div>
+      <p class="trends-note">7-day averages${compared ? ", with change from your longer baseline" : ". Changes appear once you have more than a week of readings"}.</p>
+      ${latestHume}
+      <div class="btn-row"><button type="button" class="btn small" data-action="open-hume-editor">Log Hume</button></div>
+    `
+  });
+}
+
+const signedPct = (score: number | null): string => (score === null ? "—" : `${score > 0 ? "+" : ""}${score}%`);
+
+function strengthWidget(s: StrengthSummary): string {
+  const month =
+    s.monthDelta === null
+      ? ""
+      : deltaPill(s.monthDelta, (d) => `${round1(d)} pts`, "in the last 30 days") + '<span class="widget-hint">30 days</span>';
+  return `
+    <button type="button" class="card home-widget strength-widget" data-nav="prs" data-strength-card>
+      <span class="widget-head"><span class="widget-title">Composite Strength</span><span class="widget-hint">${
+        s.scorePct === null ? "" : `${strengthDirection(s.scorePct)} · ${s.qualifyingMovements} movement${s.qualifyingMovements === 1 ? "" : "s"}`
+      }</span></span>
+      <span class="strength-row"><b data-strength-score>${signedPct(s.scorePct)}</b><span class="strength-month">${
+        s.scorePct === null ? '<span class="widget-hint">Log a weighted movement twice to see your score</span>' : month
+      }</span></span>
+      <span class="strength-bar" aria-hidden="true"><span style="transform:scaleX(${Math.round(gaugeFill(s.scorePct) * 1000) / 1000})"></span></span>
+      <span class="strength-areas">${(["push", "pull", "legs"] as const)
+        .map((a) => `<span data-strength-area="${a}">${titleWords(a)} <b>${signedPct(s.areas[a])}</b></span>`)
+        .join("")}</span>
+    </button>
+  `;
 }
 
 export async function renderHomeView(state: AppState): Promise<string> {
@@ -116,8 +222,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
   );
   const [
     flaggedInjuries,
-    completedLogs,
-    strengthScore,
+    strength,
     painSuggestions,
     trendsBundle,
     humePrompt,
@@ -128,8 +233,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
     activeOverrides
   ] = await Promise.all([
     getFlaggedInjuries(state.db),
-    listCompletedWorkouts(state.db),
-    computeCompositeStrengthScore(state.db),
+    loadStrengthSummary(state.db, dayStatus.currentTrainingDay),
     findPainToInjurySuggestions(state.db),
     computeSevenDayTrendsAndReadings(state.db, dayStatus.currentTrainingDay),
     shouldShowWeeklyHumePrompt(state.db, Boolean(state.humePromptDismissedThisOpen)),
@@ -144,17 +248,15 @@ export async function renderHomeView(state: AppState): Promise<string> {
   // schedule, with the user's day overrides applied.
   const schedule = await loadWeekSchedule(state.db, dayStatus.currentTrainingDay);
   const skeleton = schedule.days;
-  const stretchPlanIds = new Set(
-    (await state.db.getAll("workout_plans"))
-      .filter((p) => isStretchOnlyPlan(p.plan_json as WorkoutPlanPayload | null))
-      .map((p) => p.id)
-  );
-  // An optional stretching session does not check off a training day.
-  const completedDates = new Set(
-    completedLogs
-      .filter((l) => !(l.counts_as_training === false || (l.plan_id !== null && stretchPlanIds.has(l.plan_id))))
-      .map((l) => l.date)
-  );
+  const weekDates = skeleton.map((d) => d.date);
+  const [summaries, stretchDates] = await Promise.all([
+    loadWeekSummaries(state.db, weekDates),
+    loadPlannedStretchDates(state.db, weekDates)
+  ]);
+  // A check pops in once, on the first Home render after that day was completed.
+  const seen = state.seenDoneDates;
+  const freshDates = new Set(seen ? [...summaries.keys()].filter((d) => !seen.has(d)) : []);
+  state.seenDoneDates = new Set(summaries.keys());
 
   // Phase 3.5: every Home notice becomes one compact row in a single Notices card.
   const notices: NoticeOptions[] = [];
@@ -200,7 +302,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
   const preWorkoutInjuryCard =
     flaggedInjuries.length > 0
       ? `
-      <div class="card">
+      <div class="card" data-injury-check>
         <h2>Pre-Workout Injury Check</h2>
         <p class="card-helper">1 = worst, 10 = recovered. 9 or 10 clears it.</p>
         ${flaggedInjuries
@@ -220,19 +322,6 @@ export async function renderHomeView(state: AppState): Promise<string> {
     `
       : "";
 
-  // Thin Monday–Sunday Calendar Strip (§4.7), pinned under the header. A tap expands the week.
-  const calendarStrip = renderCalendarStrip(
-    skeleton,
-    dayStatus.currentTrainingDay,
-    completedDates,
-    Boolean(state.weekOpen)
-  );
-  const weekSheet =
-    state.weekOpen && !state.fallbackMenuOpen && !state.dayOverrideFormOpen
-      ? await renderOpenWeek(state, dayStatus.currentTrainingDay)
-      : "";
-
-  // Dominant Today's Workout Card (§4.3 #1, §4.8)
   const hasInProgress = state.activeSession !== null;
 
   // CL-51: rest-day vs optional stretching/mobility vs normal training day.
@@ -332,8 +421,8 @@ export async function renderHomeView(state: AppState): Promise<string> {
   const advisoryFlagsHtml =
     flagRows.length > 0
       ? `
-      <details class="card fold" data-heads-up data-persist-open="heads-up">
-        <summary><span>Heads Up</span><span class="fold-count">${flagRows.length}</span></summary>
+      <section class="card" data-heads-up>
+        <h3>Heads Up</h3>
         <p>Advisory notes from your guardrails. They never block your workout and are shared with Grok on the next call.</p>
         <div class="list-stack">
           ${flagRows
@@ -355,7 +444,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
             ? `<div class="btn-row"><button type="button" class="btn small" data-action="ack-all-advisory-flags">Acknowledge All</button></div>`
             : ""
         }
-      </details>
+      </section>
     `
       : "";
 
@@ -474,93 +563,41 @@ export async function renderHomeView(state: AppState): Promise<string> {
   state.homeNoticeCount = notices.length;
   const notificationSheet =
     state.fallbackMenuOpen || state.dayOverrideFormOpen ? "" : renderNotificationSheet(state, notices);
-  const humeEditorHtml = state.humeEditorOpen ? renderHumeEntryForm(null) : "";
 
-  // Phase 2 / 3.5: 7-day trends with sparklines from the stored daily values
-  const t = trendsBundle.trends_7d;
-  const trendRows: Array<[string, NumericTrendSeries | null, (v: number) => string, (abs: number) => string]> = [
-    ["Weight", t.weight, (v) => `${v} lb`, (d) => `${round1(d)} lb`],
-    ["Body Fat", t.body_fat, (v) => `${v}%`, (d) => `${round1(d)} pt`],
-    ["Sleep", t.sleep, (v) => `${(v / 3600).toFixed(1)} h`, (d) => `${Math.round(d / 60)} min`],
-    ["HRV", t.hrv, (v) => `${v} ms`, (d) => `${round1(d)} ms`],
-    ["Resting HR", t.resting_hr, (v) => `${v} bpm`, (d) => `${round1(d)} bpm`],
-    ["Readiness", t.readiness, (v) => String(v), (d) => String(round1(d))]
-  ];
-  const hasDelta = trendRows.some(([, series]) => trendDelta(series) !== null);
-  const trendsCard = `
-    <section class="card" data-trends>
-      <div class="card-head centered">
-        <h3>7-Day Trends</h3>
-        ${overflowMenu("trends", "7-Day Trends options", [{ label: "Log Hume", action: "open-hume-editor" }])}
-      </div>
-      <div class="trend-list">
-        ${trendRows
-          .map(([label, series, value, change]) => {
-            const delta = trendDelta(series);
-            return `
-          <div class="trend-row">
-            <div><span class="trend-label">${label}</span><span class="trend-value">${
-              series?.mean_7d !== null && series?.mean_7d !== undefined ? value(series.mean_7d) : "—"
-            }</span></div>
-            ${sparkline(series?.daily ?? Array<null>(7).fill(null), label)}
-            ${delta === null ? '<span class="delta flat" aria-label="No baseline to compare yet">—</span>' : deltaPill(delta, change, "against your baseline")}
-          </div>`;
-          })
-          .join("")}
-      </div>
-      <p class="trends-note">7-day averages${hasDelta ? ", with change from your longer baseline" : ". Changes appear once you have more than a week of readings"}.</p>
-      ${
-        latestHume
-          ? `<details class="fold" data-persist-open="latest-hume"><summary>Latest Hume Pod</summary>${renderHumeSummaryMetrics(latestHume)}</details>`
-          : ""
-      }
-    </section>
-  `;
+  // The compact calendar is pinned under the header and launches the workout (§4.3 #1, §4.7).
+  const todayAction: TodayAction = hasInProgress
+    ? { kind: "resume" }
+    : isRestDay || summaries.has(dayStatus.currentTrainingDay) || planRecord.state === "completed" || planRecord.id === undefined
+      ? { kind: "open" }
+      : needsLiveGeneration && !isScheduledRest
+        ? { kind: "generate", busy: Boolean(state.grokBusy) }
+        : { kind: "start", planId: planRecord.id };
+  const weekCtx: WeekContext = {
+    today: dayStatus.currentTrainingDay,
+    summaries,
+    stretchDates,
+    todayAction,
+    freshDates,
+    todayPlan: isRestDay ? null : { lifts: payload.exercises.length, minutes: payload.est_minutes }
+  };
+  const cta = hasInProgress
+    ? '<div class="strip-cta"><button type="button" class="btn small primary" data-nav="workout">Resume Workout →</button></div>'
+    : state.grokBusy
+      ? '<div class="strip-cta busy-line" role="status">Building your live workout…</div>'
+      : todayAction.kind === "generate"
+        ? `<div class="strip-cta">
+            <button type="button" class="btn small primary" data-action="generate-live-plan">Generate Today's Workout</button>
+            <button type="button" class="btn small" data-action="open-fallback-menu">Other Options</button>
+          </div>`
+        : "";
+  const calendarStrip = renderCalendarStrip(skeleton, weekCtx, { open: Boolean(state.weekOpen), cta });
 
-  const score = strengthScore.scorePct;
-  const strengthCard = `
-    <section class="card hero-card strength-card" data-strength-card>
-      <h3>Composite Strength Score</h3>
-      ${strengthGauge(score)}
-      ${
-        score === null
-          ? '<p>Log at least 2 sessions of a weighted movement to see your score.</p>'
-          : `<div class="pill-row">
-              ${statusChip(strengthDirection(score), score >= 0.5 ? "ok" : "muted")}
-              ${statusChip(`${strengthScore.qualifyingMovements} movement${strengthScore.qualifyingMovements === 1 ? "" : "s"}`, "muted")}
-            </div>`
-      }
-    </section>
-  `;
-
-  const todayMenu = overflowMenu("today", "More options for today", [
-    ...(appMode === "live" && !hasInProgress && !isScheduledRest
-      ? [
-          {
-            label: needsLiveGeneration ? "Get Live Workout" : "Refresh Live Plan",
-            action: "generate-live-plan",
-            disabled: Boolean(state.grokBusy)
-          }
-        ]
-      : []),
-    { label: "Other Workout Options", action: "open-fallback-menu" },
-    { label: "Log Unplanned Workout", action: "start-unplanned-workout" },
-    { label: "Day Override", action: "open-day-override" },
-    { label: "Start New Day", action: "rollover-day", data: { confirm: "0" }, tag: "Testing" }
-  ]);
-
-  return `
-    ${calendarStrip}
-    ${humeEditorHtml}
-
-    <section class="card hero-card" data-today-card>
-      <div class="card-head">
-        <span class="hero-badge">${heroBadge} · ${escapeHtml(formatFriendlyDate(dayStatus.currentTrainingDay))}${
-          isRestDay ? "" : ` · ${payload.est_minutes} min`
-        }</span>
-        ${todayMenu}
-      </div>
-      <h2 class="hero-title">${escapeHtml(payload.day_label)}</h2>
+  // Everything the old Today card listed, folded into the open week.
+  const todayPlan = `
+    <details class="week-plan" data-today-card data-persist-open="today-plan">
+      <summary>Today's Plan${icon("chevron")}</summary>
+      <p><strong>${escapeHtml(payload.day_label)}</strong></p>
+      <p>${heroBadge} · ${escapeHtml(formatFriendlyDate(dayStatus.currentTrainingDay))}${isRestDay ? "" : ` · ${payload.est_minutes} min`}</p>
       <p>${escapeHtml(payload.grok_summary)}</p>
       ${
         payload.warmup
@@ -575,30 +612,71 @@ export async function renderHomeView(state: AppState): Promise<string> {
           : ""
       }
       ${payload.exercises.length > 0 ? `<ul class="summary-list">${exerciseSummary}</ul>` : ""}
-      <div class="btn-row" style="margin-top:14px">
-        ${
-          hasInProgress
-            ? '<button class="btn primary big-cta" data-nav="workout">Resume Active Workout</button>'
-            : isRestDay
-              ? `<button class="btn primary big-cta" data-action="generate-stretching-session" ${state.grokBusy ? "disabled" : ""}>${
-                  state.grokBusy ? "Generating…" : "Generate Stretching Session"
-                }</button>`
-              : `<button class="btn primary big-cta" data-action="start-today-workout" data-plan-id="${planRecord.id}">${
-                  isStretchSession ? "Start Stretching Session" : "Start Today's Workout"
-                }</button>`
-        }
-      </div>
-      ${isRestDay && !hasInProgress ? '<p class="hero-caption">Stretching won\'t count as a training day.</p>' : ""}
-      ${state.grokBusy && !isRestDay ? '<div class="busy-line" role="status">Building your live workout…</div>' : ""}
-    </section>
+      ${isRestDay ? "<p>Stretching won't count as a training day.</p>" : ""}
+    </details>`;
 
-    ${proposalCardHtml}
-    ${advisoryFlagsHtml}
-    ${preWorkoutInjuryCard}
-    ${trendsCard}
-    ${strengthCard}
-    ${fallbackSheet}
-    ${dayOverrideSheet}
-    ${weekSheet || notificationSheet}
+  // Safety and schedule cards that need an answer share one slim row, so Home never scrolls.
+  const alerts = [
+    ...(flaggedInjuries.length > 0 ? ["Injury check"] : []),
+    ...(pendingProposal ? ["Schedule change"] : []),
+    ...(flagRows.length > 0 ? [`${flagRows.length} heads up`] : [])
+  ];
+  if (alerts.length === 0 && state.homeSheet === "alerts") state.homeSheet = null;
+  const alertRow =
+    alerts.length > 0
+      ? `<button type="button" class="alert-row" data-action="open-home-alerts" aria-haspopup="dialog">${icon("alert")}<span><b>Before You Train</b> ${alerts.join(" · ")}</span>${icon("chevron")}</button>`
+      : "";
+
+  const health = healthWidgetTrends(trendsBundle.trends_7d);
+  const latestHumeHtml = latestHume
+    ? `<details class="fold" data-persist-open="latest-hume"><summary>Latest Hume Pod</summary>${renderHumeSummaryMetrics(latestHume)}</details>`
+    : "";
+
+  const todayMenu = [
+    ...(appMode === "live" && !hasInProgress && !isScheduledRest
+      ? [
+          {
+            label: needsLiveGeneration ? "Get Live Workout" : "Refresh Live Plan",
+            action: "generate-live-plan",
+            disabled: Boolean(state.grokBusy)
+          }
+        ]
+      : []),
+    { label: "Other Workout Options", action: "open-fallback-menu" },
+    { label: "Start New Day", action: "rollover-day", data: { confirm: "0" }, tag: "Testing" }
+  ];
+
+  // One sheet at a time, most specific first.
+  const sheet =
+    fallbackSheet ||
+    dayOverrideSheet ||
+    (state.humeEditorOpen
+      ? bottomSheet({
+          id: "hume",
+          title: "Log Weekly Hume Pod",
+          closeAction: "close-hume-editor",
+          body: renderHumeEntryForm(null, { inSheet: true })
+        })
+      : "") ||
+    (state.homeSheet === "health" ? healthSheet(health, latestHumeHtml) : "") ||
+    (state.homeSheet === "alerts"
+      ? bottomSheet({
+          id: "alerts",
+          title: "Before You Train",
+          closeAction: "close-home-sheet",
+          body: `${preWorkoutInjuryCard}${proposalCardHtml}${advisoryFlagsHtml}`
+        })
+      : "") ||
+    (state.weekOpen ? await renderOpenWeek(state, weekCtx, { menu: todayMenu, extra: todayPlan }) : "") ||
+    notificationSheet;
+
+  return `
+    ${calendarStrip}
+    <div class="home-dash" data-home-dash>
+      ${alertRow}
+      ${healthWidget(health)}
+      ${strengthWidget(strength)}
+    </div>
+    ${sheet}
   `;
 }

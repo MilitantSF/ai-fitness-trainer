@@ -21,7 +21,7 @@ import { finishWorkoutSession, startWorkoutSession } from "../logging/logger.ts"
 import { saveSchedule } from "../onboarding/service.ts";
 import { seedParametersAndProfile } from "../parameters/engine.ts";
 import { renderSplitFields } from "../ui/profileForm.ts";
-import { moveWarning, renderCalendarStrip, renderWeekSheet, sessionLook } from "../ui/weekView.ts";
+import { moveWarning, renderCalendarStrip, renderWeekSheet, sessionLook, type WeekContext } from "../ui/weekView.ts";
 import { getOrCreateDailyFixturePlan } from "./fixtures.ts";
 import { loadWeekSchedule, pendingScheduleChange } from "./schedule.ts";
 import { describeWeekChange } from "../ui/handlers/weekHandlers.ts";
@@ -49,6 +49,9 @@ async function setToday(day: string, extra: Record<string, unknown> = {}): Promi
 }
 const week = async (day: string) =>
   (await loadWeekSchedule(db, day)).days.filter((d) => d.day_kind !== "rest").map((d) => d.weekday + ":" + sessionLook(d).label);
+const weekContext = (today: string): WeekContext => ({
+  today, summaries: new Map(), stretchDates: new Set(), todayAction: { kind: "open" }
+});
 const request = async (day: string) => (await buildGrokRequestPayload(db, day, 1)).payload;
 
 /** A clean Grok answer that follows the request's week, unless a different week is given. */
@@ -280,9 +283,9 @@ describe("staging several moves", () => {
 
   it("shows a neutral close when clean, and save plus discard once a move is staged", async () => {
     await open(WED);
-    const clean = renderWeekSheet(await loadWeekBoard(db, WED), { busy: false });
+    const clean = renderWeekSheet(await loadWeekBoard(db, WED), weekContext(WED), { busy: false });
     expect(clean).not.toMatch(/save-week|discard-week|is-staged/);
-    const dirty = renderWeekSheet(await loadWeekBoard(db, WED, [{ from: WED, to: THU }]), { busy: false, staged: 1 });
+    const dirty = renderWeekSheet(await loadWeekBoard(db, WED, [{ from: WED, to: THU }]), weekContext(WED), { busy: false, staged: 1 });
     expect(dirty).toContain('class="icon-btn week-save" data-action="save-week"');
     expect(dirty).toContain('class="icon-btn week-discard" data-action="discard-week" data-sheet-close');
     expect(dirty.match(/ is-staged/g)).toHaveLength(2);
@@ -470,7 +473,7 @@ describe("header, strip and week view", () => {
   it("renders seven graphical cards with locks, grips and drop warnings", async () => {
     await open(WED);
     const board = await loadWeekBoard(db, WED);
-    const html = renderWeekSheet(board, { busy: false });
+    const html = renderWeekSheet(board, weekContext(board.today), { busy: false });
     expect(html.match(/data-week-day=/g)).toHaveLength(7);
     expect(html.match(/ data-draggable/g)).toHaveLength(2);
     expect(html.match(/ data-droppable/g)).toHaveLength(5);
@@ -478,9 +481,13 @@ describe("header, strip and week view", () => {
     expect(html).toContain("Move Anyway");
     expect(html).toContain('data-action="close-week"');
     // While a plan is being built nothing can move.
-    const busy = renderWeekSheet(board, { busy: true });
+    const busy = renderWeekSheet(board, weekContext(board.today), { busy: true });
     expect(busy).not.toMatch(/ data-draggable| data-droppable/);
-    const strip = renderCalendarStrip(board.days.map((d) => d.day), WED, new Set([MON]), false);
+    const strip = renderCalendarStrip(
+      board.days.map((d) => d.day),
+      { ...weekContext(WED), summaries: new Map([[MON, { kind: "training", sets: 12, volumeLb: 9000, minutes: 50, prs: [] }]]) },
+      { open: false }
+    );
     expect(strip).toContain('data-action="open-week"');
     expect(strip.match(/class="cal-day/g)).toHaveLength(7);
     expect(strip).toContain("cal-mark done");

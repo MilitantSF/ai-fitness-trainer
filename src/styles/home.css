@@ -1,0 +1,203 @@
+/* Home: today card, workout summary, trends and the strength gauge. */
+
+.hero-card {
+  border-color: rgb(92 207 255 / 0.2);
+  border-top-color: rgb(190 232 255 / 0.36);
+  background:
+  radial-gradient(120% 90% at 100% 0%, rgb(58 140 220 / 0.24) 0%, rgb(58 140 220 / 0) 62%),
+  linear-gradient(180deg, #15223d 0%, var(--surface) 100%);
+}
+
+.summary-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: 12px;
+}
+
+.summary-ex {
+  grid-column: 1 / -1;
+  display: grid;
+  /* Fallback for browsers without subgrid. */
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  column-gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+
+.summary-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.summary-sets,
+.summary-load {
+  text-align: right;
+  white-space: nowrap;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-sets {
+  color: var(--muted);
+}
+
+.summary-load {
+  font-weight: 600;
+}
+
+.summary-tag {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.injury-rate-block {
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.hero-badge {
+  color: #a9dcff;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.hero-title {
+  margin: 6px 0 6px !important;
+  font-size: 1.4rem !important;
+  line-height: 1.25;
+}
+
+.hero-caption {
+  margin: 10px 0 0 !important;
+  text-align: center;
+  font-size: 0.8rem !important;
+}
+
+/* Trends and gauge */
+.trend-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px 76px;
+  align-items: center;
+  gap: 10px;
+  min-height: 50px;
+  border-top: 1px solid var(--border);
+}
+
+.trend-row:first-child {
+  border-top: 0;
+}
+
+.trend-label {
+  display: block;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.trend-value {
+  font-size: 1rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.sparkline {
+  display: block;
+  width: 84px;
+  height: 28px;
+  overflow: visible;
+}
+
+.sparkline .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sparkline .area {
+  fill: rgb(92 207 255 / 0.1);
+}
+
+.sparkline .point {
+  fill: var(--accent);
+}
+
+.sparkline .missing {
+  fill: rgb(152 166 191 / 0.4);
+}
+
+.trends-note {
+  margin: 8px 0 0 !important;
+  font-size: 0.76rem !important;
+}
+
+.strength-card {
+  text-align: center;
+}
+
+.gauge-wrap {
+  position: relative;
+  width: min(230px, 78%);
+  margin: 6px auto 0;
+}
+
+.gauge {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.gauge-track,
+.gauge-fill {
+  fill: none;
+  stroke-width: 11;
+  stroke-linecap: round;
+}
+
+.gauge-track {
+  stroke: rgb(148 180 230 / 0.13);
+}
+
+.gauge-fill {
+  stroke: url(#gauge-gradient);
+  filter: drop-shadow(0 0 7px rgb(92 207 255 / 0.5));
+}
+
+.gauge-scale {
+  fill: var(--muted);
+  font-size: 9px;
+}
+
+.gauge-value {
+  position: absolute;
+  inset: auto 0 16%;
+  font-size: 2.15rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.gauge-value.is-empty {
+  color: var(--muted);
+}
+
+@media (max-width: 345px) {
+  .trend-row {
+    grid-template-columns: minmax(0, 1fr) 66px 70px;
+    gap: 7px;
+  }
+
+  .sparkline {
+    width: 66px;
+  }
+}

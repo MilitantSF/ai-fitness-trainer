@@ -1,0 +1,311 @@
+/* Form pieces shared by onboarding and Settings: height wheels, priority bricks, muscle chips and equipment. */
+
+.split-fields {
+  display: grid;
+  gap: 10px;
+  grid-column: 1 / -1;
+}
+
+.split-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* CL-10: feet + inches rolling wheel picker */
+.height-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.84rem;
+  color: var(--muted);
+  grid-column: 1 / -1;
+}
+
+.height-readout {
+  color: var(--accent);
+  font-weight: 700;
+  margin-left: 6px;
+}
+
+.height-wheels {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--field);
+}
+
+.wheel-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.wheel {
+  width: 100%;
+  height: 84px;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  outline: none;
+  position: relative;
+  z-index: 1;
+}
+
+.wheel::-webkit-scrollbar {
+  display: none;
+}
+
+.wheel:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+  border-radius: 8px;
+}
+
+.wheel-pad {
+  height: 28px;
+}
+
+.wheel-item {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  scroll-snap-align: center;
+  font-size: 0.95rem;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.wheel-item.selected {
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 1.12rem;
+}
+
+.wheel-caption {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.wheel-highlight {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: calc(4px + 28px);
+  height: 28px;
+  border-radius: 8px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+
+/* CL-15 to CL-17: draggable priority bricks */
+.priority-bricks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.priority-brick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+
+.priority-brick:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.priority-brick.dragging {
+  cursor: grabbing;
+  border-color: var(--accent);
+  background: #1d2734;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48), 0 0 0 1px var(--accent-soft);
+  will-change: transform;
+  opacity: 0.98;
+}
+
+.rank-badge {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 0.9rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.brick-text {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+}
+
+.brick-name {
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1.2rem;
+}
+
+.brick-desc {
+  color: #b6c2d1;
+  font-size: 0.86rem;
+}
+
+.brick-handle {
+  flex: 0 0 auto;
+  color: var(--muted);
+  letter-spacing: -2px;
+  font-size: 1rem;
+}
+
+.equipment-load-modes {
+  margin-top: 2px;
+}
+
+/* CL-39: optional target muscle groups chip selector (max 2) */
+.muscle-picker {
+  border: 0;
+  padding: 0;
+  margin: 12px 0 4px;
+}
+
+.muscle-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.muscle-picker legend {
+  padding: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.muscle-counter {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.muscle-helper {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.muscle-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.muscle-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+
+.muscle-chip input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.muscle-chip.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.muscle-chip.is-disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.muscle-chip:has(input:focus-visible) {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* CL-43 & CL-44: Add Equipment form & right-aligned Load Preset dropdown */
+.equip-form {
+  margin-bottom: 12px;
+}
+
+.equip-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: nowrap;
+  margin-top: 4px;
+}
+
+.preset-select {
+  min-height: 44px;
+  max-width: 58%;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align-last: center;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.preset-chip {
+  margin: 0 0 12px;
+  white-space: normal;
+}

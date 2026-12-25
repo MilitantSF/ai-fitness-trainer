@@ -22,6 +22,7 @@ import { renderSettingsView } from "./settingsView.ts";
 import type { AppState } from "./state.ts";
 import { createWorkoutAccordionState } from "./workoutAccordion.ts";
 import { renderRestTimerBar, renderWorkoutView, restRingOffset } from "./workoutView.ts";
+import { readStyles } from "../styles/readStyles.ts";
 
 const MON = "2026-12-14";
 const SAT = "2026-12-19";
@@ -385,7 +386,7 @@ describe("Phase 3.5 Settings and Onboarding", () => {
 });
 
 describe("Phase 3.5 shell rules", () => {
-  const css = read("../styles.css");
+  const css = readStyles();
   const main = ["../main.ts", ...handlerFiles()].map(read).join("\n");
 
   it("limits glass to the functional layer with solid and reduced-motion fallbacks", () => {

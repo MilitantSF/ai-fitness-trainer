@@ -26,6 +26,7 @@ import { getOrCreateDailyFixturePlan } from "./fixtures.ts";
 import { loadWeekSchedule, pendingScheduleChange } from "./schedule.ts";
 import { describeWeekChange } from "../ui/handlers/weekHandlers.ts";
 import { commitWeekMoves, loadWeekBoard, moveWorkoutDay, swapDays } from "./weekMoves.ts";
+import { readStyles } from "../styles/readStyles.ts";
 
 const [MON, TUE, WED, THU, FRI, SAT, SUN] = [14, 15, 16, 17, 18, 19, 20].map((n) => "2026-12-" + n) as [
   string, string, string, string, string, string, string
@@ -455,7 +456,7 @@ describe("Grok and the arranged week", () => {
 
 describe("header, strip and week view", () => {
   const main = readFileSync(new URL("../main.ts", import.meta.url), "utf8");
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const css = readStyles();
 
   it("fixes the header and the strip, clears the Dynamic Island, and drops the subtitle", () => {
     expect(main).not.toContain("right on your phone");

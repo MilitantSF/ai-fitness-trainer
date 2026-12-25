@@ -1,7 +1,7 @@
 /**
  * The header (and on Home the calendar strip) is fixed, so the page needs an offset of exactly
  * their height. That height changes with the onboarding progress bar, the rest timer, text size
- * and rotation, so it is measured rather than guessed. styles.css holds a first-paint estimate.
+ * and rotation, so it is measured rather than guessed. styles/tokens.css holds a first-paint estimate.
  */
 let observer: ResizeObserver | null = null;
 

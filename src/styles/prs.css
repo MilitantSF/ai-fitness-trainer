@@ -1,0 +1,126 @@
+/* PR Log tabs, rows, details and the inline PR pill. */
+
+.pr-tabs {
+  margin: 4px 0 10px;
+}
+
+.pr-tabs .seg-btn {
+  font-size: 0.84rem;
+}
+
+.pr-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.pr-item {
+  border-top: 1px solid var(--border);
+}
+
+.pr-item:first-child {
+  border-top: none;
+}
+
+.pr-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 2px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pr-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.pr-row-stat {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.pr-detail {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--field);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pr-detail-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+
+.pr-detail-label {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.pr-detail-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-detail-date {
+  color: var(--muted);
+  font-size: 0.76rem;
+  margin-left: 4px;
+}
+
+.pr-muted {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.pr-milestones {
+  margin-top: 3px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pr-milestone {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-pill {
+  display: inline-block;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--ok-bg);
+  border: 1px solid var(--ok-line);
+  vertical-align: middle;
+}

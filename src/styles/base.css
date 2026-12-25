@@ -1,0 +1,139 @@
+/* Resets, page shell, glass surface, icons, focus rings, launch splash and the portrait lock. */
+
+.glass {
+  background: var(--glass-tint);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  border-radius: var(--glass-radius);
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    inset 0 0 0 1px var(--glass-edge),
+    var(--glass-shadow);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app-shell {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: calc(var(--topbar-h) + var(--pinned-h) + 12px) 14px var(--nav-space);
+}
+
+html {
+  scroll-padding-top: calc(var(--topbar-h) + var(--pinned-h) + 12px);
+  /*
+   * iOS lays out a Home Screen app in a shorter viewport while the page is shorter than the screen,
+   * which lifts everything fixed to the bottom on short tabs. Making every page taller than that
+   * viewport keeps the bottom bar on one line. The extra height is 0 without a top safe area.
+   */
+  min-height: calc(100% + env(safe-area-inset-top));
+}
+
+/* CL-01: consistent vertical rhythm and action placement. */
+main > .card:last-child,
+main > form.card:last-child {
+  margin-bottom: 0;
+}
+
+details {
+  margin-top: 8px;
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.88rem;
+  padding: 6px 0;
+}
+
+/* CL-02: launch splash (critical rules are inlined in index.html so it paints before boot). */
+#launch-splash {
+  background: #0b0f14;
+}
+
+/* CL-49: Disable pinch-and-zoom & double-tap zoom while preserving vertical scroll & drag-to-reorder */
+html,
+body,
+button,
+a,
+input,
+select,
+textarea,
+label {
+  touch-action: manipulation;
+}
+
+/* CL-50: Portrait-only overlay on touch phones in landscape */
+.portrait-lock-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: var(--bg, #0b1020);
+  color: var(--text, #f8fafc);
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+}
+.portrait-lock-card {
+  max-width: 320px;
+  padding: 24px 20px;
+  border-radius: 16px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.25));
+  background: var(--surface, #111827);
+}
+.portrait-lock-brand {
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent, #38bdf8);
+  margin-bottom: 8px;
+}
+.portrait-lock-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin: 0 0 6px;
+}
+.portrait-lock-sub {
+  font-size: 0.9rem;
+  opacity: 0.8;
+  margin: 0;
+}
+
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .portrait-lock-overlay {
+    display: flex;
+  }
+}
+
+.icon {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+}
+
+:where(button, summary, [tabindex], a, label.btn):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Phase 3.5 P5: monospace stays in raw logs only. */
+code {
+  font-family: inherit;
+}

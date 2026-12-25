@@ -1,0 +1,126 @@
+/* Notice rows and empty states. Loads after overlays.css so sheet text rules do not win inside them. */
+
+.notice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-height: 48px;
+  padding: 6px 6px 6px 12px;
+  margin-bottom: 10px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.86rem;
+}
+
+.notice-row.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+}
+
+.notice-row.danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+}
+
+.notice-row.ok {
+  background: var(--ok-bg);
+  border-color: var(--ok-line);
+}
+
+.notice-row.info {
+  background: #101f38;
+  border-color: rgb(92 207 255 / 0.22);
+}
+
+.notice-icon {
+  width: 18px;
+  height: 18px;
+  margin-top: 9px;
+  color: var(--accent);
+}
+
+.notice-row.warn .notice-icon {
+  color: var(--warn);
+}
+
+.notice-row.danger .notice-icon {
+  color: var(--danger);
+}
+
+.notice-row.ok .notice-icon {
+  color: var(--ok);
+}
+
+.notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 0;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.notice-text summary {
+  padding: 0;
+  font-size: inherit;
+  list-style: none;
+}
+
+.notice-text summary::-webkit-details-marker {
+  display: none;
+}
+
+.notice-text p {
+  margin: 5px 0 0;
+  color: var(--text-soft);
+  font-size: 0.82rem;
+  font-weight: 400;
+}
+
+.notice-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.notice-actions .btn {
+  white-space: nowrap;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 20px 12px 16px;
+  text-align: center;
+}
+
+.empty-state p {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.brand-mark {
+  display: block;
+  border: 1px solid var(--card-edge);
+}
+
+.brand-mark-lg {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 6px;
+  border-radius: 18px;
+  box-shadow: 0 6px 26px rgb(92 207 255 / 0.16);
+}
+
+.brand-mark-sm {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+}

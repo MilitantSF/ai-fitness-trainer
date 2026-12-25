@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { installPinchZoomGuard, lockPortraitOrientation } from "./platform.ts";
+import { readStyles } from "../styles/readStyles.ts";
 
 describe("CL-49 & CL-50: Disable pinch-zoom and lock portrait orientation", () => {
   it("sets maximum-scale=1.0, user-scalable=no in index.html and touch-action: manipulation in styles.css (CL-49)", () => {
@@ -10,7 +11,7 @@ describe("CL-49 & CL-50: Disable pinch-zoom and lock portrait orientation", () =
     expect(html).toContain("user-scalable=no");
     expect(html).toContain("viewport-fit=cover");
 
-    const css = readFileSync(new URL("../../src/styles.css", import.meta.url), "utf8");
+    const css = readStyles();
     expect(css).toContain("touch-action: manipulation;");
   });
 
@@ -45,7 +46,7 @@ describe("CL-49 & CL-50: Disable pinch-zoom and lock portrait orientation", () =
     expect(html).toContain('id="portrait-lock-overlay"');
     expect(html).toContain("Please rotate your phone to portrait");
 
-    const css = readFileSync(new URL("../../src/styles.css", import.meta.url), "utf8");
+    const css = readStyles();
     expect(css).toContain("@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse)");
 
     const lockSpy = vi.fn().mockResolvedValue(undefined);

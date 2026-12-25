@@ -1,0 +1,177 @@
+/* Overflow menus and bottom sheets. */
+
+.sheet:focus-visible {
+  outline: none;
+}
+
+/* Overflow menu */
+.overflow-menu {
+  position: relative;
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.overflow-menu > summary {
+  list-style: none;
+  color: var(--text);
+  background: rgb(148 180 230 / 0.09);
+}
+
+.overflow-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.overflow-menu[open] > summary {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.menu-dots {
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.menu-panel {
+  --glass-tint: var(--glass-tint-strong);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 214px;
+  max-width: calc(100vw - 60px);
+  padding: 6px;
+  border-radius: 20px;
+  animation: menu-in 140ms ease-out;
+}
+
+.overflow-menu.opens-up .menu-panel {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:active,
+.menu-item:focus-visible {
+  background: var(--accent-soft);
+}
+
+.menu-item:disabled {
+  opacity: 0.45;
+}
+
+.menu-item.danger {
+  color: var(--danger);
+}
+
+.menu-tag {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* Bottom sheet */
+.sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.sheet-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(3 6 14 / 0.6);
+  cursor: pointer;
+}
+
+.sheet {
+  --glass-tint: var(--glass-tint-strong);
+  position: absolute;
+  left: max(8px, calc(50% - 280px));
+  right: max(8px, calc(50% - 280px));
+  bottom: calc(env(safe-area-inset-bottom) * 0.5 + 8px);
+  max-height: min(78vh, 640px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 16px 18px;
+  border-radius: 28px;
+}
+
+.sheet-head {
+  display: grid;
+  grid-template-columns: 40px 1fr 40px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.sheet-head h3 {
+  grid-column: 2;
+  margin: 0;
+  font-size: 1.05rem;
+  text-align: center;
+}
+
+.sheet p {
+  margin: 0 0 10px;
+  color: var(--text-soft);
+  font-size: 0.88rem;
+}
+
+.sheet .param-key {
+  color: var(--text-soft);
+}
+
+.sheet .list-row {
+  background: rgb(148 180 230 / 0.08);
+}
+
+.sheet-layer.is-entering .sheet {
+  animation: sheet-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.sheet-layer.is-entering .sheet-scrim {
+  animation: fade-in 200ms ease-out;
+}
+
+html.sheet-open {
+  overflow: hidden;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(40%);
+    opacity: 0;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}

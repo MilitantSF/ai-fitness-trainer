@@ -1,0 +1,68 @@
+/* Design tokens: colors, radii, fixed-bar heights, fonts and Liquid Glass. No other rules live here. */
+
+:root {
+  color-scheme: dark;
+  /* Phase 3.5: midnight-navy canvas with an ice-cyan accent. */
+  --bg: #070b16;
+  --surface: #0f172a;
+  --surface-top: #131d33;
+  --surface-2: #18233b;
+  --field: #0a1020;
+  --border: rgb(148 180 230 / 0.16);
+  --card-edge: rgb(255 255 255 / 0.09);
+  --card-specular: rgb(255 255 255 / 0.17);
+  --text: #f3f7fd;
+  --text-soft: #b7c3d8;
+  --muted: #98a6bf;
+  --accent: #5ccfff;
+  --accent-ink: #03202f;
+  --accent-soft: rgb(92 207 255 / 0.13);
+  --accent-line: rgb(92 207 255 / 0.4);
+  --accent-glow: rgb(92 207 255 / 0.32);
+  --warn: #fbbf4d;
+  --warn-bg: #2a2010;
+  --warn-line: rgb(251 191 77 / 0.36);
+  --danger: #ff8a8a;
+  --danger-bg: #2e141d;
+  --danger-line: rgb(255 138 138 / 0.36);
+  --ok: #5fe3b2;
+  --ok-bg: #0b2a2a;
+  --ok-line: rgb(95 227 178 / 0.32);
+  --radius: 20px;
+  --radius-inner: 14px;
+  --nav-space: calc(96px + env(safe-area-inset-bottom));
+  /* Heights of the fixed header and Home calendar strip. ui/pinnedChrome.ts sets the exact values. */
+  --topbar-pad: calc(env(safe-area-inset-top) + 26px);
+  --topbar-h: calc(var(--topbar-pad) + 64px);
+  --pinned-h: 0px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+
+  /* Liquid Glass Dark: functional layer only (nav, menus, sheets, rest timer, segmented tabs). */
+  --glass-tint: rgb(18 24 42 / 0.5);
+  --glass-tint-strong: rgb(17 24 43 / 0.84);
+  --glass-blur: 16px;
+  --glass-saturate: 160%;
+  --glass-edge: rgb(255 255 255 / 0.16);
+  --glass-specular: rgb(255 255 255 / 0.32);
+  --glass-shadow: 0 8px 28px rgb(0 0 0 / 0.34);
+  --glass-radius: 24px;
+}
+
+/* Solid fallback. prefers-contrast is included because iOS Safari exposes it more widely. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root {
+    --glass-tint: #141d33;
+    --glass-tint-strong: #141d33;
+    --glass-blur: 0px;
+    --glass-saturate: 100%;
+    --glass-edge: rgb(255 255 255 / 0.3);
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-tint: #141d33;
+    --glass-tint-strong: #141d33;
+  }
+}

@@ -1,0 +1,541 @@
+/* Pinned Home calendar strip and the draggable week view that expands from it. */
+
+.home-pinned {
+  position: fixed;
+  top: var(--topbar-h);
+  left: 0;
+  right: 0;
+  z-index: 29;
+  padding: 2px max(14px, calc(50% - 346px)) 5px;
+}
+
+.home-pinned.glass {
+  --glass-tint: var(--glass-tint-strong);
+  border-radius: 0;
+  box-shadow: inset 0 -1px 0 var(--card-edge);
+}
+
+/* The strip carries the edge on Home, so the header stays flush with it. */
+.app-shell:has(.home-pinned) .topbar::after {
+  display: none;
+}
+
+.strip-grabber {
+  display: block;
+  width: 34px;
+  height: 4px;
+  margin: 5px auto 0;
+  border-radius: 99px;
+  background: rgb(148 180 230 / 0.32);
+}
+
+.calendar-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 0 7px;
+  border-radius: 16px;
+  background: rgb(148 180 230 / 0.07);
+  border: 1px solid transparent;
+}
+
+.cal-day.today {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: 0 0 16px rgb(92 207 255 / 0.26);
+}
+
+.cal-wd {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.cal-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: rgb(152 166 191 / 0.55);
+}
+
+.cal-mark.dot {
+  color: var(--accent);
+}
+
+.cal-mark.done {
+  color: var(--accent);
+}
+
+.cal-mark .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.cal-mark.rest .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.cal-mark.dot::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px var(--accent-glow);
+}
+
+.cal-day.today .cal-wd {
+  color: var(--text);
+}
+
+/* ---------- Week view: expands from the pinned calendar strip ---------- */
+.week-layer .sheet {
+  top: calc(var(--topbar-h) - 4px);
+  bottom: auto;
+  max-height: calc(100dvh - var(--topbar-h) - env(safe-area-inset-bottom) * 0.5 - 6px);
+  padding: 6px 10px 12px;
+  transform-origin: top center;
+}
+
+/* Pulls down from the strip and rolls back up into it. Only clip-path, transform and opacity move. */
+.week-layer.is-entering .sheet {
+  animation: week-down 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.week-layer.is-entering .week-board {
+  animation: week-content-down 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.week-layer.is-closing {
+  pointer-events: none;
+}
+
+.week-layer.is-closing .sheet {
+  animation: week-up 300ms cubic-bezier(0.5, 0, 0.75, 0.4) both;
+}
+
+.week-layer.is-closing .week-board {
+  animation: week-content-up 300ms cubic-bezier(0.5, 0, 0.75, 0.4) both;
+}
+
+.week-layer.is-closing .sheet-scrim {
+  animation: fade-out 300ms ease-in both;
+}
+
+.week-layer.is-entering :is(.sheet, .week-board),
+.week-layer.is-closing :is(.sheet, .week-board) {
+  will-change: clip-path, transform, opacity;
+}
+
+@keyframes week-down {
+  from {
+    clip-path: inset(0 0 88% 0 round 28px);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  to {
+    clip-path: inset(0 0 0% 0 round 28px);
+  }
+}
+
+@keyframes week-content-down {
+  from {
+    transform: translateY(-34px);
+  }
+}
+
+@keyframes week-up {
+  from {
+    clip-path: inset(0 0 0% 0 round 28px);
+  }
+  70% {
+    opacity: 1;
+  }
+  to {
+    clip-path: inset(0 0 90% 0 round 28px);
+    opacity: 0;
+  }
+}
+
+@keyframes week-content-up {
+  to {
+    transform: translateY(-34px);
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Room for two buttons on the right, with the title still centered. */
+.week-layer .sheet-head {
+  grid-template-columns: 92px 1fr 92px;
+  margin-bottom: 0;
+}
+
+.week-actions {
+  grid-column: 3;
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.week-actions .icon-btn {
+  width: 44px;
+  height: 44px;
+}
+
+.week-save {
+  color: var(--ok);
+  background: rgb(95 227 178 / 0.16);
+  box-shadow: inset 0 0 0 1px var(--ok-line);
+}
+
+.week-discard {
+  color: var(--danger);
+  background: rgb(255 138 138 / 0.13);
+  box-shadow: inset 0 0 0 1px var(--danger-line);
+}
+
+.week-card.is-staged {
+  border-color: var(--ok-line);
+  background: rgb(95 227 178 / 0.1);
+}
+
+.week-board {
+  position: relative;
+}
+
+.week-board .week-hint {
+  min-height: 2.6em;
+  margin: 0 6px 6px;
+  font-size: 0.82rem;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.week-list {
+  display: grid;
+  gap: 6px;
+}
+
+.week-card {
+  --look: var(--accent);
+  display: grid;
+  grid-template-columns: 44px 38px minmax(0, 1fr) 24px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 58px;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid rgb(148 180 230 / 0.14);
+  border-radius: 18px;
+  background: rgb(148 180 230 / 0.08);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 140ms ease, background-color 140ms ease, opacity 140ms ease;
+}
+
+.week-card.can-drag {
+  touch-action: none;
+}
+
+.look-pull { --look: #b39bff; }
+.look-legs { --look: #5fe3b2; }
+.look-full { --look: #8fb2ff; }
+.look-core { --look: #f2a7cf; }
+.look-calisthenics { --look: #7fe0e0; }
+.look-cardio { --look: #ff9c9c; }
+.look-rest { --look: #8593ad; }
+
+.week-date {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+}
+
+.week-wd {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.week-num {
+  font-size: 1.12rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-card.today .week-date {
+  color: var(--accent);
+}
+
+.week-card.today .week-wd {
+  color: var(--accent);
+}
+
+.week-card.today {
+  border-color: var(--accent-line);
+}
+
+.week-badge {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 13px;
+  color: var(--look);
+  background: color-mix(in srgb, var(--look) 16%, transparent);
+}
+
+.week-badge .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.week-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.week-name {
+  font-size: 0.94rem;
+  font-weight: 650;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.look-rest .week-name {
+  color: var(--muted);
+}
+
+.week-tags {
+  display: flex;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.week-tag {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: rgb(148 180 230 / 0.12);
+  color: var(--text-soft);
+  font-size: 0.68rem;
+  line-height: 1.55;
+}
+
+.week-status {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.week-card.is-completed .week-status {
+  color: var(--accent);
+}
+
+.week-card.is-past,
+.week-card.is-completed,
+.week-card.is-started {
+  cursor: default;
+}
+
+.week-card.is-past {
+  opacity: 0.58;
+}
+
+.is-moving .week-card {
+  opacity: 0.42;
+}
+
+.is-moving .week-card.is-picked,
+.is-moving .week-card.drop-ok,
+.is-moving .week-card.drop-warn {
+  opacity: 1;
+}
+
+.week-card.is-picked {
+  border-style: dashed;
+  border-color: var(--text);
+}
+
+.week-card.drop-ok {
+  border-color: var(--accent);
+  background: rgb(92 207 255 / 0.15);
+}
+
+.week-card.drop-warn {
+  border-color: var(--warn);
+  background: rgb(251 191 77 / 0.13);
+}
+
+.week-card.drop-ok.drop-over {
+  background: rgb(92 207 255 / 0.32);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 20px var(--accent-glow);
+}
+
+.week-card.drop-warn.drop-over,
+.week-card.drop-target {
+  background: rgb(251 191 77 / 0.28);
+  box-shadow: 0 0 0 1px var(--warn), 0 0 20px rgb(251 191 77 / 0.3);
+}
+
+.week-ghost {
+  position: fixed;
+  z-index: 80;
+  margin: 0;
+  pointer-events: none;
+  background: rgb(27 39 66 / 0.96);
+  border-color: rgb(255 255 255 / 0.4);
+  box-shadow: 0 16px 36px rgb(0 0 0 / 0.5);
+  transition: none;
+}
+
+.week-legend {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 9px;
+  color: var(--text-soft);
+  font-size: 0.75rem;
+}
+
+.week-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.week-legend .lg-warn::before {
+  background: var(--warn);
+}
+
+.week-confirm {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 8px 10px;
+  padding: 14px;
+  border: 1px solid var(--warn);
+  border-radius: 20px;
+  background: #241d14;
+  box-shadow: 0 -12px 34px rgb(0 0 0 / 0.55);
+  animation: menu-in 160ms ease-out;
+}
+
+/* The target is under the prompt when it is a late day, so the prompt moves to the top. */
+.week-confirm.at-top {
+  top: 0;
+  bottom: auto;
+}
+
+.week-confirm[hidden] {
+  display: none;
+}
+
+.week-confirm > .icon {
+  color: var(--warn);
+}
+
+.week-confirm p {
+  margin: 0;
+  color: var(--text);
+}
+
+.week-confirm-actions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.week-confirm-actions .btn.small {
+  min-height: 44px;
+}
+
+button.btn.warn-solid {
+  background: var(--warn);
+  border-color: transparent;
+  color: #2a1a02;
+}
+
+@media (max-height: 740px) {
+  .week-card {
+    min-height: 50px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+  .week-list {
+    gap: 5px;
+  }
+}
+
+@media (max-height: 600px) {
+  .week-card {
+    min-height: 46px;
+  }
+  .week-legend {
+    display: none;
+  }
+}
+
+/* Too short for all seven days: the list scrolls, and only the grip starts a drag. */
+@media (max-height: 520px) {
+  .week-card.can-drag {
+    touch-action: pan-y;
+  }
+  .week-card.can-drag .week-status {
+    touch-action: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .week-layer.is-entering :is(.sheet, .week-board),
+  .week-confirm {
+    animation: none;
+  }
+}

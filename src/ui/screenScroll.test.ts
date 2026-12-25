@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createScrollReset, type ScrollEnv } from "./screenScroll.ts";
+import { readStyles } from "../styles/readStyles.ts";
 
 /** A page with a window offset and three elements that can each hold one. */
 function page() {
@@ -67,7 +68,7 @@ describe("scroll position between screens", () => {
 });
 
 describe("bottom bar position", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const css = readStyles();
   it("is set once, from the viewport bottom, with every page taller than a short iOS viewport", () => {
     const rules = css.match(/^[^{}\n]*\.bottom-nav\b[^{}]*\{[^}]*\}/gm)!;
     expect(rules).toHaveLength(1);

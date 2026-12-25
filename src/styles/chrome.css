@@ -1,0 +1,319 @@
+/* App frame on every tab: fixed header, brand, Notification Center bell and the floating bottom nav. */
+
+.topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  /* CL-06: clear the iOS Dynamic Island and its fade. The side padding keeps the 720px column. */
+  padding: var(--topbar-pad) max(14px, calc(50% - 346px)) 8px;
+  background: var(--bg);
+}
+
+/* Content softens as it slides under whichever bar is lowest. */
+.topbar::after,
+.home-pinned::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 14px;
+  background: linear-gradient(180deg, rgb(7 11 22 / 0.85), rgb(7 11 22 / 0));
+  pointer-events: none;
+}
+
+.brand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 56px;
+}
+
+/* CL-46: soft centered app logo watermark behind Fitness AI title */
+.brand-watermark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 56px;
+  height: 56px;
+  transform: translate(-50%, -50%);
+  opacity: 0.41;
+  border-radius: 16px;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 0;
+}
+
+.brand h1 {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  text-shadow: 0 1px 8px rgb(7 11 22 / 0.85);
+}
+
+/* One position for every tab. Never set top, bottom or transform on this bar per screen. */
+.bottom-nav {
+  position: fixed;
+  left: max(12px, calc(50% - 260px));
+  right: max(12px, calc(50% - 260px));
+  bottom: calc(env(safe-area-inset-bottom) * 0.6 + 10px);
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
+  padding: 6px;
+  z-index: 40;
+}
+
+.nav-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 0;
+  border-radius: 18px;
+  border: 0;
+  background: transparent;
+  color: #c3cfe2;
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 0.7rem;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nav-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px rgb(92 207 255 / 0.22), 0 0 18px rgb(92 207 255 / 0.2);
+}
+
+.nav-btn .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.nav-btn.active .icon {
+  filter: drop-shadow(0 0 6px var(--accent-glow));
+}
+
+/* Content softens as it scrolls under the floating pill. */
+.app-shell::after {
+  content: "";
+  position: fixed;
+  inset: auto 0 0;
+  height: calc(76px + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, rgb(7 11 22 / 0), rgb(7 11 22 / 0.88));
+  pointer-events: none;
+  z-index: 20;
+}
+
+.brand-home,
+.status-alert {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.brand-home {
+  left: -6px;
+  padding: 0 8px 0 0;
+}
+
+.brand-home .icon {
+  transform: rotate(180deg);
+}
+
+.status-alert {
+  right: -8px;
+  width: 44px;
+  justify-content: center;
+}
+
+.status-alert span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--warn);
+  box-shadow: 0 0 10px rgb(251 191 77 / 0.6);
+}
+
+.topbar-workout .brand {
+  min-height: 46px;
+}
+
+/* Notification Center bell. It opens leftward into a one-line preview pill, then closes again. */
+.notif-bell {
+  position: absolute;
+  top: 50%;
+  right: -4px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  transform: translateY(-50%);
+  border-radius: 22px;
+  border: 1px solid var(--card-edge);
+  color: var(--text, #e6eefc);
+  font: inherit;
+  cursor: pointer;
+  transition: width 440ms cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.notif-bell.has-status {
+  right: 38px;
+}
+
+.notif-bell .icon {
+  position: absolute;
+  top: 10.5px;
+  right: 10.5px;
+  width: 21px;
+  height: 21px;
+}
+
+.notif-preview {
+  position: absolute;
+  inset: 0 45px 0 13px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+.notif-text {
+  flex: 0 0 auto;
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill-open .notif-bell {
+  width: var(--pill-w, 44px);
+}
+
+.pill-open .notif-preview {
+  opacity: 1;
+  transition: opacity 260ms ease 160ms;
+}
+
+.notif-bell[data-level="ok"] > .icon {
+  color: var(--ok);
+}
+
+.notif-bell[data-level="warn"] > .icon {
+  color: var(--warn);
+}
+
+.notif-bell[data-level="danger"] > .icon {
+  color: var(--danger);
+}
+
+/* Long messages scroll once, with soft edges. */
+.notif-bell.is-scrolling .notif-preview {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 16px), transparent);
+}
+
+.notif-bell.is-scrolling .notif-text {
+  padding-left: 10px;
+}
+
+/* Reduced motion: no scrolling. The full message is one tap away. */
+.notif-bell.is-clipped .notif-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The centered title and logo slide aside so the pill never covers them. */
+.brand h1,
+.brand-watermark {
+  transition: transform 440ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+}
+
+.brand.pill-open h1 {
+  transform: translateX(var(--title-shift, 0));
+}
+
+.brand.pill-open .brand-watermark {
+  transform: translate(calc(-50% + var(--title-shift, 0px)), -50%);
+}
+
+.brand.hides-title.pill-open h1,
+.brand.hides-title.pill-open .brand-watermark {
+  opacity: 0;
+}
+
+.brand.is-instant,
+.brand.is-instant * {
+  transition: none !important;
+}
+
+.sr-live {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.notification-clear {
+  display: block;
+  margin: 12px auto 0;
+}
+
+.notif-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #04121a;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 10px rgb(34 211 238 / 0.55);
+}
+
+.notification-list .notice-row:last-child {
+  margin-bottom: 0;
+}

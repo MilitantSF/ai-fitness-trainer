@@ -1,0 +1,99 @@
+/* Injuries: severity bars and rating timelines. */
+
+/* Injuries */
+.severity-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.severity-bar i {
+  width: 13px;
+  height: 4px;
+  border-radius: 9px;
+  background: rgb(148 180 230 / 0.18);
+}
+
+.severity-bar.mild i:nth-child(-n + 1) {
+  background: var(--accent);
+}
+
+.severity-bar.moderate i:nth-child(-n + 2) {
+  background: var(--warn);
+}
+
+.severity-bar.severe i {
+  background: var(--danger);
+}
+
+.severity-bar span {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-transform: capitalize;
+}
+
+.injury-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.injury-head h3 {
+  margin: 0 0 5px;
+  text-align: left;
+}
+
+.timeline {
+  margin: 4px 0 0;
+  padding: 0 0 0 16px;
+  list-style: none;
+}
+
+.timeline li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 10px;
+  padding: 6px 0;
+  font-size: 0.84rem;
+}
+
+.timeline li::before {
+  content: "";
+  position: absolute;
+  left: -15px;
+  top: 13px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.timeline li::after {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 22px;
+  bottom: -11px;
+  width: 1px;
+  background: var(--border);
+}
+
+.timeline li:last-child::after {
+  display: none;
+}
+
+.timeline .muted {
+  font-size: 0.78rem;
+}
+
+.timeline strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.full-btn {
+  width: 100%;
+  margin-bottom: 12px;
+}

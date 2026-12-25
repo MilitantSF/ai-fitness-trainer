@@ -11,6 +11,7 @@ import { renderWorkoutView } from "./workoutView.ts";
 import type { AppState } from "./state.ts";
 import { createRestTimerState } from "./restTimer.ts";
 import { createWorkoutAccordionState } from "./workoutAccordion.ts";
+import { readStyles } from "../styles/readStyles.ts";
 
 let db: FitnessDb | null = null;
 afterEach(() => {
@@ -308,7 +309,7 @@ describe("PRs bottom navigation tab", () => {
   });
 
   it("lays the bottom navigation out as five equal columns", () => {
-    const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+    const css = readStyles();
     expect(css).not.toContain("repeat(4, 1fr)");
     expect(css).not.toContain(".history-toggle");
   });

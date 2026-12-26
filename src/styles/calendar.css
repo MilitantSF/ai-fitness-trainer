@@ -53,20 +53,7 @@
   font-weight: 500;
 }
 
-.strip-more {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--accent);
-  font-size: 0.74rem;
-  font-weight: 600;
-}
 
-.strip-more .icon {
-  width: 13px;
-  height: 13px;
-  transform: rotate(90deg);
-}
 
 .strip-grabber {
   display: grid;

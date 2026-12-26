@@ -163,10 +163,9 @@ export function renderCalendarStrip(
   return `
     <div class="home-pinned" data-home-pinned>
       <div class="strip-card">
-        <button type="button" class="strip-head" ${openAttrs} aria-label="This week. Open the training calendar to see or move workouts">
+        <div class="strip-head">
           <span class="strip-title">This Week${week.length > 0 ? ` <small>${weekRange(week[0]!.date, week[week.length - 1]!.date)}</small>` : ""}</span>
-          <span class="strip-more">Expand${icon("chevron")}</span>
-        </button>
+        </div>
         <div class="calendar-strip">
           ${week
             .map((d) => {

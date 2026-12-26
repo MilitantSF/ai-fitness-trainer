@@ -399,7 +399,8 @@ describe("Phase 3.5 shell rules", () => {
     expect(css).toMatch(/prefers-reduced-motion: reduce/);
     expect(css).toMatch(/@supports not \(\(backdrop-filter/);
     expect(css.match(/^\s*backdrop-filter:/gm)).toHaveLength(1);
-    expect(css).toMatch(/\.brand-watermark \{[^}]*opacity: 0\.41;/);
+    expect(css).not.toContain(".brand-watermark");
+    expect(css).toMatch(/\.brand h1\.brand-lockup \{[^}]*display: flex;/);
   });
 
   it("keeps monospace for log lists only", () => {

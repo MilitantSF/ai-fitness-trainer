@@ -14,13 +14,13 @@ describe("Launch splash (CL-02)", () => {
   it("ships the branded splash, session guard, and iOS startup image in index.html", () => {
     const html = readFileSync("index.html", "utf-8");
     expect(html).toContain('id="launch-splash"');
-    expect(html).toContain('src="./icon-192.png"');
+    expect(html).toContain('src="./icon-192.png?v=kinetic-f"');
     expect(html).toContain("Fitness AI");
     expect(html).toContain("#0b0f14");
     expect(html).toContain("fitness-ai-splash-shown");
     expect(html).toContain("prefers-reduced-motion");
     expect(html).toContain('rel="apple-touch-startup-image"');
-    expect(html).toContain('href="./apple-splash.png"');
+    expect(html).toContain('href="./apple-splash.png?v=kinetic-f"');
     expect(html).not.toContain("AI Fitness Trainer");
   });
 });

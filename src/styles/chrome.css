@@ -38,31 +38,48 @@
   min-height: 56px;
 }
 
-/* CL-46: soft centered app logo watermark behind Fitness AI title */
-.brand-watermark {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 56px;
-  height: 56px;
-  transform: translate(-50%, -50%);
-  opacity: 0.41;
-  border-radius: 16px;
-  object-fit: contain;
-  pointer-events: none;
-  user-select: none;
-  -webkit-user-select: none;
-  z-index: 0;
-}
-
-.brand h1 {
+.brand h1.brand-lockup {
   position: relative;
   z-index: 1;
   margin: 0;
-  font-size: 1.4rem;
-  font-weight: 750;
-  letter-spacing: -0.02em;
-  text-shadow: 0 1px 8px rgb(7 11 22 / 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  line-height: 1;
+}
+
+/* Kinetic F mark: two white beveled strokes plus a glowing ice-cyan middle bar. */
+.brand-kinetic {
+  display: block;
+  width: 29px;
+  height: 29px;
+  flex: none;
+  filter: drop-shadow(0 0 5px rgb(92 207 255 / 0.35));
+}
+
+.brand-fit {
+  font-style: italic;
+  font-weight: 800;
+  font-size: 1.25rem;
+  letter-spacing: 0.03em;
+  color: #f6f9ff;
+  padding-right: 3px;
+}
+
+.brand-ai {
+  font-style: italic;
+  font-weight: 800;
+  font-size: 0.875rem;
+  letter-spacing: 0.08em;
+  color: #9fe6ff;
+  padding: 3px 6px 3px 7px;
+  border-radius: 6px;
+  transform: skewX(-10deg);
+  background: rgb(92 207 255 / 0.14);
+  border: 1px solid rgb(92 207 255 / 0.55);
+  box-shadow: 0 0 12px rgb(92 207 255 / 0.35);
+  text-shadow: 0 0 8px rgb(92 207 255 / 0.8);
 }
 
 /* One position for every tab. Never set top, bottom or transform on this bar per screen. */
@@ -242,9 +259,8 @@
   text-overflow: ellipsis;
 }
 
-/* The centered title and logo slide aside so the pill never covers them. */
-.brand h1,
-.brand-watermark {
+/* The centered lockup slides aside so the pill never covers it. */
+.brand h1 {
   transition: transform 440ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
 }
 
@@ -252,9 +268,6 @@
   transform: translateX(var(--title-shift, 0));
 }
 
-.brand.pill-open .brand-watermark {
-  transform: translate(calc(-50% + var(--title-shift, 0px)), -50%);
-}
 
 .brand.is-instant,
 .brand.is-instant * {

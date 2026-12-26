@@ -1,4 +1,3 @@
-import { FALLBACK_SLOTS } from "../db/enums.ts";
 import {
   BODY_AREA_LABELS,
   findPainToInjurySuggestions,
@@ -25,13 +24,9 @@ import { deltaPill, gaugeFill, sparkline, strengthDirection, trendDelta } from "
 import { bottomSheet, injuryRatingStrip, type NoticeOptions } from "./components.ts";
 import { icon } from "./icons.ts";
 import { renderNotificationSheet } from "./notificationCenter.ts";
-import { renderCalendarStrip, renderWeekSheet, type TodayAction, type WeekContext } from "./weekView.ts";
-import { escapeHtml, formatFriendlyDate, type AppState } from "./state.ts";
-
-/** "full body" / "safe_standard" → "Full Body" / "Safe Standard". */
-function titleWords(text: string): string {
-  return text.replace(/_/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase());
-}
+import { renderCalendarStrip, renderWeekSheet, type WeekContext } from "./weekView.ts";
+import { escapeHtml, formatFriendlyDate, type AppState, type HomeWidget } from "./state.ts";
+import { exerciseSummaryRows, renderFallbackSheet, resolveTodayAction, titleWords } from "./todayWorkout.ts";
 
 export interface HeadsUpRow {
   rule: string;
@@ -143,75 +138,141 @@ function hoursMinutes(seconds: number): string {
 
 const SAMPLE_TAG = '<span class="sample-tag" data-sample-data>Sample data</span>';
 
-function healthWidget(health: Record<HealthMetric, HealthWidgetSeries>): string {
+const WIDGET_STATES = ["default", "expanded", "slim"] as const;
+type WidgetState = (typeof WIDGET_STATES)[number];
+
+/** Opening one widget shrinks the other to a single line. */
+export function widgetState(id: HomeWidget, expanded: HomeWidget | null | undefined): WidgetState {
+  return !expanded ? "default" : expanded === id ? "expanded" : "slim";
+}
+
+/**
+ * A widget with all three of its sizes in the page, so data-state alone animates between them.
+ * The header button's hit area covers the card. `asides` is the text beside the title in each state.
+ */
+function homeWidget(w: {
+  id: HomeWidget;
+  title: string;
+  attrs: string;
+  expanded: HomeWidget | null | undefined;
+  asides: Record<WidgetState, string>;
+  overview: string;
+  detail: string;
+}): string {
+  const state = widgetState(w.id, w.expanded);
+  return `
+    <section class="card home-widget ${w.id}-widget" data-widget="${w.id}" data-state="${state}" ${w.attrs}>
+      <button type="button" class="widget-toggle" data-action="toggle-widget" aria-expanded="${state === "expanded"}" aria-controls="widget-${w.id}">
+        <span class="widget-title">${w.title}</span>
+        ${WIDGET_STATES.map((s) => `<span class="widget-aside in-${s}">${w.asides[s]}</span>`).join("")}
+        ${icon("chevron")}
+      </button>
+      <div class="widget-fold widget-overview"><div>${w.overview}</div></div>
+      <div class="widget-fold widget-detail" id="widget-${w.id}"${state === "expanded" ? "" : " inert"}><div>${w.detail}</div></div>
+    </section>
+  `;
+}
+
+function healthWidget(
+  health: Record<HealthMetric, HealthWidgetSeries>,
+  expanded: HomeWidget | null | undefined,
+  hasHume: boolean
+): string {
   const readiness = latestOf(health.readiness);
   const sleep = latestOf(health.sleep);
   const hrv = latestOf(health.hrv);
   const status = readiness === null ? null : readinessStatus(readiness);
-  const sample = health.readiness.sample || health.sleep.sample || health.hrv.sample;
-  return `
-    <button type="button" class="card home-widget health-widget" data-action="open-health-sheet" data-trends aria-haspopup="dialog">
-      <span class="widget-head"><span class="widget-title">Readiness &amp; Recovery</span>${sample ? SAMPLE_TAG : '<span class="widget-hint">7 days</span>'}</span>
-      <span class="health-row">
-        <span class="health-main tone-${status?.tone ?? "none"}"><b data-readiness>${readiness ?? "—"}</b><span>${status?.text ?? "No reading yet"}</span></span>
-        ${sparkline(health.readiness.series?.daily ?? Array<null>(7).fill(null), "Readiness")}
-      </span>
-      <span class="health-sub"><span>Sleep <b>${sleep === null ? "—" : hoursMinutes(sleep)}</b></span><span>HRV <b>${hrv === null ? "—" : `${hrv} ms`}</b></span>${icon("chevron")}</span>
-    </button>
-  `;
-}
-
-function healthSheet(health: Record<HealthMetric, HealthWidgetSeries>, latestHume: string): string {
+  const tone = `tone-${status?.tone ?? "none"}`;
+  const sleepText = sleep === null ? "—" : hoursMinutes(sleep);
+  const sampled = (...metrics: HealthMetric[]) => metrics.some((m) => health[m].sample);
+  const allSamples = HEALTH_METRICS.every((m) => health[m].sample);
   const compared = HEALTH_METRICS.some((m) => trendDelta(health[m].series) !== null);
-  return bottomSheet({
+  return homeWidget({
     id: "health",
-    title: "Health Trends",
-    closeAction: "close-home-sheet",
-    className: "health-layer",
-    body: `
-      <div class="trend-list">
+    title: "Readiness &amp; Recovery",
+    attrs: "data-trends",
+    expanded,
+    asides: {
+      default: sampled("readiness", "sleep", "hrv") ? SAMPLE_TAG : '<span class="widget-hint">7 days</span>',
+      expanded: allSamples ? SAMPLE_TAG : '<span class="widget-hint">7-day averages</span>',
+      slim: `<span class="slim-value ${tone}"><b>${readiness ?? "—"}</b> ${status?.text ?? "No reading"}</span><span class="slim-value">Sleep <b>${sleepText}</b></span>${
+        sampled("readiness", "sleep") ? SAMPLE_TAG : ""
+      }`
+    },
+    overview: `
+      <div class="health-row">
+        <span class="health-main ${tone}"><b data-readiness>${readiness ?? "—"}</b><span>${status?.text ?? "No reading yet"}</span></span>
+        ${sparkline(health.readiness.series?.daily ?? Array<null>(7).fill(null), "Readiness")}
+      </div>
+      <div class="health-sub"><span>Sleep <b>${sleepText}</b></span><span>HRV <b>${hrv === null ? "—" : `${hrv} ms`}</b></span></div>`,
+    detail: `
+      <div class="trend-grid">
         ${HEALTH_METRICS.map((metric) => {
           const { label, value, change } = TREND_ROWS[metric];
           const { series, sample } = health[metric];
           const delta = trendDelta(series);
+          const mean = series?.mean_7d ?? null;
           return `
-          <div class="trend-row" data-trend="${metric}">
-            <div><span class="trend-label">${label}${sample ? SAMPLE_TAG : ""}</span><span class="trend-value">${
-              series?.mean_7d !== null && series?.mean_7d !== undefined ? value(series.mean_7d) : "—"
-            }</span></div>
-            ${sparkline(series?.daily ?? Array<null>(7).fill(null), label)}
+          <div class="trend-tile" data-trend="${metric}">
+            <span class="trend-label">${label}${sample && !allSamples ? '<span class="sample-tag" data-sample-data>Sample</span>' : ""}</span>
+            <span class="trend-value">${mean === null ? "—" : value(mean)}</span>
             ${delta === null ? '<span class="delta flat" aria-label="No baseline to compare yet">—</span>' : deltaPill(delta, change, "against your baseline")}
+            ${sparkline(series?.daily ?? Array<null>(7).fill(null), label)}
           </div>`;
         }).join("")}
       </div>
-      <p class="trends-note">7-day averages${compared ? ", with change from your longer baseline" : ". Changes appear once you have more than a week of readings"}.</p>
-      ${latestHume}
-      <div class="btn-row"><button type="button" class="btn small" data-action="open-hume-editor">Log Hume</button></div>
-    `
+      <div class="widget-foot">
+        <span class="widget-hint">${compared ? "7-day average, with change from your baseline" : "Changes appear after more than a week of readings"}</span>
+        ${hasHume ? '<button type="button" class="btn small" data-action="open-latest-hume">Latest Hume</button>' : ""}
+        <button type="button" class="btn small" data-action="open-hume-editor">Log Hume</button>
+      </div>`
   });
 }
 
 const signedPct = (score: number | null): string => (score === null ? "—" : `${score > 0 ? "+" : ""}${score}%`);
 
-function strengthWidget(s: StrengthSummary): string {
-  const month =
-    s.monthDelta === null
-      ? ""
-      : deltaPill(s.monthDelta, (d) => `${round1(d)} pts`, "in the last 30 days") + '<span class="widget-hint">30 days</span>';
-  return `
-    <button type="button" class="card home-widget strength-widget" data-nav="prs" data-strength-card>
-      <span class="widget-head"><span class="widget-title">Composite Strength</span><span class="widget-hint">${
-        s.scorePct === null ? "" : `${strengthDirection(s.scorePct)} · ${s.qualifyingMovements} movement${s.qualifyingMovements === 1 ? "" : "s"}`
-      }</span></span>
-      <span class="strength-row"><b data-strength-score>${signedPct(s.scorePct)}</b><span class="strength-month">${
-        s.scorePct === null ? '<span class="widget-hint">Log a weighted movement twice to see your score</span>' : month
-      }</span></span>
-      <span class="strength-bar" aria-hidden="true"><span style="transform:scaleX(${Math.round(gaugeFill(s.scorePct) * 1000) / 1000})"></span></span>
-      <span class="strength-areas">${(["push", "pull", "legs"] as const)
+const LOAD_SUFFIX = { per_hand: "lb each", total: "lb", bodyweight: "lb added" } as const;
+
+function strengthWidget(s: StrengthSummary, expanded: HomeWidget | null | undefined): string {
+  const count = `${s.qualifyingMovements} movement${s.qualifyingMovements === 1 ? "" : "s"}`;
+  const pill = s.monthDelta === null ? "" : deltaPill(s.monthDelta, (d) => `${round1(d)} pts`, "in the last 30 days");
+  const direction = s.scorePct === null ? "" : `${strengthDirection(s.scorePct)} · ${count}`;
+  return homeWidget({
+    id: "strength",
+    title: "Composite Strength",
+    attrs: "data-strength-card",
+    expanded,
+    asides: {
+      default: `<span class="widget-hint">${direction}</span>`,
+      expanded: `<span class="widget-hint">${direction}</span>`,
+      slim: `<span class="slim-value"><b>${s.scorePct === null ? "No score yet" : signedPct(s.scorePct)}</b></span>${pill}`
+    },
+    overview: `
+      <div class="strength-row"><b data-strength-score>${signedPct(s.scorePct)}</b><span class="strength-month">${
+        s.scorePct === null
+          ? '<span class="widget-hint">Log a weighted movement twice to see your score</span>'
+          : pill && `${pill}<span class="widget-hint">30 days</span>`
+      }</span></div>
+      <div class="strength-bar" aria-hidden="true"><span style="transform:scaleX(${Math.round(gaugeFill(s.scorePct) * 1000) / 1000})"></span></div>
+      <div class="strength-areas">${(["push", "pull", "legs"] as const)
         .map((a) => `<span data-strength-area="${a}">${titleWords(a)} <b>${signedPct(s.areas[a])}</b></span>`)
-        .join("")}</span>
-    </button>
-  `;
+        .join("")}</div>`,
+    detail: `
+      ${
+        s.movements.length > 0
+          ? `<ul class="strength-list" aria-label="Top movements">${s.movements
+              .slice(0, 4)
+              .map(
+                (m) => `<li data-strength-movement><span class="strength-name">${escapeHtml(m.name)}</span><span class="strength-loads">${m.firstLoad} → ${m.latestLoad} ${LOAD_SUFFIX[m.load_basis]}</span><b>${signedPct(round1(m.changePct))}</b></li>`
+              )
+              .join("")}</ul>`
+          : '<p class="widget-empty">Each movement you log with weight at least twice counts toward your score. Your biggest gains will be listed here.</p>'
+      }
+      <div class="widget-foot">
+        <span class="widget-hint">${s.movements.length > 0 ? `Average change since first logged, ${count}` : "No movements counted yet"}</span>
+        <button type="button" class="btn small" data-nav="prs">View PRs</button>
+      </div>`
+  });
 }
 
 export async function renderHomeView(state: AppState): Promise<string> {
@@ -335,60 +396,9 @@ export async function renderHomeView(state: AppState): Promise<string> {
       ? "Mobility &amp; Stretching"
       : "Training Day";
   const trainingDaysThisWeek = skeleton.filter((d) => d.day_kind !== "rest").length;
-  const exerciseSummary = payload.exercises
-    .map(
-      (ex) => `
-      <li class="summary-ex">${(() => {
-        const workingSets = ex.sets.filter((st) => st.set_type !== "warmup");
-        const ref = workingSets[0] ?? ex.sets[0];
-        const warm = workingSets.length > 0 ? ex.sets.length - workingSets.length : 0;
-        const load =
-          ex.load_basis === "bodyweight" ? "Bodyweight" : (ref?.load ?? 0) > 0 ? `${ref!.load} lb` : "Choose load";
-        return `
-          <span class="summary-name">${escapeHtml(ex.movement_name)}${
-            warm > 0 ? `<span class="summary-tag">+ ${warm} warm-up set${warm === 1 ? "" : "s"}</span>` : ""
-          }</span>
-          <span class="summary-sets">${workingSets.length || ex.sets.length} × ${ref?.rep_min ?? 8}–${ref?.rep_max ?? 10}</span>
-          <span class="summary-load">${load}</span>`;
-      })()}
-      </li>
-    `
-    )
-    .join("");
+  const exerciseSummary = exerciseSummaryRows(payload);
 
-  const fallbackSheet = state.fallbackMenuOpen
-    ? bottomSheet({
-        id: "fallback",
-        title: "Other Workout Options",
-        closeAction: "close-fallback-menu",
-        body: `
-        <p>Built strictly from your owned equipment and history. Never calls Grok.</p>
-        <label class="stacked-field" style="margin:0 0 10px">Workout type
-          <select data-action="change-fallback-slot">
-            ${FALLBACK_SLOTS.map(
-              (slot) =>
-                `<option value="${slot}" ${state.fallbackSlot === slot ? "selected" : ""}>${titleWords(slot)}</option>`
-            ).join("")}
-          </select>
-        </label>
-        <div class="list-stack">
-          ${state.fallbackCandidates
-            .map(
-              (c) => `
-              <div class="list-row">
-                <div>
-                  <strong>${escapeHtml(c.label)}</strong>
-                  <div class="param-key">${escapeHtml(titleWords(c.tier))} · ${escapeHtml(c.subtitle)}</div>
-                </div>
-                <button class="btn small primary" data-action="start-fallback" data-candidate-id="${escapeHtml(c.id)}">Start</button>
-              </div>
-            `
-            )
-            .join("")}
-        </div>
-      `
-      })
-    : "";
+  const fallbackSheet = renderFallbackSheet(state);
 
   // Phase 3: Fallback plan notice with Retry when the Grok call failed or was rejected
   if (planRecord.state === "fallback") {
@@ -565,13 +575,15 @@ export async function renderHomeView(state: AppState): Promise<string> {
     state.fallbackMenuOpen || state.dayOverrideFormOpen ? "" : renderNotificationSheet(state, notices);
 
   // The compact calendar is pinned under the header and launches the workout (§4.3 #1, §4.7).
-  const todayAction: TodayAction = hasInProgress
-    ? { kind: "resume" }
-    : isRestDay || summaries.has(dayStatus.currentTrainingDay) || planRecord.state === "completed" || planRecord.id === undefined
-      ? { kind: "open" }
-      : needsLiveGeneration && !isScheduledRest
-        ? { kind: "generate", busy: Boolean(state.grokBusy) }
-        : { kind: "start", planId: planRecord.id };
+  const todayAction = resolveTodayAction({
+    inProgress: hasInProgress,
+    restDay: isRestDay,
+    completed: summaries.has(dayStatus.currentTrainingDay),
+    scheduledRest: isScheduledRest,
+    needsLiveGeneration,
+    planRecord,
+    busy: Boolean(state.grokBusy)
+  });
   const weekCtx: WeekContext = {
     today: dayStatus.currentTrainingDay,
     summaries,
@@ -628,10 +640,6 @@ export async function renderHomeView(state: AppState): Promise<string> {
       : "";
 
   const health = healthWidgetTrends(trendsBundle.trends_7d);
-  const latestHumeHtml = latestHume
-    ? `<details class="fold" data-persist-open="latest-hume"><summary>Latest Hume Pod</summary>${renderHumeSummaryMetrics(latestHume)}</details>`
-    : "";
-
   const todayMenu = [
     ...(appMode === "live" && !hasInProgress && !isScheduledRest
       ? [
@@ -658,7 +666,14 @@ export async function renderHomeView(state: AppState): Promise<string> {
           body: renderHumeEntryForm(null, { inSheet: true })
         })
       : "") ||
-    (state.homeSheet === "health" ? healthSheet(health, latestHumeHtml) : "") ||
+    (state.homeSheet === "hume" && latestHume
+      ? bottomSheet({
+          id: "latest-hume",
+          title: "Latest Hume Pod",
+          closeAction: "close-home-sheet",
+          body: renderHumeSummaryMetrics(latestHume)
+        })
+      : "") ||
     (state.homeSheet === "alerts"
       ? bottomSheet({
           id: "alerts",
@@ -674,8 +689,8 @@ export async function renderHomeView(state: AppState): Promise<string> {
     ${calendarStrip}
     <div class="home-dash" data-home-dash>
       ${alertRow}
-      ${healthWidget(health)}
-      ${strengthWidget(strength)}
+      ${healthWidget(health, state.homeExpandedWidget, latestHume !== null)}
+      ${strengthWidget(strength, state.homeExpandedWidget)}
     </div>
     ${sheet}
   `;

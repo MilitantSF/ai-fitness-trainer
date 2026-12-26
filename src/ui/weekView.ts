@@ -87,7 +87,7 @@ interface DayFace {
   look: ReturnType<typeof sessionLook>;
   tone: DayTone;
   summary: DaySummary | undefined;
-  /** A rest day still ahead, or today: the hammock sleeps. */
+  /** Today is an open rest day: the hammock sleeps. Only the active day ever animates. */
   sleeping: boolean;
 }
 
@@ -105,12 +105,15 @@ function dayFace(day: WeeklySkeletonDay, ctx: WeekContext): DayFace {
     : look.key === "rest" ? "rest"
     : day.date < ctx.today ? "missed"
     : "todo";
-  return { look, tone, summary, sleeping: tone === "rest" && day.date >= ctx.today };
+  return { look, tone, summary, sleeping: tone === "rest" && day.date === ctx.today };
 }
 
 const CENTER_CHECK = '<svg class="center-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.8 12.8l4.8 4.7L19.4 7"/></svg>';
 /** Drifting Zs. Motion only: with reduced motion they stay invisible. */
 const ZS = '<span class="zs" aria-hidden="true"><i>Z</i><i>Z</i><i>Z</i></span>';
+
+/** Today's waiting workout: a pulsing halo, a light circling the border and a sheen across the card. */
+const LIVE_FX = '<span class="live-fx" aria-hidden="true"><i class="live-halo"></i><i class="live-ring"><i></i></i><i class="live-sheen"><i></i></i></span>';
 
 /** The pictogram with its check or Zs, shared by the strip and the open week. */
 function dayMark(face: DayFace, className: string): string {
@@ -171,7 +174,7 @@ export function renderCalendarStrip(
               const live = isToday && ctx.todayAction.kind !== "open";
               const today = isToday ? todayAttrs(ctx.todayAction) : null;
               return `<button type="button" class="cal-day tone-${face.tone}${isToday ? " today" : ""}${live ? " is-live" : ""}${ctx.freshDates?.has(d.date) ? " is-fresh" : ""}"${isToday ? ' aria-current="date"' : ""} ${today?.attrs ?? 'data-action="open-week"'}
-                aria-label="${escapeHtml(`${isToday ? "Today, " : ""}${formatFriendlyDate(d.date)}, ${face.look.label}, ${TONE_TEXT[face.tone]}. ${today?.hint ?? "Opens the week"}`)}">
+                aria-label="${escapeHtml(`${isToday ? "Today, " : ""}${formatFriendlyDate(d.date)}, ${face.look.label}, ${TONE_TEXT[face.tone]}. ${today?.hint ?? "Opens the week"}`)}">${live ? LIVE_FX : ""}
                 <span class="cal-wd">${d.weekday.toUpperCase()}</span>
                 <span class="cal-num">${Number(d.date.slice(8))}</span>
                 ${dayMark(face, "cal-mark")}
@@ -262,7 +265,7 @@ function rowPill(day: WeeklySkeletonDay, face: DayFace, ctx: WeekContext, busy: 
     const text = { start: "Start", resume: "Resume", generate: busy ? "Building…" : "Generate" }[ctx.todayAction.kind];
     return `<button type="button" class="row-pill go" ${attrs}>${text}${busy ? "" : " →"}</button>`;
   }
-  if (face.sleeping) {
+  if (face.tone === "rest" && day.date >= ctx.today) {
     return `<button type="button" class="row-pill stretch" data-action="generate-stretching-session" data-date="${day.date}"${busy ? " disabled" : ""} aria-label="Add a stretching session on ${escapeHtml(formatFriendlyDate(day.date))}">+ Stretch</button>`;
   }
   return "";
@@ -275,6 +278,7 @@ function weekCard({ day, lock }: WeekBoardDay, ctx: WeekContext, busy: boolean, 
   const canDrag = !lock && !busy && !isRest;
   const canDrop = !lock && !busy;
   const isToday = day.date === ctx.today;
+  const live = isToday && !anyStaged && ctx.todayAction.kind !== "open";
   const status = lock
     ? LOCK_TEXT[lock]
     : canDrag ? "Can be moved" : busy ? "Locked for a moment" : "Open day";
@@ -284,9 +288,10 @@ function weekCard({ day, lock }: WeekBoardDay, ctx: WeekContext, busy: boolean, 
   const pill = anyStaged ? "" : rowPill(day, face, ctx, busy);
   return `
     <div class="week-row">
-      <button type="button" class="week-card look-${look.key}${isToday ? " today" : ""}${lock ? " is-locked is-" + lock : ""}${canDrag ? " can-drag" : ""}${staged ? " is-staged" : ""} tone-${face.tone}${pill ? " has-pill" : ""}"
+      <button type="button" class="week-card look-${look.key}${isToday ? " today" : ""}${live ? " is-live" : ""}${lock ? " is-locked is-" + lock : ""}${canDrag ? " can-drag" : ""}${staged ? " is-staged" : ""} tone-${face.tone}${pill ? " has-pill" : ""}"
         data-week-day="${day.date}" data-week-label="${escapeHtml(look.label)}"${canDrag ? " data-draggable" : ""}${canDrop ? " data-droppable" : ' aria-disabled="true"'}${isToday ? ' aria-current="date"' : ""}
         aria-label="${escapeHtml(`${formatFriendlyDate(day.date)}, ${name}. ${detail.replace(/<[^>]+>/g, " ").trim()}. ${status}${staged ? ". Changed, not saved" : ""}`)}">
+        ${live ? LIVE_FX : ""}
         ${isToday ? '<span class="today-tag">TODAY</span>' : ""}
         <span class="week-date"><span class="week-wd">${day.weekday.toUpperCase()}</span><span class="week-num">${Number(day.date.slice(8))}</span></span>
         ${dayMark(face, "week-badge")}

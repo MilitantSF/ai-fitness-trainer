@@ -295,7 +295,7 @@ describe("PRs bottom navigation tab", () => {
     const nav = navHtml();
     const tabs = Array.from(nav.matchAll(/data-nav="([^"]+)"/g)).map((m) => m[1]);
     expect(tabs).toHaveLength(5);
-    expect(tabs.slice(1)).toEqual(["history", "prs", "injuries", "settings"]);
+    expect(tabs).toEqual(["home", "workout", "history", "prs", "settings"]);
     expect(nav).toContain("<span>PRs</span></button>");
   });
 

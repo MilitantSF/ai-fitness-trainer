@@ -23,6 +23,8 @@ import { escapeHtml, type AppState, type SettingsSubmenu } from "./state.ts";
 import { formatHeightFeetInches, renderSplitFields, renderWeekLockNote } from "./profileForm.ts";
 import { isWeekLocked, pendingScheduleChange } from "../plans/schedule.ts";
 import { getSplitDefinition } from "../plans/splits.ts";
+import { renderInjuriesView } from "./injuriesView.ts";
+import { listInjuries } from "../injuries/injuries.ts";
 import { renderParametersView } from "./parametersView.ts";
 import { renderAddEquipmentForm, renderEquipmentList } from "./equipmentPresetControls.ts";
 
@@ -167,6 +169,7 @@ export async function renderSettingsView(state: AppState): Promise<string> {
 
   if (submenu === "menu") {
     const days = profile?.available_days_per_week;
+    const openInjuries = (await listInjuries(state.db)).filter((inj) => inj.status !== "resolved").length;
     return renderSettingsMenu([
       {
         id: "profile",
@@ -181,6 +184,13 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         title: "Home Equipment",
         subtitle: "Your gear & presets",
         badge: `${equipment.length} item${equipment.length === 1 ? "" : "s"}`
+      },
+      {
+        id: "injuries",
+        icon: "bandage",
+        title: "Injuries",
+        subtitle: "Ratings, recovery & pain history",
+        badge: openInjuries > 0 ? `${openInjuries} active` : "None active"
       },
       {
         id: "parameters",
@@ -294,6 +304,8 @@ export async function renderSettingsView(state: AppState): Promise<string> {
       ${equipmentListHtml}
     </div>
   `;
+    case "injuries":
+      return renderSubmenuHeader("Injuries") + (await renderInjuriesView(state));
     case "parameters":
       return renderSubmenuHeader("Training Parameters") + (await renderParametersView(state));
     case "integrations":

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { computeSevenDayTrendsAndReadings, type SevenDayTrends } from "../data/trends.ts";
+import { setAppSetting } from "../data/settingsStore.ts";
 import { FitnessDb } from "../db/client.ts";
 import { addDaysIso } from "../db/dates.ts";
 import { DB_NAME } from "../db/schema.ts";
@@ -22,6 +23,7 @@ import { homeFits } from "./pinnedChrome.ts";
 import { createRestTimerState } from "./restTimer.ts";
 import type { AppState } from "./state.ts";
 import { weekRange } from "./weekView.ts";
+import { renderWorkoutView } from "./workoutView.ts";
 
 const [MON, TUE, WED, THU, FRI, SAT, SUN] = [14, 15, 16, 17, 18, 19, 20].map((n) => "2026-12-" + n) as [
   string, string, string, string, string, string, string
@@ -83,7 +85,7 @@ describe("calendar icons", () => {
 });
 
 describe("compact strip", () => {
-  it("shows icons without names, a hammock with Zs on rest days, and starts today's workout from its tile", async () => {
+  it("shows icons without names, a still hammock on a later rest day, and starts today's workout from its tile", async () => {
     const html = await renderHomeView(await setup(MON));
     const strip = html.slice(html.indexOf('class="calendar-strip"'), html.indexOf('class="strip-grabber"'));
     expect(strip.match(/class="cal-day/g)).toHaveLength(7);
@@ -91,9 +93,25 @@ describe("compact strip", () => {
     expect(tile(html, 0)).toContain('data-action="start-today-workout"');
     expect(tile(html, 0)).toContain("is-live");
     expect(tile(html, 1)).toContain('data-session-icon="hammock"');
-    expect(tile(html, 1)).toContain('class="zs"');
+    expect(html).not.toContain('class="zs"');
+    expect(html.match(/class="live-fx"/g)).toHaveLength(1);
     expect(tile(html, 2)).toContain('data-action="open-week"');
     expect(html).not.toContain("Start Today's Workout");
+  });
+
+  it("sleeps only when today is the rest day, and still offers stretching on later ones", async () => {
+    const html = await renderHomeView(await setup(TUE, { weekOpen: true }));
+    // Once in the strip and once in the open week.
+    expect(html.match(/class="zs"/g)).toHaveLength(2);
+    expect(tile(html, 1)).toContain('class="zs"');
+    expect(html).not.toContain('class="live-fx"');
+    for (const d of [TUE, THU, SAT, SUN]) expect(html).toContain(`generate-stretching-session" data-date="${d}"`);
+  });
+
+  it("colors the rest icon like every other icon, with green Zs", () => {
+    const css = readStyles();
+    expect(css).not.toMatch(/\.rest\s*\{[^}]*color/);
+    expect(css).toMatch(/\.zs i \{[^}]*color: #34d399;/);
   });
 
   it("resumes an active workout and never offers a second start", async () => {
@@ -196,8 +214,28 @@ describe("Home fits one screen", () => {
     const html = await renderHomeView(await setup(MON));
     const dash = html.slice(html.indexOf("data-home-dash"));
     expect(dash.match(/home-widget/g)).toHaveLength(2);
-    expect(dash).not.toMatch(/data-sheet=|summary-list|trend-row|class="card" data-injury-check/);
+    expect(dash).not.toMatch(/data-sheet=|summary-list|class="card" data-injury-check/);
     expect(html).not.toContain("data-today-card");
+  });
+
+  it("opens one widget in place and shrinks the other, without a sheet or another tab", async () => {
+    const state = await setup(MON);
+    const states = async () => {
+      const html = await renderHomeView(state);
+      const dash = html.slice(html.indexOf("data-home-dash"));
+      expect(dash).not.toContain("data-sheet=");
+      // The card's own button only toggles. Leaving for PRs takes the separate link inside.
+      expect(dash.match(/class="widget-toggle" data-action="toggle-widget"/g)).toHaveLength(2);
+      expect(dash.match(/data-nav=/g)).toHaveLength(1);
+      expect(Array.from(dash.matchAll(/data-trend="([a-z_]+)"/g)).map((m) => m[1])).toEqual([...HEALTH_METRICS]);
+      const open = 2 - (dash.match(/ inert>/g) ?? []).length;
+      return [...Array.from(dash.matchAll(/data-state="([a-z]+)"/g)).map((m) => m[1]), open];
+    };
+    expect(await states()).toEqual(["default", "default", 0]);
+    state.homeExpandedWidget = "health";
+    expect(await states()).toEqual(["expanded", "slim", 1]);
+    state.homeExpandedWidget = "strength";
+    expect(await states()).toEqual(["slim", "expanded", 1]);
   });
 
   it("locks scrolling only when the widgets end above the navigation bar", () => {
@@ -208,7 +246,7 @@ describe("Home fits one screen", () => {
 
   it("animates with transform and opacity only", () => {
     const css = readStyles();
-    for (const name of ["today-glow", "z-drift", "check-pop"]) {
+    for (const name of ["live-halo", "live-orbit", "live-sheen", "live-icon", "z-drift", "check-pop"]) {
       const start = css.indexOf(`@keyframes ${name}`);
       const body = css.slice(start, css.indexOf("\n}\n", start));
       const props = Array.from(body.matchAll(/^\s{4}([a-z-]+):/gm)).map((m) => m[1]);
@@ -217,6 +255,39 @@ describe("Home fits one screen", () => {
     }
     // Without motion the Zs are never drawn, so nothing static takes their place.
     expect(css).toMatch(/\.zs i \{[^}]*opacity: 0;/);
+  });
+});
+
+describe("Workout tab without a running workout", () => {
+  it("shows today's workout with Start, plus unplanned and fallback", async () => {
+    const state = await setup(MON);
+    const html = await renderWorkoutView(state);
+    expect(html).toContain("Start Today's Workout");
+    expect(html).toMatch(/data-action="start-today-workout" data-plan-id="\d+"/);
+    expect(html).toContain("summary-list");
+    expect(html).toContain('data-action="start-unplanned-workout"');
+    expect(html).toContain('data-action="open-fallback-menu"');
+    state.fallbackMenuOpen = true;
+    expect(await renderWorkoutView(state)).toContain('data-sheet="fallback"');
+  });
+
+  it("offers optional stretching on a rest day, and no second start once today is done", async () => {
+    const state = await setup(TUE);
+    const rest = await renderWorkoutView(state);
+    expect(rest).toContain('data-action="generate-stretching-session"');
+    expect(rest).not.toContain('data-action="start-today-workout"');
+    await train(WED);
+    const done = await renderWorkoutView(state);
+    expect(done).toContain("Today&#39;s Workout Is Done");
+    expect(done).not.toContain('data-action="start-today-workout"');
+  });
+
+  it("asks for a live plan first when live mode has none", async () => {
+    const state = await setup(MON);
+    await setAppSetting(db, "app_mode", "live");
+    const html = await renderWorkoutView(state);
+    expect(html).toContain('data-action="generate-live-plan"');
+    expect(html).not.toContain('data-action="start-today-workout"');
   });
 });
 
@@ -265,5 +336,9 @@ describe("strength widget", () => {
     const s = await loadStrengthSummary(db, MON);
     expect(s).toMatchObject({ scorePct: 15, qualifyingMovements: 2, monthDelta: 10 });
     expect(s.areas).toEqual({ push: 10, pull: null, legs: 20 });
+    expect(s.movements).toEqual([
+      { name: "Barbell Back Squat", load_basis: "total", firstLoad: 200, latestLoad: 240, changePct: 20 },
+      { name: "Barbell Bench Press", load_basis: "total", firstLoad: 100, latestLoad: 110, changePct: 10 }
+    ]);
   });
 });

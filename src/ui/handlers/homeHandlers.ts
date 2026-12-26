@@ -10,7 +10,8 @@ import { syncCachedFixtureSkeletonsToProfile } from "../../plans/fixtures.ts";
 import { applyFixtureStretchingSession } from "../../plans/stretching.ts";
 import type { WorkoutPlanPayload } from "../../plans/types.ts";
 import { parseHumeFormData } from "../humeView.ts";
-import { formatFriendlyDate } from "../state.ts";
+import { widgetState } from "../homeView.ts";
+import { formatFriendlyDate, type HomeWidget } from "../state.ts";
 import type { HandlerContext } from "./context.ts";
 
 export function wireHomeHandlers(ctx: HandlerContext): void {
@@ -39,9 +40,25 @@ export function wireHomeHandlers(ctx: HandlerContext): void {
     });
   });
 
-  // Home widgets and the Before You Train row open a sheet instead of growing the page.
+  // A widget opens in place while the other shrinks. Only data-state changes, so CSS can animate it.
+  const widgets = root.querySelectorAll<HTMLElement>("[data-widget]");
+  widgets.forEach((widget) => {
+    const toggle = widget.querySelector<HTMLButtonElement>('[data-action="toggle-widget"]');
+    toggle?.addEventListener("click", () => {
+      const id = widget.dataset.widget as HomeWidget;
+      state.homeExpandedWidget = state.homeExpandedWidget === id ? null : id;
+      widgets.forEach((el) => {
+        const next = widgetState(el.dataset.widget as HomeWidget, state.homeExpandedWidget);
+        el.dataset.state = next;
+        el.querySelector('[data-action="toggle-widget"]')?.setAttribute("aria-expanded", String(next === "expanded"));
+        el.querySelector(".widget-detail")?.toggleAttribute("inert", next !== "expanded");
+      });
+    });
+  });
+
+  // The Before You Train row and the Latest Hume button open a sheet instead of growing the page.
   for (const [action, sheet] of [
-    ["open-health-sheet", "health"],
+    ["open-latest-hume", "hume"],
     ["open-home-alerts", "alerts"],
     ["close-home-sheet", null]
   ] as const) {

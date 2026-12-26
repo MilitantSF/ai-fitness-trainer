@@ -125,8 +125,12 @@ export function syncOverlaysAfterRender(root: HTMLElement): void {
         ? '[data-action="open-notifications"]'
         : visibleSheet === "week"
           ? '[data-action="open-week"]'
-        : visibleSheet === "health"
-          ? '[data-action="open-health-sheet"]'
+        : visibleSheet === "latest-hume"
+          ? '[data-action="open-latest-hume"]'
+        : visibleSheet === "hume"
+          ? '[data-action="open-hume-editor"]'
+        : visibleSheet === "fallback"
+          ? `details[data-menu="${SHEET_RETURN_MENU}"] > summary, [data-action="open-fallback-menu"]`
         : visibleSheet === "alerts"
           ? '[data-action="open-home-alerts"]'
         : `details[data-menu="${SHEET_RETURN_MENU}"] > summary`;

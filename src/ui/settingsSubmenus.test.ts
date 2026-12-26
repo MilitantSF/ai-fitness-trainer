@@ -5,6 +5,7 @@ import { FitnessDb } from "../db/client.ts";
 import { DB_NAME } from "../db/schema.ts";
 import { getEffectiveParameters, seedParametersAndProfile } from "../parameters/engine.ts";
 import { addTypedEquipment } from "../onboarding/service.ts";
+import { addInjury } from "../injuries/injuries.ts";
 import { renderSettingsView } from "./settingsView.ts";
 import type { AppState, SettingsSubmenu } from "./state.ts";
 import { createRestTimerState } from "./restTimer.ts";
@@ -63,23 +64,24 @@ describe("CL-48: Settings submenus and Parameters moved into Settings", () => {
     return db;
   }
 
-  it("shows a centered Settings root menu with the five submenu rows", async () => {
+  it("shows a centered Settings root menu with the six submenu rows", async () => {
     const d = await openFresh();
     const state = await makeState(d);
     const html = await renderSettingsView(state);
     expect(html).toContain("<h2>Settings</h2>");
     const ids = Array.from(html.matchAll(/data-submenu="([a-z]+)"/g)).map((m) => m[1]);
-    expect(ids).toEqual(["profile", "equipment", "parameters", "integrations", "data"]);
+    expect(ids).toEqual(["profile", "equipment", "injuries", "parameters", "integrations", "data"]);
     for (const title of [
       "Profile &amp; Goals",
       "Home Equipment",
+      "Injuries",
       "Training Parameters",
       "Integrations &amp; Private Keys",
       "Backup, Export &amp; Data"
     ]) {
       expect(html).toContain(`<span class="settings-menu-title">${title}</span>`);
     }
-    expect((html.match(/row-chevron/g) ?? []).length).toBe(5);
+    expect((html.match(/row-chevron/g) ?? []).length).toBe(6);
     // Root menu does not embed the long stacked sections.
     expect(html).not.toContain('data-form="settings-add-equip"');
     expect(html).not.toContain('data-action="export-backup"');
@@ -136,15 +138,29 @@ describe("CL-48: Settings submenus and Parameters moved into Settings", () => {
     }
   });
 
-  it("removes Parameters from the main bottom navigation, leaving Home, History, Injuries, Settings", () => {
+  it("holds every injury control in the Injuries submenu and counts open injuries on the menu", async () => {
+    const d = await openFresh();
+    const state = await makeState(d);
+    expect(await renderSettingsView(state)).toContain("None active");
+    await addInjury(d, { body_area: "knee_l", severity: "mild", source: "manual" });
+    expect(await renderSettingsView(state)).toContain("1 active");
+    state.settingsSubmenu = "injuries";
+    const html = await renderSettingsView(state);
+    expect(html).toContain('<h2 class="settings-submenu-title">Injuries</h2>');
+    for (const action of ["settings-back", "open-injury-form", "change-injury-status", "rate-injury"])
+      expect(html).toContain(`data-action="${action}"`);
+  });
+
+  it("removes Parameters from the main bottom navigation, and gives Workout its own tab in place of Injuries", () => {
     const main = readFileSync(new URL("../main.ts", import.meta.url), "utf8");
     const navStart = main.indexOf('<nav class="bottom-nav glass"');
     const nav = main.slice(navStart, main.indexOf("</nav>", navStart));
     const tabs = Array.from(nav.matchAll(/data-nav="([^"]+)"/g)).map((m) => m[1]);
     expect(tabs).not.toContain("parameters");
     expect(nav).not.toContain(">Params<");
-    expect(tabs.slice(1)).toEqual(["history", "prs", "injuries", "settings"]);
-    expect(tabs).toHaveLength(5);
+    expect(tabs).toEqual(["home", "workout", "history", "prs", "settings"]);
+    // Older links to Injuries open it inside Settings.
+    expect(main).toMatch(/case "injuries":[^}]*?state\.settingsSubmenu = "injuries";/);
     expect(main).toContain('state.settingsSubmenu = "parameters"');
   });
 });

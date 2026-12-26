@@ -127,13 +127,8 @@ export function pillLayout(input: {
   titleWidth: number;
   bellRight: number;
   textWidth: number;
-  /** Right edge of a control on the left of the header. The title hides instead of sliding then. */
-  leftControlRight: number | null;
 }): PillLayout {
   const want = Math.min(MAX_PILL_WIDTH, input.textWidth + PILL_CHROME);
-  if (input.leftControlRight !== null) {
-    return { width: Math.floor(Math.max(44, Math.min(want, input.bellRight - input.leftControlRight - 10))), titleShift: 0 };
-  }
   const gap = 12;
   const beside = input.bellRight - (input.titleLeft + input.titleWidth) - gap;
   if (beside >= want) return { width: Math.ceil(want), titleShift: 0 };
@@ -186,7 +181,6 @@ export function syncNotificationPreview(root: HTMLElement, state: AppState): voi
   }
   const title = brand.querySelector<HTMLElement>("h1")!;
   const text = bell.querySelector<HTMLElement>(".notif-text")!;
-  const leftControl = brand.querySelector<HTMLElement>(".brand-home");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const wasOpen = openPreviewId !== null;
   openPreviewId = preview.id;
@@ -199,15 +193,13 @@ export function syncNotificationPreview(root: HTMLElement, state: AppState): voi
       titleLeft: brand.getBoundingClientRect().left + title.offsetLeft,
       titleWidth: title.offsetWidth,
       bellRight: bell.getBoundingClientRect().right,
-      textWidth: Math.ceil(text.getBoundingClientRect().width),
-      leftControlRight: leftControl?.getBoundingClientRect().right ?? null
+      textWidth: Math.ceil(text.getBoundingClientRect().width)
     });
     brand.style.setProperty("--pill-w", layout.width + "px");
     brand.style.setProperty("--title-shift", layout.titleShift + "px");
     return layout;
   };
   const layout = place();
-  brand.classList.toggle("hides-title", leftControl !== null);
   if (wasOpen) brand.classList.add("pill-open");
   void bell.offsetWidth;
   brand.classList.remove("is-instant");

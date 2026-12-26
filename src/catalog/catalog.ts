@@ -295,27 +295,48 @@ export interface StrengthScore {
   qualifyingMovements: number;
 }
 
-/**
- * Composite Strength Score (§2.6, §3.10, §4.3) over the given history rows: for each movement with
- * at least 2 completed loaded sessions, the change from its first top load to its latest, averaged
- * across movements. Null when no movement qualifies.
- */
-export function strengthScoreOf(history: readonly MovementHistoryRecord[]): StrengthScore {
+export interface MovementChange {
+  name: string;
+  load_basis: MovementHistoryRecord["load_basis"];
+  firstLoad: number;
+  latestLoad: number;
+  changePct: number;
+}
+
+/** First top load against the latest, for each movement with at least 2 completed loaded sessions. */
+export function strengthChangesOf(history: readonly MovementHistoryRecord[]): MovementChange[] {
   const byKey = new Map<string, MovementHistoryRecord[]>();
   for (const row of history) {
     if (row.skipped || row.top_load <= 0) continue;
     if (!Array.isArray(row.sets) || !row.sets.some((s) => (s as CatalogSetEntry).completed)) continue;
     byKey.set(row.movement_key, [...(byKey.get(row.movement_key) ?? []), row]);
   }
-  const changes: number[] = [];
+  const changes: MovementChange[] = [];
   for (const rows of byKey.values()) {
     if (rows.length < 2) continue;
     rows.sort((a, b) => a.date.localeCompare(b.date) || (a.id ?? 0) - (b.id ?? 0));
     const first = rows[0]!.top_load;
-    changes.push(((rows[rows.length - 1]!.top_load - first) / first) * 100);
+    const latest = rows[rows.length - 1]!;
+    changes.push({
+      name: latest.movement_name,
+      load_basis: latest.load_basis,
+      firstLoad: first,
+      latestLoad: latest.top_load,
+      changePct: ((latest.top_load - first) / first) * 100
+    });
   }
+  return changes;
+}
+
+/**
+ * Composite Strength Score (§2.6, §3.10, §4.3) over the given history rows: for each movement with
+ * at least 2 completed loaded sessions, the change from its first top load to its latest, averaged
+ * across movements. Null when no movement qualifies.
+ */
+export function strengthScoreOf(history: readonly MovementHistoryRecord[]): StrengthScore {
+  const changes = strengthChangesOf(history);
   if (changes.length === 0) return { scorePct: null, qualifyingMovements: 0 };
-  const mean = changes.reduce((sum, v) => sum + v, 0) / changes.length;
+  const mean = changes.reduce((sum, c) => sum + c.changePct, 0) / changes.length;
   return { scorePct: Math.round(mean * 10) / 10, qualifyingMovements: changes.length };
 }
 

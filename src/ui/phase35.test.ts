@@ -198,7 +198,7 @@ describe("Phase 3.5 Home", () => {
     expect(main).toContain('data-action="close-notifications"');
   });
 
-  it("renders real trend values, a sparkline per metric and Log Hume in the health sheet", async () => {
+  it("renders real trend values, a sparkline per metric and Log Hume inside the health widget", async () => {
     const state = await setup(MON);
     for (const [back, lb] of [[20, 190], [15, 188], [2, 182], [0, 180]] as const) {
       await state.db.add("body_metrics", {
@@ -209,11 +209,8 @@ describe("Phase 3.5 Home", () => {
       } as never);
     }
     const home = await renderHomeView(state);
-    expect(home.match(/data-sparkline/g)).toHaveLength(1);
     expect(home.match(/data-strength-score/g)).toHaveLength(1);
-    state.homeSheet = "health";
-    const page = await renderHomeView(state);
-    const html = page.slice(page.indexOf('data-sheet="health"'));
+    const html = home.slice(home.indexOf('id="widget-health"'), home.indexOf('data-widget="strength"'));
     expect(Array.from(html.matchAll(/data-trend="([a-z_]+)"/g)).map((m) => m[1])).toEqual([
       "readiness", "weight", "body_fat", "sleep", "hrv", "resting_hr"
     ]);

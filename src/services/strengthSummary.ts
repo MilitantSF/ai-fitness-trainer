@@ -1,4 +1,4 @@
-import { strengthScoreOf, type StrengthScore } from "../catalog/catalog.ts";
+import { strengthChangesOf, strengthScoreOf, type MovementChange, type StrengthScore } from "../catalog/catalog.ts";
 import type { FitnessDb } from "../db/client.ts";
 import { addDaysIso } from "../db/dates.ts";
 import type { CoverageGroup } from "../db/enums.ts";
@@ -29,6 +29,8 @@ export interface StrengthSummary extends StrengthScore {
   /** Points gained or lost against the score 30 days ago. Null when there was no score then. */
   monthDelta: number | null;
   areas: Record<StrengthArea, number | null>;
+  /** Every movement in the score, biggest gain first. */
+  movements: MovementChange[];
 }
 
 /** The composite score, its 30-day change, and the same score for push, pull and leg movements. */
@@ -40,6 +42,7 @@ export async function loadStrengthSummary(db: FitnessDb, today: string): Promise
   return {
     ...total,
     monthDelta: total.scorePct === null || before === null ? null : Math.round((total.scorePct - before) * 10) / 10,
-    areas: { push: area("push"), pull: area("pull"), legs: area("legs") }
+    areas: { push: area("push"), pull: area("pull"), legs: area("legs") },
+    movements: strengthChangesOf(history).sort((a, b) => b.changePct - a.changePct)
   };
 }

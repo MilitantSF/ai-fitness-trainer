@@ -69,12 +69,10 @@ describe("Notification Center", () => {
       for (const bellRight of [right, right - 42]) {
         for (const textWidth of [40, 150, 900]) {
           const titleLeft = width / 2 - 55;
-          const p = pillLayout({ brandLeft, titleLeft, titleWidth: 110, bellRight, textWidth, leftControlRight: null });
+          const p = pillLayout({ brandLeft, titleLeft, titleWidth: 110, bellRight, textWidth });
           const left = bellRight - p.width;
           expect(left).toBeGreaterThanOrEqual(titleLeft + p.titleShift + 110 + 10);
           expect(titleLeft + p.titleShift).toBeGreaterThanOrEqual(brandLeft - 1);
-          const w = pillLayout({ brandLeft, titleLeft, titleWidth: 110, bellRight, textWidth, leftControlRight: 80 });
-          expect(bellRight - w.width).toBeGreaterThanOrEqual(90);
         }
       }
     }

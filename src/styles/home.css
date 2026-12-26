@@ -11,31 +11,245 @@ html.home-fits {
   gap: 12px;
 }
 
+/* Each widget has three sizes. data-state picks one and the folds animate between them. */
 .home-widget {
-  display: grid;
-  gap: 10px;
-  width: 100%;
   margin: 0;
-  color: var(--text);
+  -webkit-tap-highlight-color: transparent;
+  transition: padding 360ms cubic-bezier(0.22, 1, 0.36, 1), border-color 240ms ease;
+}
+
+.home-widget[data-state="expanded"] {
+  border-color: var(--accent-line);
+}
+
+.widget-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
 }
 
-.widget-head,
+/* The whole card opens and closes the widget. */
+.widget-toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+}
+
+.widget-toggle:focus-visible {
+  outline: none;
+}
+
+.widget-toggle:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.widget-toggle > .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+  transform: rotate(90deg);
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-state="expanded"] > .widget-toggle > .icon {
+  transform: rotate(-90deg);
+}
+
+.widget-title {
+  margin-right: auto;
+  color: var(--text-soft);
+  font-size: 0.86rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.widget-aside {
+  display: none;
+  align-items: center;
+  gap: 9px;
+}
+
+[data-state="default"] .in-default,
+[data-state="expanded"] .in-expanded,
+[data-state="slim"] .in-slim {
+  display: flex;
+  animation: fade-in 260ms ease-out;
+}
+
+.slim-value {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.slim-value b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.slim-value.tone-good,
+.slim-value.tone-good b {
+  color: #34d399;
+}
+
+.slim-value.tone-fair,
+.slim-value.tone-fair b {
+  color: var(--warn);
+}
+
+.slim-value.tone-low,
+.slim-value.tone-low b {
+  color: var(--danger);
+}
+
+/* No room beside the numbers, so the tag sits on the top edge. */
+.in-slim .sample-tag,
+.trend-tile .sample-tag {
+  position: absolute;
+  top: -8px;
+  right: 12px;
+  background: var(--surface);
+  font-size: 0.6rem;
+}
+
+.widget-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition: grid-template-rows 360ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease, visibility 0s linear 360ms;
+}
+
+.widget-fold > div {
+  display: grid;
+  gap: var(--widget-gap, 10px);
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The space above a fold belongs to its content, so it closes to nothing. */
+.widget-fold > div::before {
+  content: "";
+  height: 0;
+}
+
+[data-state="default"] > .widget-overview,
+.strength-widget[data-state="expanded"] > .widget-overview,
+[data-state="expanded"] > .widget-detail {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.trend-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* Name and change on top, 7-day average and its line below. */
+.trend-tile {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 3px 10px;
+  padding: 7px 10px 8px;
+  border: 1px solid rgb(148 163 184 / 0.12);
+  border-radius: 13px;
+  background: rgb(15 23 42 / 0.7);
+}
+
+.trend-tile .delta {
+  grid-area: 1 / 2;
+  padding: 1px 6px;
+  font-size: 0.68rem;
+}
+
+.trend-tile .trend-value {
+  white-space: nowrap;
+}
+
+.trend-tile .sparkline {
+  justify-self: end;
+  width: 100%;
+  max-width: 84px;
+  height: 26px;
+}
+
+.widget-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.widget-foot .widget-hint {
+  flex: 1 1 0;
+  font-size: 0.72rem;
+  line-height: 1.3;
+}
+
+/* Above the card-wide hit area. */
+.widget-foot .btn {
+  position: relative;
+  z-index: 1;
+}
+
+.strength-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.strength-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 52px;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 2px;
+  border-top: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+
+.strength-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strength-loads {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.strength-list b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .health-row,
 .strength-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-}
-
-.widget-title {
-  color: var(--text-soft);
-  font-size: 0.86rem;
-  font-weight: 650;
 }
 
 .widget-hint {
@@ -53,9 +267,6 @@ html.home-fits {
   font-weight: 550;
 }
 
-.trend-label .sample-tag {
-  margin-left: 6px;
-}
 
 .health-main {
   display: flex;
@@ -86,7 +297,7 @@ html.home-fits {
   color: var(--danger);
 }
 
-.health-widget .sparkline {
+.health-row .sparkline {
   width: 126px;
   height: 42px;
 }
@@ -102,12 +313,6 @@ html.home-fits {
 .health-sub b {
   color: var(--text);
   font-weight: 650;
-}
-
-.health-sub .icon {
-  width: 16px;
-  height: 16px;
-  margin-left: auto;
 }
 
 .strength-row b {
@@ -200,22 +405,25 @@ html.home-fits {
 /* Tall phones have room to spare, unless the Before You Train row takes it. */
 @media (min-height: 800px) {
   .home-dash:not(:has(.alert-row)) .home-widget {
-    gap: 14px;
+    --widget-gap: 12px;
+  }
+  .home-dash:not(:has(.alert-row)) [data-state="default"] {
+    --widget-gap: 14px;
     padding: 18px 16px;
   }
   .health-main b {
     font-size: 2.6rem;
   }
-  .health-widget .sparkline {
+  .health-row .sparkline {
     width: 150px;
     height: 56px;
   }
-  .strength-areas > span {
+  [data-state="default"] .strength-areas > span {
     flex-direction: column;
     gap: 1px;
     padding: 9px 11px;
   }
-  .strength-areas b {
+  [data-state="default"] .strength-areas b {
     font-size: 0.98rem;
   }
 }
@@ -226,13 +434,13 @@ html.home-fits {
     gap: 8px;
   }
   .home-widget {
-    gap: 7px;
+    --widget-gap: 7px;
     padding: 11px 14px;
   }
   .health-main b {
     font-size: 1.9rem;
   }
-  .health-widget .sparkline {
+  .health-row .sparkline {
     height: 34px;
   }
 }
@@ -293,20 +501,6 @@ html.home-fits {
   border-top: 1px solid var(--border);
 }
 
-/* Trends */
-.trend-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 84px 76px;
-  align-items: center;
-  gap: 10px;
-  min-height: 50px;
-  border-top: 1px solid var(--border);
-}
-
-.trend-row:first-child {
-  border-top: 0;
-}
-
 .trend-label {
   display: block;
   color: var(--muted);
@@ -346,18 +540,13 @@ html.home-fits {
   fill: rgb(152 166 191 / 0.4);
 }
 
-.trends-note {
-  margin: 8px 0 0 !important;
-  font-size: 0.76rem !important;
-}
-
 /* Both extra rows at once: the widgets give up a little height. */
 .home-pinned:has(.strip-cta) + .home-dash:has(.alert-row) {
   gap: 8px;
 }
 
 .home-pinned:has(.strip-cta) + .home-dash:has(.alert-row) .home-widget {
-  gap: 7px;
+  --widget-gap: 7px;
   padding: 11px 14px;
 }
 
@@ -373,12 +562,54 @@ html.home-fits {
 }
 
 @media (max-width: 345px) {
-  .trend-row {
-    grid-template-columns: minmax(0, 1fr) 66px 70px;
-    gap: 7px;
-  }
-
   .sparkline {
     width: 66px;
   }
+}
+
+/* An open widget tightens up when the alert row is showing or the phone is short. */
+.home-dash:has(.alert-row) .trend-grid {
+  gap: 6px;
+}
+
+.home-dash:has(.alert-row) .trend-tile {
+  padding-block: 4px;
+}
+
+.home-dash:has(.alert-row) .trend-tile .sparkline {
+  height: 20px;
+}
+
+.home-dash:has(.alert-row) .strength-list li {
+  padding-block: 5px;
+}
+
+.home-dash:has(.alert-row) .strength-list li:nth-child(n + 3) {
+  display: none;
+}
+
+@media (max-height: 740px) {
+  .widget-toggle {
+    min-height: 20px;
+  }
+  .trend-grid {
+    gap: 6px;
+  }
+  .trend-tile {
+    padding-block: 3px;
+  }
+  .trend-tile .sparkline {
+    height: 20px;
+  }
+  .strength-list li {
+    padding-block: 5px;
+  }
+  .strength-list li:nth-child(n + 4) {
+    display: none;
+  }
+}
+
+/* After the density rules above, so a slim widget is one line on every screen. */
+.home-dash .home-widget[data-state="slim"] {
+  padding-block: 8px;
 }

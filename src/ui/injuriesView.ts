@@ -117,7 +117,6 @@ export async function renderInjuriesView(state: AppState): Promise<string> {
     .join("");
 
   return `
-    <h2 class="screen-title">Injuries</h2>
     ${suggestionHtml}
     ${
       state.injuryFormOpen

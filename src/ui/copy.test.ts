@@ -80,7 +80,7 @@ describe("User-facing copy (CL-26, CL-27, CL-29, CL-30)", () => {
     html.push(await renderHistoryView(state));
     html.push(await renderInjuriesView(state));
     html.push(await renderParametersView(state));
-    for (const sub of ["menu", "profile", "equipment", "parameters", "integrations", "data"] as const) {
+    for (const sub of ["menu", "profile", "equipment", "injuries", "parameters", "integrations", "data"] as const) {
       state.settingsSubmenu = sub;
       html.push(await renderSettingsView(state));
     }

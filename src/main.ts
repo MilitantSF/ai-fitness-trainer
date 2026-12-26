@@ -10,7 +10,6 @@ import { getEffectiveParameters, seedParametersAndProfile } from "./parameters/e
 import { checkStoragePersistence, isIosSafari, isStandaloneMode, registerServiceWorker } from "./pwa/platform.ts";
 import { renderHistoryView, renderPrsView } from "./ui/historyView.ts";
 import { renderHomeView } from "./ui/homeView.ts";
-import { renderInjuriesView } from "./ui/injuriesView.ts";
 import { renderOnboardingProgress, renderOnboardingView } from "./ui/onboardingView.ts";
 import { renderSettingsView } from "./ui/settingsView.ts";
 import { handleOuraOAuthCallback, syncOuraData } from "./data/oura.ts";
@@ -198,8 +197,10 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
     }
   }
 
-  // Home's sheets belong to Home: leaving it closes them.
-  if (state.tab !== "home") Object.assign(state, { weekOpen: false, weekDraft: [], weekMessage: null, homeSheet: null });
+  // Home's sheets and open widget belong to Home: leaving it closes them.
+  if (state.tab !== "home") {
+    Object.assign(state, { weekOpen: false, weekDraft: [], weekMessage: null, homeSheet: null, homeExpandedWidget: null });
+  }
 
   let contentHtml = "";
   switch (state.tab) {
@@ -219,7 +220,10 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
       contentHtml = await renderPrsView(state);
       break;
     case "injuries":
-      contentHtml = await renderInjuriesView(state);
+      // Injuries lives in Settings, so any older link lands there.
+      state.tab = "settings";
+      state.settingsSubmenu = "injuries";
+      contentHtml = await renderSettingsView(state);
       break;
     case "parameters":
       // CL-48: Parameters moved into Settings → Training Parameters.
@@ -237,12 +241,10 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
   const bottomNav = showBottomNav
     ? `
       <nav class="bottom-nav glass" aria-label="Main navigation">
-        <button class="nav-btn ${state.tab === "home" || state.tab === "workout" ? "active" : ""}" data-nav="${
-          state.activeSession ? "workout" : "home"
-        }"${current(state.tab === "home" || state.tab === "workout")}>${icon(state.activeSession ? "dumbbell" : "home")}<span>${state.activeSession ? "Workout" : "Home"}</span></button>
+        <button class="nav-btn ${state.tab === "home" ? "active" : ""}" data-nav="home"${current(state.tab === "home")}>${icon("home")}<span>Home</span></button>
+        <button class="nav-btn ${state.tab === "workout" ? "active" : ""}" data-nav="workout"${current(state.tab === "workout")}>${icon("dumbbell")}<span>Workout</span></button>
         <button class="nav-btn ${state.tab === "history" ? "active" : ""}" data-nav="history"${current(state.tab === "history")}>${icon("history")}<span>History</span></button>
         <button class="nav-btn ${state.tab === "prs" ? "active" : ""}" data-nav="prs"${current(state.tab === "prs")}>${icon("trophy")}<span>PRs</span></button>
-        <button class="nav-btn ${state.tab === "injuries" ? "active" : ""}" data-nav="injuries"${current(state.tab === "injuries")}>${icon("bandage")}<span>Injuries</span></button>
         <button class="nav-btn ${state.tab === "settings" ? "active" : ""}" data-nav="settings"${current(state.tab === "settings")}>${icon("settings")}<span>Settings</span></button>
       </nav>
     `
@@ -270,7 +272,6 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
         <div class="brand">
           <img class="brand-watermark" src="${import.meta.env.BASE_URL}icon-192.png" alt="" aria-hidden="true" />
           <h1>Fitness AI</h1>
-          ${liveWorkout ? `<button class="brand-home" data-nav="home">${icon("chevron")}<span>Home</span></button>` : ""}
           ${statusAlert}
           ${notificationBell}
         </div>
@@ -355,6 +356,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
       // CL-48: tapping the Settings tab always opens the Settings root menu.
       if (target === "settings") state.settingsSubmenu = "menu";
       state.notificationsOpen = false;
+      state.fallbackMenuOpen = false;
       // The render below resets the scroll on a new screen; this covers tapping the current tab.
       resetScroll(browserScrollEnv(root));
       void render(root, state);

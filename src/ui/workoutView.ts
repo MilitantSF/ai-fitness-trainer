@@ -4,10 +4,11 @@ import { BODY_AREAS, LOAD_BASES, STOP_REASONS, type BodyArea, type LoadBasis } f
 import type { EquipmentRecord } from "../db/schema.ts";
 import { isBarbell } from "../equipment/loads.ts";
 import { BODY_AREA_LABELS } from "../injuries/injuries.ts";
-import { checkButton, emptyState, overflowMenu, ratingRadioStrip } from "./components.ts";
+import { checkButton, overflowMenu, ratingRadioStrip } from "./components.ts";
 import { icon, iconBadge, type IconName } from "./icons.ts";
 import { escapeHtml, formatFriendlyDate, formatRestTime, type AppState } from "./state.ts";
 import { formatRpe, renderRpeOptions } from "../rpe.ts";
+import { renderWorkoutLauncher } from "./workoutLauncher.ts";
 import { loadPrBadgeIndex } from "../services/personalRecords.ts";
 import {
   ADD_KEY,
@@ -307,14 +308,7 @@ function selectorPanel(cards: readonly WheelCard[], onStage: string): string {
 
 export async function renderWorkoutView(state: AppState): Promise<string> {
   const session = state.activeSession;
-  if (!session) {
-    return `
-      <div class="card">
-        ${emptyState("No Active Workout", "Start today's workout, a fallback workout, or an unplanned workout from Home.")}
-        <button class="btn primary big-cta" data-nav="home">Go to Home</button>
-      </div>
-    `;
-  }
+  if (!session) return renderWorkoutLauncher(state);
 
   const wheel = state.workoutWheel;
   const cards = wheelCards(session);

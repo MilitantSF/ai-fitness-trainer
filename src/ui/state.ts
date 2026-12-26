@@ -111,8 +111,10 @@ export interface AppState {
   dayOverrideFormOpen?: boolean;
   /** Phase 3.5: movement form opened from the exercise overflow menu. */
   movementForm?: { movementId: number; kind: "substitute" | "pain" } | null;
-  /** Home sheet opened from a widget or the Before You Train row. */
-  homeSheet?: "health" | "alerts" | null;
+  /** Home sheet opened from the Before You Train row or the Latest Hume button. */
+  homeSheet?: "hume" | "alerts" | null;
+  /** The Home widget opened in place. The other one shrinks to a single line. */
+  homeExpandedWidget?: HomeWidget | null;
   /** Completed dates already drawn on Home, so a new check animates once. */
   seenDoneDates?: ReadonlySet<string>;
   /** The graphical week view is open below the Home calendar strip. */
@@ -125,11 +127,14 @@ export interface AppState {
   notificationsOpen?: boolean;
   /** Review Item 3: pending Home notice count from the last Home render (drives the header bell). */
   homeNoticeCount?: number;
-  /** Phase 3.5: Add Injury form is open on the Injuries tab. */
+  /** Phase 3.5: Add Injury form is open in Settings → Injuries. */
   injuryFormOpen?: boolean;
 }
 
-export type SettingsSubmenu = "menu" | "profile" | "equipment" | "parameters" | "integrations" | "data";
+/** A Home widget that can open in place. */
+export type HomeWidget = "health" | "strength";
+
+export type SettingsSubmenu = "menu" | "profile" | "equipment" | "injuries" | "parameters" | "integrations" | "data";
 
 export function escapeHtml(text: string): string {
   return text

@@ -147,7 +147,8 @@ export function widgetState(id: HomeWidget, expanded: HomeWidget | null | undefi
 }
 
 /**
- * A widget with all three of its sizes in the page, so data-state alone animates between them.
+ * A widget with all three of its sizes in the page, so data-state alone switches between them.
+ * The panel and body are separate layers for ui/widgetMotion.ts to slide.
  * The header button's hit area covers the card. `asides` is the text beside the title in each state.
  */
 function homeWidget(w: {
@@ -161,7 +162,8 @@ function homeWidget(w: {
 }): string {
   const state = widgetState(w.id, w.expanded);
   return `
-    <section class="card home-widget ${w.id}-widget" data-widget="${w.id}" data-state="${state}" ${w.attrs}>
+    <section class="home-widget ${w.id}-widget" data-widget="${w.id}" data-state="${state}" ${w.attrs}>
+      <div class="card widget-panel"><div class="widget-body">
       <button type="button" class="widget-toggle" data-action="toggle-widget" aria-expanded="${state === "expanded"}" aria-controls="widget-${w.id}">
         <span class="widget-title">${w.title}</span>
         ${WIDGET_STATES.map((s) => `<span class="widget-aside in-${s}">${w.asides[s]}</span>`).join("")}
@@ -169,6 +171,7 @@ function homeWidget(w: {
       </button>
       <div class="widget-fold widget-overview"><div>${w.overview}</div></div>
       <div class="widget-fold widget-detail" id="widget-${w.id}"${state === "expanded" ? "" : " inert"}><div>${w.detail}</div></div>
+      </div></div>
     </section>
   `;
 }

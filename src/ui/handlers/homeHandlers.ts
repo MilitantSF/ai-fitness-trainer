@@ -12,6 +12,7 @@ import type { WorkoutPlanPayload } from "../../plans/types.ts";
 import { parseHumeFormData } from "../humeView.ts";
 import { widgetState } from "../homeView.ts";
 import { formatFriendlyDate, type HomeWidget } from "../state.ts";
+import { resizeWidgets } from "../widgetMotion.ts";
 import type { HandlerContext } from "./context.ts";
 
 export function wireHomeHandlers(ctx: HandlerContext): void {
@@ -40,19 +41,22 @@ export function wireHomeHandlers(ctx: HandlerContext): void {
     });
   });
 
-  // A widget opens in place while the other shrinks. Only data-state changes, so CSS can animate it.
-  const widgets = root.querySelectorAll<HTMLElement>("[data-widget]");
+  // A widget opens in place while the other shrinks, without drawing the page again.
+  const dash = root.querySelector<HTMLElement>("[data-home-dash]");
+  const widgets = Array.from(root.querySelectorAll<HTMLElement>("[data-widget]"));
   widgets.forEach((widget) => {
     const toggle = widget.querySelector<HTMLButtonElement>('[data-action="toggle-widget"]');
     toggle?.addEventListener("click", () => {
       const id = widget.dataset.widget as HomeWidget;
       state.homeExpandedWidget = state.homeExpandedWidget === id ? null : id;
-      widgets.forEach((el) => {
-        const next = widgetState(el.dataset.widget as HomeWidget, state.homeExpandedWidget);
-        el.dataset.state = next;
-        el.querySelector('[data-action="toggle-widget"]')?.setAttribute("aria-expanded", String(next === "expanded"));
-        el.querySelector(".widget-detail")?.toggleAttribute("inert", next !== "expanded");
-      });
+      const apply = () =>
+        widgets.forEach((el) => {
+          const next = widgetState(el.dataset.widget as HomeWidget, state.homeExpandedWidget);
+          el.dataset.state = next;
+          el.querySelector('[data-action="toggle-widget"]')?.setAttribute("aria-expanded", String(next === "expanded"));
+          el.querySelector(".widget-detail")?.toggleAttribute("inert", next !== "expanded");
+        });
+      if (dash) resizeWidgets(dash, widgets, apply);
     });
   });
 

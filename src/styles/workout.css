@@ -529,6 +529,10 @@ html.workout-fits .app-shell {
   overflow: hidden;
 }
 
+.is-rolling :is(.wheel-card, .wheel-lip) {
+  will-change: transform, opacity;
+}
+
 .wheel-card {
   position: absolute;
   z-index: 2;

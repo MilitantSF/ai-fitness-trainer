@@ -349,6 +349,7 @@ export function renderWeekSheet(
     id: "week",
     title: "This Week",
     closeAction: "close-week",
+    framed: true,
     className: `week-layer${staged > 0 ? " is-dirty" : ""}`,
     heading: `
       <div class="week-heading">

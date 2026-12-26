@@ -7,19 +7,82 @@ html.home-fits {
 }
 
 .home-dash {
+  position: relative;
   display: grid;
   gap: 12px;
 }
 
-/* Each widget has three sizes. data-state picks one and the folds animate between them. */
+/*
+ * Each widget has three sizes and data-state picks one. ui/widgetMotion.ts moves between them with
+ * transform and opacity, so nothing here may transition a size. No paint containment: the slim
+ * widget's sample tag sits on its top edge.
+ */
 .home-widget {
-  margin: 0;
+  --widget-pad-y: 15px;
+  --widget-pad-x: 15px;
+  position: relative;
+  border-radius: var(--radius);
+  contain: layout style;
   -webkit-tap-highlight-color: transparent;
-  transition: padding 360ms cubic-bezier(0.22, 1, 0.36, 1), border-color 240ms ease;
 }
 
-.home-widget[data-state="expanded"] {
+.widget-panel {
+  margin: 0;
+  padding: 0;
+}
+
+.widget-body {
+  position: relative;
+  padding: var(--widget-pad-y) var(--widget-pad-x);
+}
+
+.home-widget[data-state="expanded"] .widget-panel {
   border-color: var(--accent-line);
+}
+
+/* Layers exist only while a widget resizes. */
+.home-widget.is-resizing,
+.is-resizing :is(.widget-panel, .widget-body) {
+  will-change: transform;
+}
+
+.home-widget:is(.is-growing, .widget-cover),
+:is(.is-growing, .widget-cover) > .widget-panel {
+  overflow: hidden;
+}
+
+/* The panel's own top edge is out of view while it slides, so the frame draws one. */
+:is(.is-growing, .widget-cover)::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: var(--radius);
+  border-top: 1px solid var(--card-specular);
+  border-radius: var(--radius) var(--radius) 0 0;
+  pointer-events: none;
+}
+
+:is(.is-growing, .widget-cover)[data-state="expanded"]::before {
+  border-top-color: var(--accent-line);
+}
+
+/* The old, larger widget fades over its smaller self and under the one that is opening. */
+.home-widget.widget-cover {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+.home-widget.is-growing {
+  z-index: 2;
+}
+
+.home-widget.widget-cover .widget-aside {
+  animation: none;
 }
 
 .widget-toggle {
@@ -60,10 +123,10 @@ html.home-fits {
   height: 15px;
   color: var(--accent);
   transform: rotate(90deg);
-  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-[data-state="expanded"] > .widget-toggle > .icon {
+[data-state="expanded"] .widget-toggle > .icon {
   transform: rotate(-90deg);
 }
 
@@ -126,11 +189,7 @@ html.home-fits {
 }
 
 .widget-fold {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  visibility: hidden;
-  transition: grid-template-rows 360ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease, visibility 0s linear 360ms;
+  display: none;
 }
 
 .widget-fold > div {
@@ -140,19 +199,16 @@ html.home-fits {
   overflow: hidden;
 }
 
-/* The space above a fold belongs to its content, so it closes to nothing. */
+/* An empty first row, so the gap also separates a fold from what is above it. */
 .widget-fold > div::before {
   content: "";
   height: 0;
 }
 
-[data-state="default"] > .widget-overview,
-.strength-widget[data-state="expanded"] > .widget-overview,
-[data-state="expanded"] > .widget-detail {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  visibility: visible;
-  transition-delay: 0s;
+[data-state="default"] .widget-overview,
+.strength-widget[data-state="expanded"] .widget-overview,
+[data-state="expanded"] .widget-detail {
+  display: block;
 }
 
 .trend-grid {
@@ -172,6 +228,7 @@ html.home-fits {
   border: 1px solid rgb(148 163 184 / 0.12);
   border-radius: 13px;
   background: rgb(15 23 42 / 0.7);
+  contain: layout style;
 }
 
 .trend-tile .delta {
@@ -409,7 +466,8 @@ html.home-fits {
   }
   .home-dash:not(:has(.alert-row)) [data-state="default"] {
     --widget-gap: 14px;
-    padding: 18px 16px;
+    --widget-pad-y: 18px;
+    --widget-pad-x: 16px;
   }
   .health-main b {
     font-size: 2.6rem;
@@ -435,7 +493,8 @@ html.home-fits {
   }
   .home-widget {
     --widget-gap: 7px;
-    padding: 11px 14px;
+    --widget-pad-y: 11px;
+    --widget-pad-x: 14px;
   }
   .health-main b {
     font-size: 1.9rem;
@@ -547,7 +606,8 @@ html.home-fits {
 
 .home-pinned:has(.strip-cta) + .home-dash:has(.alert-row) .home-widget {
   --widget-gap: 7px;
-  padding: 11px 14px;
+  --widget-pad-y: 11px;
+  --widget-pad-x: 14px;
 }
 
 .home-pinned:has(.strip-cta) + .home-dash:has(.alert-row) .strength-areas > span {
@@ -611,5 +671,5 @@ html.home-fits {
 
 /* After the density rules above, so a slim widget is one line on every screen. */
 .home-dash .home-widget[data-state="slim"] {
-  padding-block: 8px;
+  --widget-pad-y: 8px;
 }

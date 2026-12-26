@@ -14,6 +14,7 @@ import { renderOnboardingProgress, renderOnboardingView } from "./ui/onboardingV
 import { renderSettingsView } from "./ui/settingsView.ts";
 import { handleOuraOAuthCallback, syncOuraData } from "./data/oura.ts";
 import { formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
+import { initialLaunchTab } from "./ui/launchTab.ts";
 import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/profileInteractions.ts";
 import { wireSplitSelector } from "./ui/profileForm.ts";
 import { renderRestTimerBar, renderWorkoutView, restRingOffset } from "./ui/workoutView.ts";
@@ -80,12 +81,7 @@ async function bootstrap(): Promise<void> {
   }
 
   const onboardingCompleted = profile.onboarding_completed_at !== null;
-  let initialTab: ActiveTab = "onboarding";
-  if (activeSession) {
-    initialTab = "workout";
-  } else if (onboardingCompleted) {
-    initialTab = "home";
-  }
+  const initialTab: ActiveTab = initialLaunchTab({ onboardingCompleted });
 
   const state: AppState = {
     db,

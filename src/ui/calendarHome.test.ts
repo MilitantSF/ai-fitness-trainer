@@ -92,7 +92,7 @@ describe("compact strip", () => {
     expect(strip.replace(/<svg.*?<\/svg>/gs, "").match(/>[^<]*(Push|Pull|Legs|Rest)[^<]*</g)).toBeNull();
     expect(tile(html, 0)).toContain('data-action="start-today-workout"');
     expect(tile(html, 0)).toContain("is-live");
-    expect(tile(html, 1)).toContain('data-session-icon="hammock"');
+    expect(tile(html, 1)).toContain('data-session-icon="restDash"');
     expect(html).not.toContain('class="zs"');
     expect(html.match(/class="live-fx"/g)).toHaveLength(1);
     expect(tile(html, 2)).toContain('data-action="open-week"');

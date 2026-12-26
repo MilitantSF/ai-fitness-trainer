@@ -22,7 +22,7 @@ const LOOKS: Record<SessionLookKey, { label: string; icon: IconName }> = {
   stretch: { label: "Stretch & Mobility", icon: "stretch" },
   cardio: { label: "Cardio", icon: "heart" },
   training: { label: "Training", icon: "dumbbell" },
-  rest: { label: "Rest & Recovery", icon: "hammock" }
+  rest: { label: "Rest & Recovery", icon: "restDash" }
 };
 
 const MUSCLE_TAGS: Record<CoverageGroup, string> = {
@@ -119,7 +119,8 @@ const LIVE_FX = '<span class="live-fx" aria-hidden="true"><i class="live-halo"><
 function dayMark(face: DayFace, className: string): string {
   const done = face.tone === "done" || face.tone === "pr";
   const mark = done ? "done" : face.tone === "rest" ? "rest" : "dot";
-  return `<span class="${className} ${mark}">${icon(face.look.icon)}${done ? CENTER_CHECK : ""}${face.sleeping ? ZS : ""}</span>`;
+  const sleeping = face.sleeping ? " is-sleeping" : "";
+  return `<span class="${className} ${mark}${sleeping}">${icon(face.look.icon)}${done ? CENTER_CHECK : ""}${face.sleeping ? ZS : ""}</span>`;
 }
 
 const TONE_TEXT: Record<DayTone, string> = {

@@ -432,7 +432,7 @@
 }
 
 .week-layer.is-entering .sheet {
-  animation: week-down 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: week-down 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .week-layer.is-closing,
@@ -441,11 +441,11 @@
 }
 
 .week-layer.is-closing .sheet {
-  animation: week-up 300ms cubic-bezier(0.5, 0, 0.75, 0.4) both;
+  animation: week-up 360ms cubic-bezier(0.5, 0, 0.75, 0.4) both;
 }
 
 .week-layer.is-closing .sheet-scrim {
-  animation: fade-out 300ms ease-in both;
+  animation: fade-out 360ms ease-in both;
 }
 
 .week-layer.is-closing .sheet {

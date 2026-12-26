@@ -123,7 +123,7 @@ html.home-fits {
   height: 15px;
   color: var(--accent);
   transform: rotate(90deg);
-  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 350ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-state="expanded"] .widget-toggle > .icon {
@@ -148,7 +148,7 @@ html.home-fits {
 [data-state="expanded"] .in-expanded,
 [data-state="slim"] .in-slim {
   display: flex;
-  animation: fade-in 260ms ease-out;
+  animation: fade-in 320ms ease-out;
 }
 
 .slim-value {

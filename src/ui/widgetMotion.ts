@@ -7,7 +7,7 @@
  * bottom edge shows the widget's current height, and the body slides back by the same amount so the
  * text holds still. A shrinking widget does this in a copy of its old self, fading over the new one.
  */
-export const RESIZE_MS = 280;
+export const RESIZE_MS = 350;
 export const RESIZE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 const REVEAL_MS = 240;
 const FADE_MS = 190;

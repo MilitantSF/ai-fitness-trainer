@@ -4,7 +4,7 @@ import { patternsForDay } from "../plans/fixtures.ts";
 import { fullDaysBetween, type MoveCheck, type WeekBoard, type WeekBoardDay } from "../plans/weekMoves.ts";
 import type { WeeklySkeletonDay } from "../plans/types.ts";
 import type { DaySummary } from "../services/weekSummary.ts";
-import { bottomSheet, overflowMenu, type OverflowMenuItem } from "./components.ts";
+import { overflowMenu, type OverflowMenuItem } from "./components.ts";
 import { icon, type IconName } from "./icons.ts";
 import { escapeHtml, formatFriendlyDate } from "./state.ts";
 
@@ -153,18 +153,23 @@ function todayAttrs(action: TodayAction): { attrs: string; hint: string } {
   }
 }
 
-/** One slim week of icon tiles. Today's tile starts the workout; everything else opens the full week. */
-export function renderCalendarStrip(
+/**
+ * The calendar card. It holds both of its views and data-open picks one, so the card itself grows
+ * and shrinks around the same pill. Today's tile starts the workout; every other tile opens the week.
+ */
+export function renderWeekCard(
   week: readonly WeeklySkeletonDay[],
   ctx: WeekContext,
-  opts: { open: boolean; cta?: string }
+  opts: { open: boolean; full: string; cta?: string }
 ): string {
-  const openAttrs = `data-action="open-week" aria-haspopup="dialog" aria-expanded="${opts.open}"`;
   return `
     <div class="home-pinned" data-home-pinned>
-      <div class="strip-card">
+      <section class="strip-card" data-week-card data-open="${opts.open}" aria-label="This week">
+        <div class="strip-clip"><div class="strip-panel">
+        <div class="strip-views">
+        <div class="strip-closed"${opts.open ? " inert" : ""}>
         <div class="strip-head">
-          <span class="strip-title">This Week${week.length > 0 ? ` <small>${weekRange(week[0]!.date, week[week.length - 1]!.date)}</small>` : ""}</span>
+          <span class="strip-title">This Week${week.length > 0 ? ` <small>· ${weekRange(week[0]!.date, week[week.length - 1]!.date)}</small>` : ""}</span>
         </div>
         <div class="calendar-strip">
           ${week
@@ -183,11 +188,17 @@ export function renderCalendarStrip(
             .join("")}
         </div>
         ${opts.cta ?? ""}
-        <button type="button" class="strip-grabber" ${openAttrs} aria-label="Open the week"><span></span></button>
-      </div>
+        </div>
+        <div class="strip-open" id="week-full" tabindex="-1"${opts.open ? "" : " inert"}>${opts.full}</div>
+        </div>
+        <button type="button" class="strip-grabber" data-action="toggle-week" aria-controls="week-full" aria-expanded="${opts.open}" aria-label="${weekPillLabel(opts.open)}"><span></span></button>
+        </div></div>
+      </section>
     </div>
   `;
 }
+
+export const weekPillLabel = (open: boolean): string => (open ? "Close the week" : "Open the week");
 
 const listWords = (words: string[]): string =>
   words.length < 2 ? words.join("") : words.slice(0, -1).join(", ") + " and " + words[words.length - 1];
@@ -321,8 +332,8 @@ export function weekProgress(
   };
 }
 
-/** The expanded week. Drop colors are worked out up front so they appear the moment a drag starts. */
-export function renderWeekSheet(
+/** What the open calendar card shows. Drop colors are worked out up front so they appear the moment a drag starts. */
+export function renderFullWeek(
   board: WeekBoard,
   ctx: WeekContext,
   opts: { busy: boolean; message?: string | null; staged?: number; menu?: OverflowMenuItem[]; extra?: string }
@@ -345,28 +356,23 @@ export function renderWeekSheet(
       : "No workouts left to move this week.";
   const { done, planned, prs } = weekProgress(days, ctx.summaries);
   const range = weekRange(days[0]?.date ?? board.today, days[days.length - 1]?.date ?? addDaysIso(board.today, 6));
-  return bottomSheet({
-    id: "week",
-    title: "This Week",
-    closeAction: "close-week",
-    framed: true,
-    className: `week-layer${staged > 0 ? " is-dirty" : ""}`,
-    heading: `
-      <div class="week-heading">
-        <h3>This Week <span>· ${range}</span></h3>
-        <p class="week-count"><b>${done} of ${planned}</b> sessions${prs > 0 ? ` · <em>${plural(prs, "PR")}</em>` : ""}</p>
-      </div>`,
-    headActions:
-      staged > 0
-        ? `<div class="week-actions">
-            <button type="button" class="icon-btn week-discard" data-action="discard-week" data-sheet-close aria-label="Discard moves">${icon("close")}</button>
-            <button type="button" class="icon-btn week-save" data-action="save-week" aria-label="Save ${plural(staged, "move")}">${icon("check")}</button>
-          </div>`
-        : `<div class="week-actions">
-            <button type="button" class="icon-btn" data-action="close-week" data-sheet-close aria-label="Close">${icon("close")}</button>
-          </div>`,
-    body: `
+  return `
+      <div class="week-head">
+        <div class="week-heading">
+          <h3>This Week <span>· ${range}</span></h3>
+          <p class="week-count"><b>${done} of ${planned}</b> sessions${prs > 0 ? ` · <em>${plural(prs, "PR")}</em>` : ""}</p>
+        </div>
+        <div class="week-actions">${
+          staged > 0
+            ? `
+            <button type="button" class="icon-btn week-discard" data-action="discard-week" data-week-close aria-label="Discard moves">${icon("close")}</button>
+            <button type="button" class="icon-btn week-save" data-action="save-week" aria-label="Save ${plural(staged, "move")}">${icon("check")}</button>`
+            : `
+            <button type="button" class="icon-btn" data-action="close-week" data-week-close aria-label="Close">${icon("close")}</button>`
+        }</div>
+      </div>
       <div class="week-progress" role="progressbar" aria-label="Sessions completed" aria-valuemin="0" aria-valuemax="${planned}" aria-valuenow="${done}"><span style="transform:scaleX(${planned > 0 ? Math.round((done / planned) * 1000) / 1000 : 0})"></span></div>
+      <div class="week-scroll">
       <div class="week-board" data-week-board data-week-moves="${escapeHtml(JSON.stringify(opts.busy ? {} : tones))}">
         <p class="week-hint" role="status" data-week-hint data-default-hint="${escapeHtml(hint)}">${escapeHtml(opts.message ?? hint)}</p>
         <div class="week-list">${board.days.map((d) => weekCard(d, ctx, opts.busy, board.changed.includes(d.day.date), staged > 0)).join("")}</div>
@@ -390,7 +396,6 @@ export function renderWeekSheet(
         ${overflowMenu("today", "More options for today", opts.menu ?? [])}
       </div>`
       }
-      <button type="button" class="drawer-grabber" data-action="close-week" aria-label="Close the week"><i></i></button>
-    `
-  });
+      </div>
+  `;
 }

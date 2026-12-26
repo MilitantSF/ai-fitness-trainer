@@ -21,7 +21,7 @@ import { finishWorkoutSession, startWorkoutSession } from "../logging/logger.ts"
 import { saveSchedule } from "../onboarding/service.ts";
 import { seedParametersAndProfile } from "../parameters/engine.ts";
 import { renderSplitFields } from "../ui/profileForm.ts";
-import { moveWarning, renderCalendarStrip, renderWeekSheet, sessionLook, type WeekContext } from "../ui/weekView.ts";
+import { moveWarning, renderWeekCard, renderFullWeek, sessionLook, type WeekContext } from "../ui/weekView.ts";
 import { getOrCreateDailyFixturePlan } from "./fixtures.ts";
 import { loadWeekSchedule, pendingScheduleChange } from "./schedule.ts";
 import { describeWeekChange } from "../ui/handlers/weekHandlers.ts";
@@ -283,11 +283,11 @@ describe("staging several moves", () => {
 
   it("shows a neutral close when clean, and save plus discard once a move is staged", async () => {
     await open(WED);
-    const clean = renderWeekSheet(await loadWeekBoard(db, WED), weekContext(WED), { busy: false });
+    const clean = renderFullWeek(await loadWeekBoard(db, WED), weekContext(WED), { busy: false });
     expect(clean).not.toMatch(/save-week|discard-week|is-staged/);
-    const dirty = renderWeekSheet(await loadWeekBoard(db, WED, [{ from: WED, to: THU }]), weekContext(WED), { busy: false, staged: 1 });
+    const dirty = renderFullWeek(await loadWeekBoard(db, WED, [{ from: WED, to: THU }]), weekContext(WED), { busy: false, staged: 1 });
     expect(dirty).toContain('class="icon-btn week-save" data-action="save-week"');
-    expect(dirty).toContain('class="icon-btn week-discard" data-action="discard-week" data-sheet-close');
+    expect(dirty).toContain('class="icon-btn week-discard" data-action="discard-week" data-week-close');
     expect(dirty.match(/ is-staged/g)).toHaveLength(2);
     expect(dirty).toContain("Move Anyway");
   });
@@ -473,7 +473,7 @@ describe("header, strip and week view", () => {
   it("renders seven graphical cards with locks, grips and drop warnings", async () => {
     await open(WED);
     const board = await loadWeekBoard(db, WED);
-    const html = renderWeekSheet(board, weekContext(board.today), { busy: false });
+    const html = renderFullWeek(board, weekContext(board.today), { busy: false });
     expect(html.match(/data-week-day=/g)).toHaveLength(7);
     expect(html.match(/ data-draggable/g)).toHaveLength(2);
     expect(html.match(/ data-droppable/g)).toHaveLength(5);
@@ -481,12 +481,12 @@ describe("header, strip and week view", () => {
     expect(html).toContain("Move Anyway");
     expect(html).toContain('data-action="close-week"');
     // While a plan is being built nothing can move.
-    const busy = renderWeekSheet(board, weekContext(board.today), { busy: true });
+    const busy = renderFullWeek(board, weekContext(board.today), { busy: true });
     expect(busy).not.toMatch(/ data-draggable| data-droppable/);
-    const strip = renderCalendarStrip(
+    const strip = renderWeekCard(
       board.days.map((d) => d.day),
       { ...weekContext(WED), summaries: new Map([[MON, { kind: "training", sets: 12, volumeLb: 9000, minutes: 50, prs: [] }]]) },
-      { open: false }
+      { open: false, full: "" }
     );
     expect(strip).toContain('data-action="open-week"');
     expect(strip.match(/class="cal-day/g)).toHaveLength(7);

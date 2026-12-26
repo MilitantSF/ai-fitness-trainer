@@ -1,4 +1,4 @@
-/* Pinned Home calendar strip and the draggable week view that expands from it. */
+/* The pinned Home calendar: one card that grows from a compact week into the full, draggable one. */
 
 .home-pinned {
   position: fixed;
@@ -10,19 +10,120 @@
   background: var(--bg);
 }
 
+/*
+ * data-open picks one of the card's two views. The clip and panel only matter while the card slides
+ * (ui/widgetMotion.ts): the clip hides what is above the card's top edge and the panel carries the pill.
+ */
 .strip-card {
+  /* Rows tighten when notches and safe areas leave less room, so the full week still fits. */
+  --tight: clamp(0px, 688px - (var(--nav-top, 772px) - var(--topbar-h)), 90px);
+  position: relative;
+}
+
+.strip-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--nav-top, 100dvh - var(--nav-space)) - var(--topbar-h) - 10px);
   padding: 2px 10px 0;
   border: 1px solid rgb(148 163 184 / 0.16);
   border-radius: 22px;
   background: linear-gradient(180deg, rgb(22 34 58 / 0.85), rgb(13 21 38 / 0.9));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
-  /* Pulling down here must not refresh or bounce the page. */
+}
+
+/* Pulling down here must not refresh or bounce the page. */
+.strip-card[data-open="false"] .strip-panel {
   touch-action: none;
+}
+
+.strip-views {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.strip-open {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  outline: none;
+}
+
+.strip-card:not(.is-sliding)[data-open="false"] .strip-open,
+.strip-card:not(.is-sliding)[data-open="true"] .strip-closed {
+  display: none;
+}
+
+/* The open card covers the widgets' place, so they fade away and cannot be touched. */
+.home-pinned + .home-dash {
+  transition: opacity 160ms linear, visibility 160ms linear;
+}
+
+.home-pinned:has(> [data-open="true"]) + .home-dash {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.home-pinned:has(> :is([data-open="true"], .is-sliding)) {
+  background: none;
+}
+
+.home-pinned:has(> :is([data-open="true"], .is-sliding))::after {
+  content: none;
+}
+
+/* The card already has its new height. The clip is as tall as the larger of the two views. */
+.is-sliding .strip-clip {
+  position: absolute;
+  inset: 0 0 auto;
+  overflow: hidden;
+  border-radius: 22px;
+  pointer-events: none;
+}
+
+/* The same colors made solid, so the widgets fading out beneath never show through the moving card. */
+.is-sliding .strip-panel {
+  height: 100%;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgb(20 31 53), rgb(12 20 36));
+  pointer-events: auto;
+}
+
+.is-sliding :is(.strip-panel, .strip-views) {
+  will-change: transform;
+}
+
+.is-sliding :is(.strip-closed, .strip-open) {
+  will-change: opacity;
+}
+
+/* The view on its way out lies over the one coming in. */
+.is-sliding[data-open="true"] .strip-closed {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.is-sliding[data-open="false"] .strip-open {
+  position: absolute;
+  inset: 0;
+}
+
+/* The panel's own top edge is out of view while it slides, so the clip draws one. */
+.is-sliding .strip-clip::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: 22px;
+  border-top: 1px solid rgb(148 163 184 / 0.22);
+  border-radius: 22px 22px 0 0;
 }
 
 .strip-head,
 .strip-grabber,
-.drawer-grabber,
 .cal-day {
   margin: 0;
   border: 0;
@@ -39,26 +140,31 @@
   justify-content: space-between;
   width: 100%;
   min-height: 36px;
-  padding: 0 4px;
+  padding: 0 4px 8px;
 }
 
-.strip-title {
-  font-size: 0.82rem;
+/* The same title in the same place in both views, so it holds still while the card opens. */
+.strip-title,
+.week-heading h3 {
+  margin: 0;
+  font-size: 0.95rem;
   font-weight: 650;
+  line-height: 1.35;
+  text-align: left;
 }
 
-.strip-title small {
-  margin-left: 4px;
-  color: var(--muted);
-  font-size: 0.76rem;
+.strip-title small,
+.week-heading h3 span {
+  color: var(--text-soft);
+  font-size: 0.95rem;
   font-weight: 500;
 }
 
-/* The two pills the week is pulled by. The browser must not claim the drag. */
-.strip-grabber,
-.drawer-grabber {
+/* The pill at the card's bottom edge opens and closes it. The browser must not claim a flick on it. */
+.strip-grabber {
   position: relative;
   display: grid;
+  flex: none;
   place-items: center;
   width: 100%;
   height: 20px;
@@ -69,28 +175,25 @@
   -webkit-touch-callout: none;
 }
 
-/* A taller target around the slim pill, reaching into the gap below the strip. */
+/* A taller target around the slim pill, reaching into the gap below the card. */
 .strip-grabber::after {
   content: "";
   position: absolute;
   inset: -4px 0 -14px;
 }
 
-/* Stays at the drawer's bottom edge, even when a short screen makes the week scroll. */
-.drawer-grabber {
-  position: sticky;
-  bottom: 0;
-  width: calc(100% + 20px);
-  height: 30px;
-  margin: 0 -10px;
-  /* The pill sits exactly where the strip's does, so the two read as one while the drawer grows. */
+/* Taller again when open, with the pill the same distance from the edge. */
+[data-open="true"] .strip-grabber {
   place-items: end center;
-  padding-bottom: 9px;
-  background: linear-gradient(rgb(19 27 48 / 0), rgb(19 27 48 / 0.96) 35%);
+  height: 30px;
+  padding-bottom: 8px;
 }
 
-.strip-grabber span,
-.drawer-grabber i {
+[data-open="true"] .strip-grabber::after {
+  inset: 0 0 -8px;
+}
+
+.strip-grabber span {
   width: 38px;
   height: 4px;
   border-radius: 99px;
@@ -438,6 +541,7 @@
 @media (max-height: 740px) {
   .strip-head {
     min-height: 30px;
+    padding-bottom: 2px;
   }
   .strip-grabber {
     height: 16px;
@@ -447,72 +551,40 @@
   }
 }
 
-/* ---------- Week view: grows down out of the pinned calendar strip ---------- */
-/* Rows tighten when notches and safe areas leave less room, so the week still ends above the bottom bar. */
-.week-layer {
-  --tight: clamp(0px, 688px - (var(--nav-top, 772px) - var(--topbar-h)), 78px);
-}
-
-/* Exactly over the strip card, and the edge nothing may show above. */
-.week-layer .sheet-frame {
-  position: absolute;
-  inset: calc(var(--topbar-h) + 2px) max(14px, calc(50% - 346px)) 0;
-  border-radius: 22px 22px 0 0;
-  pointer-events: none;
-}
-
-.week-layer .sheet {
-  top: 0;
-  right: 0;
-  bottom: auto;
-  left: 0;
-  max-height: calc(100dvh - var(--topbar-h) - env(safe-area-inset-bottom) * 0.5 - 12px);
-  padding: 6px 10px 0;
-  border-radius: 22px;
-  pointer-events: auto;
-}
-
-/* In motion: ui/weekDrawerScrub.ts places the sheet, the scrim and the strip under them. */
-.week-layer.is-scrubbing .sheet-frame {
-  overflow: hidden;
-}
-
-/* Solid instead of blurred: re-blurring Home on every move costs frames. */
-.week-layer.is-scrubbing .sheet {
-  --glass-tint: rgb(16 23 41);
-  --glass-blur: 0px;
-  --glass-saturate: 100%;
-  will-change: transform, opacity;
-}
-
-.week-layer.is-scrubbing .sheet-scrim {
-  will-change: opacity;
-}
-
-/* Coming back from another sheet, the week is already down. */
-.week-layer.is-entering .sheet {
-  animation-name: fade-in;
+/* ---------- The full week, inside the open card ---------- */
+.strip-open p {
+  margin: 0 0 10px;
+  color: var(--text-soft);
+  font-size: 0.88rem;
 }
 
 /* Title and count on the left, close or save on the right. */
-.week-layer .sheet-head {
+.week-head {
+  display: grid;
+  flex: none;
   grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: 8px;
-  margin: 0 4px 4px;
+  margin: 2px 4px;
 }
 
-.week-heading h3 {
-  margin: 0;
-  font-size: 1.02rem;
-  text-align: left;
+/* Scrolls only on a short screen or with Today's Plan open. The side padding keeps glows unclipped. */
+.week-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0 -10px;
+  padding: 0 10px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-.week-heading h3 span {
-  color: var(--text-soft);
-  font-weight: 550;
+/* Without the buttons under the list, the drop legend needs its own room. */
+.week-board:last-child {
+  margin-bottom: 44px;
 }
 
-.sheet .week-count {
+.strip-open .week-count {
   margin: 1px 0 0;
   color: var(--muted);
   font-size: 0.78rem;
@@ -530,6 +602,7 @@
 }
 
 .week-progress {
+  flex: none;
   height: 3px;
   margin: 0 4px 6px;
   overflow: hidden;
@@ -1010,9 +1083,9 @@ button.btn.warn-solid {
   .week-foot {
     margin-top: 4px;
   }
-  .drawer-grabber {
+  [data-open="true"] .strip-grabber {
     height: 22px;
-    padding-bottom: 7px;
+    padding-bottom: 6px;
   }
   .week-plan {
     margin-top: 0;
@@ -1041,8 +1114,10 @@ button.btn.warn-solid {
   .is-live :is(.cal-mark, .week-badge) > .icon {
     animation: none;
   }
-  .week-layer.is-entering .sheet,
   .week-confirm {
     animation: none;
+  }
+  .home-pinned + .home-dash {
+    transition: none;
   }
 }

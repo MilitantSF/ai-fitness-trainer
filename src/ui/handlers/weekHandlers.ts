@@ -4,21 +4,16 @@ import { syncCachedFixtureSkeletonsToProfile } from "../../plans/fixtures.ts";
 import type { WeeklySkeletonDay } from "../../plans/types.ts";
 import { commitWeekMoves, loadWeekBoard, type StagedMove } from "../../plans/weekMoves.ts";
 import { formatFriendlyDate } from "../state.ts";
-import { adoptSheet } from "../overlays.ts";
+import { setWeekCard, toggleWeekCard, weekCardOf, wireWeekPill } from "../weekCard.ts";
 import { wireWeekBoard } from "../weekDrag.ts";
-import { createWeekDrawer, type WeekDrawer } from "../weekDrawerScrub.ts";
 import { sessionLook } from "../weekView.ts";
+import { readWeekCard, RESIZE_MS, slideWeekCard } from "../widgetMotion.ts";
 import type { HandlerContext } from "./context.ts";
 import { runLivePlan } from "./homeHandlers.ts";
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** One save at a time, so a double tap cannot run it twice. */
 let saving = false;
-/** Outlives redraws, so a pull or a slide is never lost to one. */
-let drawer: WeekDrawer | null = null;
-/** Redraws after the drawer moves run in order, so an older one cannot land last. */
-let drawing: Promise<void> = Promise.resolve();
-
 /** Slides the two traded sessions from their old rows to their new ones. */
 function slideTraded(root: HTMLElement, move: StagedMove, dragged: boolean): void {
   if (reducedMotion()) return;
@@ -39,7 +34,7 @@ export function describeWeekChange(changed: readonly WeeklySkeletonDay[]): strin
   return "Week saved. " + moved.map((d) => `${sessionLook(d).label} is now on ${formatFriendlyDate(d.date)}.`).join(" ");
 }
 
-/** Opens the week from the pinned strip, stages moves in it, and saves or discards them together. */
+/** Opens and closes the calendar card, stages moves in it, and saves or discards them together. */
 export function wireWeekHandlers(ctx: HandlerContext): void {
   const { root, state, render } = ctx;
   const reset = (open: boolean) => {
@@ -53,48 +48,51 @@ export function wireWeekHandlers(ctx: HandlerContext): void {
     const hint = root.querySelector<HTMLElement>("[data-week-hint]");
     if (hint) hint.textContent = "Save your moves with the check, or discard them with the X.";
   };
-  // A redraw that began before the week closed can still bring it back.
-  if (!state.weekOpen) root.querySelector('[data-sheet="week"]')?.remove();
-  drawer ??= createWeekDrawer(root, {
-    html: () => state.weekDrawerHtml ?? null,
-    ready: () => !saving,
-    staged: hasStaged,
-    commit: (open) => {
-      reset(open);
-      // Already on screen, so no redraw may bring it in again.
-      if (open) adoptSheet("week");
-    },
-    rested: (open) => {
-      drawing = drawing
-        .then(async () => {
-          await render(root, state);
-          if (open) root.querySelector<HTMLElement>(".week-layer .sheet")?.focus({ preventScroll: true });
-        })
-        .catch((err) => console.error("Home redraw failed", err));
-      return drawing;
-    },
-    blocked: askToSave
-  });
-  const week = drawer;
-  week.attach();
+  // A redraw that began before a tap can still bring the old state back.
+  const card = weekCardOf(root);
+  if (card && card.dataset.open !== String(Boolean(state.weekOpen))) setWeekCard(card, Boolean(state.weekOpen));
 
-  root.querySelectorAll<HTMLButtonElement>('[data-action="open-week"]').forEach((el) => {
-    el.addEventListener("click", () => void week.slide("open"));
-  });
+  /** Redraws Home, then slides the new card from where the old one was. */
+  const redraw = async () => {
+    const old = weekCardOf(root);
+    const from = old && readWeekCard(old);
+    await render(root, state);
+    const next = weekCardOf(root);
+    if (!next || !from) return;
+    slideWeekCard(next, from);
+    if (document.activeElement === document.body) next.querySelector<HTMLElement>(".strip-grabber")?.focus({ preventScroll: true });
+  };
+  const setOpen = (open: boolean) => {
+    if (saving || open === Boolean(state.weekOpen)) return;
+    // Staged moves, a note or a half-made move are drawn into the card, so those need a redraw to go.
+    const stale =
+      hasStaged() ||
+      Boolean(state.weekMessage) ||
+      root.querySelector("[data-week-board]")?.matches(".is-moving, .is-confirming") === true;
+    reset(open);
+    if (stale) {
+      redraw().catch((err) => console.error("Home redraw failed", err));
+      return;
+    }
+    const current = weekCardOf(root);
+    if (current) toggleWeekCard(current, open);
+  };
 
-  root.querySelectorAll<HTMLElement>('[data-action="close-week"]').forEach((el) => {
-    el.addEventListener("click", () => {
-      // A stray tap outside or on the pill must not throw staged moves away.
-      if (hasStaged() && el.matches(".sheet-scrim, .drawer-grabber")) {
-        askToSave();
-        return;
-      }
-      if (!saving) void week.slide("closed");
+  root.querySelectorAll<HTMLElement>('[data-action="open-week"]').forEach((el) => {
+    el.addEventListener("click", () => setOpen(true));
+  });
+  root.querySelectorAll<HTMLElement>('[data-action="close-week"], [data-action="discard-week"]').forEach((el) => {
+    el.addEventListener("click", () => setOpen(false));
+  });
+  const pill = root.querySelector<HTMLElement>('[data-action="toggle-week"]');
+  if (pill) {
+    wireWeekPill(pill, (gesture) => {
+      const open = gesture === "toggle" ? !state.weekOpen : gesture === "open";
+      // A stray touch on the pill must not throw staged moves away.
+      if (!open && hasStaged()) askToSave();
+      else setOpen(open);
     });
-  });
-  root.querySelector<HTMLButtonElement>('[data-action="discard-week"]')?.addEventListener("click", () => {
-    if (!saving) void week.slide("closed");
-  });
+  }
 
   root.querySelector<HTMLButtonElement>('[data-action="save-week"]')?.addEventListener("click", async () => {
     if (saving) return;
@@ -103,33 +101,38 @@ export function wireWeekHandlers(ctx: HandlerContext): void {
     try {
       // A plan request already in flight was built from the old layout.
       if (state.grokBusy) throw new Error("Your workout is being built. Save your moves in a moment.");
-      const saved = await commitWeekMoves(state.db, state.weekDraft ?? []);
+      const week = await commitWeekMoves(state.db, state.weekDraft ?? []);
       // The moves are saved from here on, whatever happens to the refresh below.
       state.weekDraft = [];
-      state.notice = { type: "ok", text: describeWeekChange(saved.changed) };
+      state.notice = { type: "ok", text: describeWeekChange(week.changed) };
       await syncCachedFixtureSkeletonsToProfile(state.db);
       live =
-        saved.today !== null &&
-        saved.today.day_kind !== "rest" &&
+        week.today !== null &&
+        week.today.day_kind !== "rest" &&
         (await loadIntegrationSettings(state.db)).app_mode === "live";
-      await week.slide("closed");
-      if (saved.today) window.scrollTo(0, 0);
+      reset(false);
+      if (week.today) window.scrollTo(0, 0);
     } catch (err) {
       state.weekMessage = err instanceof Error ? err.message : "Could not save your moves.";
     } finally {
       saving = false;
     }
-    if (live) await runLivePlan(ctx);
-    else if (state.weekMessage || state.weekOpen) await render(root, state);
+    await redraw();
+    if (!live) return;
+    // Building the plan redraws Home, so let the card finish closing first.
+    await new Promise((resolve) => window.setTimeout(resolve, RESIZE_MS));
+    await runLivePlan(ctx);
   });
 
   wireWeekBoard(root, ({ dragged, ...move }) => {
     void (async () => {
       const draft = [...(state.weekDraft ?? []), move];
-      const scrollTop = root.querySelector(".week-layer .sheet")?.scrollTop ?? 0;
+      const scrollTop = root.querySelector(".week-scroll")?.scrollTop ?? 0;
       try {
         const { currentTrainingDay } = await getDayBoundaryStatus(state.db);
         const board = await loadWeekBoard(state.db, currentTrainingDay, draft);
+        // Closing the week meanwhile drops the move with it.
+        if (!state.weekOpen) return;
         // Moving everything back leaves nothing to save.
         state.weekDraft = board.changed.length > 0 ? draft : [];
         state.weekMessage = board.changed.length > 0 ? null : "Everything is back where it was.";
@@ -137,7 +140,7 @@ export function wireWeekHandlers(ctx: HandlerContext): void {
         state.weekMessage = err instanceof Error ? err.message : "Could not move that workout.";
       }
       await render(root, state);
-      const sheet = root.querySelector(".week-layer .sheet");
+      const sheet = root.querySelector(".week-scroll");
       if (sheet) sheet.scrollTop = scrollTop;
       root.querySelector<HTMLElement>(`[data-week-day="${move.to}"]`)?.focus({ preventScroll: true });
       if (state.weekDraft?.includes(move) || state.weekDraft?.length === 0) slideTraded(root, move, dragged);

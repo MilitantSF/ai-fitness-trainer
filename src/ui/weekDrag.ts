@@ -174,7 +174,7 @@ export function wireWeekBoard(
     if (pending) accept(pending.from, pending.to, true, pending.dragged);
   });
   // Escape backs out of the move first; a second Escape closes the week.
-  board.closest<HTMLElement>(".sheet")?.addEventListener("keydown", (ev) => {
+  board.closest<HTMLElement>("[data-week-card]")?.addEventListener("keydown", (ev) => {
     if (ev.key !== "Escape" || (!pending && active === null)) return;
     ev.preventDefault();
     ev.stopPropagation();

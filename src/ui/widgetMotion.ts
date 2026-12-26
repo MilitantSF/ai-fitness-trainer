@@ -1,5 +1,5 @@
 /**
- * Resizes the Home widgets without laying the page out on every frame. The new layout is applied
+ * Resizes the Home widgets and the calendar card without laying the page out on every frame. The new layout is applied
  * once, then each widget starts from where it was and moves into place. Only transform and opacity
  * move: Safari runs those on the GPU, but animates clip-path and height on the main thread.
  *
@@ -141,4 +141,77 @@ export function resizeWidgets(dash: HTMLElement, widgets: readonly HTMLElement[]
   current = resize;
   // Ending drops the layers, so none stay in GPU memory. A newer tap has already stopped this one.
   void Promise.all(animations.map((a) => a.finished)).then(resize.stop, () => undefined);
+}
+
+/** What the calendar card looks like right now, which mid-slide is neither open nor closed. */
+export interface CardShot {
+  height: number;
+  /** Full height of its panel, some of which may be slid out of view. */
+  full: number;
+  /** Opacity of the compact row and of the full week. */
+  views: [number, number];
+}
+
+const VIEW_OUT_MS = 110;
+const CARD_VIEWS = [".strip-closed", ".strip-open"] as const;
+let endSlide: (() => void) | null = null;
+
+export function readWeekCard(card: HTMLElement): CardShot {
+  const panel = card.querySelector<HTMLElement>(".strip-panel")!.getBoundingClientRect();
+  const seen = (selector: string) => {
+    const view = card.querySelector<HTMLElement>(selector)!;
+    return view.offsetHeight > 0 ? Number(getComputedStyle(view).opacity) : 0;
+  };
+  return {
+    height: panel.bottom - card.getBoundingClientRect().top,
+    full: panel.bottom - panel.top,
+    views: [seen(CARD_VIEWS[0]), seen(CARD_VIEWS[1])]
+  };
+}
+
+/**
+ * Slides the calendar card from `from` to the state it is already in. The pill rides on the panel's
+ * bottom edge while the two views trade places above it.
+ *
+ * The slide is only a picture. The card has its new state, size and buttons before it starts, and
+ * nothing waits for it to end: a timer tidies up, and any new slide replaces this one.
+ */
+export function slideWeekCard(card: HTMLElement, from: CardShot): void {
+  endSlide?.();
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof card.animate !== "function") return;
+  const { top, bottom } = card.getBoundingClientRect();
+  const height = bottom - top;
+  if (Math.abs(height - from.height) < 1) return;
+  const clip = card.querySelector<HTMLElement>(".strip-clip")!;
+  const { shrinks, edge } = resizePlan({ top: 0, height: from.height }, { top: 0, height }, from.full);
+  card.style.height = `${height}px`;
+  clip.style.height = `${shrinks ? from.full : height}px`;
+  card.classList.add("is-sliding");
+
+  const animations: Animation[] = [];
+  const play = (selector: string, frames: Keyframe[], timing: KeyframeAnimationOptions = {}) =>
+    animations.push(
+      card.querySelector<HTMLElement>(selector)!.animate(frames, { duration: RESIZE_MS, easing: RESIZE_EASING, fill: "both", ...timing })
+    );
+  play(".strip-panel", shift(edge[0], edge[1]));
+  play(".strip-views", shift(-edge[0], -edge[1]));
+  const open = card.dataset.open === "true";
+  CARD_VIEWS.forEach((view, i) => {
+    const showing = open === (i === 1);
+    // The old view is mostly gone before the new one shows, so their text never overlaps.
+    play(view, [{ opacity: from.views[i]! }, { opacity: showing ? 1 : 0 }], {
+      easing: "linear",
+      ...(showing ? { delay: VIEW_OUT_MS / 2, duration: REVEAL_MS - VIEW_OUT_MS / 2 } : { duration: VIEW_OUT_MS })
+    });
+  });
+
+  const end = () => {
+    window.clearTimeout(timer);
+    animations.forEach((a) => a.cancel());
+    card.classList.remove("is-sliding");
+    card.style.height = clip.style.height = "";
+    if (endSlide === end) endSlide = null;
+  };
+  const timer = window.setTimeout(end, RESIZE_MS + 50);
+  endSlide = end;
 }

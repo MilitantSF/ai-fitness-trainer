@@ -85,7 +85,10 @@ export function installOverlayHandlers(): void {
       return;
     }
     const sheet = document.querySelector<HTMLElement>("[data-sheet] .sheet");
-    if (!sheet) return;
+    if (!sheet) {
+      if (ev.key === "Escape") document.querySelector<HTMLElement>('[data-week-card][data-open="true"] [data-week-close]')?.click();
+      return;
+    }
     if (ev.key === "Escape") {
       ev.preventDefault();
       sheet.querySelector<HTMLButtonElement>("[data-sheet-close]")?.click();
@@ -107,11 +110,6 @@ export function installOverlayHandlers(): void {
   });
 }
 
-/** Tells the next render that this sheet is already on screen, so it is not animated in again. */
-export function adoptSheet(id: string): void {
-  visibleSheet = id;
-}
-
 /** Runs after each render: restores expanded sections and moves focus into or out of a sheet. */
 export function syncOverlaysAfterRender(root: HTMLElement): void {
   root.querySelectorAll<HTMLDetailsElement>("details[data-persist-open]").forEach((el) => {
@@ -128,8 +126,6 @@ export function syncOverlaysAfterRender(root: HTMLElement): void {
     const returnTo =
       visibleSheet === "notifications"
         ? '[data-action="open-notifications"]'
-        : visibleSheet === "week"
-          ? '[data-action="open-week"]'
         : visibleSheet === "latest-hume"
           ? '[data-action="open-latest-hume"]'
         : visibleSheet === "hume"
@@ -139,7 +135,10 @@ export function syncOverlaysAfterRender(root: HTMLElement): void {
         : visibleSheet === "alerts"
           ? '[data-action="open-home-alerts"]'
         : `details[data-menu="${SHEET_RETURN_MENU}"] > summary`;
-    root.querySelector<HTMLElement>(returnTo)?.focus({ preventScroll: true });
+    // The calendar card holds both of its views, so skip any match in the one not showing.
+    Array.from(root.querySelectorAll<HTMLElement>(returnTo))
+      .find((el) => el.getClientRects().length > 0)
+      ?.focus({ preventScroll: true });
   }
   visibleSheet = id;
 }

@@ -84,32 +84,54 @@ describe("calendar icons", () => {
   });
 });
 
-describe("week drawer", () => {
-  it("draws the closed drawer ahead with Home, and gives each state its pill", async () => {
+/** The compact row and the full week, the two views the one card holds. */
+function views(html: string): { strip: string; full: string } {
+  const [strip, rest] = html.slice(html.indexOf('class="calendar-strip"')).split('class="strip-open"') as [string, string];
+  return { strip, full: rest.split('class="strip-grabber"')[0]! };
+}
+
+describe("one calendar card", () => {
+  it("is a single card with one pill, open or closed, and never a sheet over Home", async () => {
     const state = await setup(MON);
-    const closed = await renderHomeView(state);
-    expect(closed).toContain('class="strip-grabber"');
-    expect(closed).not.toContain('class="drawer-grabber"');
-    const ahead = state.weekDrawerHtml!;
-    expect(ahead).toContain('class="drawer-grabber" data-action="close-week"');
-    // What a pull shows is what stays once the week is open.
-    state.weekOpen = true;
-    expect(await renderHomeView(state)).toContain(ahead);
-    expect(state.weekDrawerHtml).toBeNull();
+    for (const open of [false, true]) {
+      state.weekOpen = open;
+      const html = await renderHomeView(state);
+      expect(html.match(/class="strip-card"/g)).toHaveLength(1);
+      expect(html.match(/class="strip-grabber"/g)).toHaveLength(1);
+      expect(html).toContain(`data-week-card data-open="${open}"`);
+      expect(html).toContain(`aria-expanded="${open}" aria-label="${open ? "Close" : "Open"} the week"`);
+      expect(html).not.toMatch(/week-layer|sheet-scrim|sheet-layer|drawer-grabber|data-sheet=/);
+      // Only the view on show can be reached.
+      expect(/class="strip-closed" inert/.test(html)).toBe(open);
+      expect(/class="strip-open"[^>]* inert/.test(html)).toBe(!open);
+    }
+    expect(readStyles()).not.toMatch(/week-layer|drawer-grabber|is-scrubbing|sheet-frame/);
+  });
+
+  it("stays open under a sheet opened from it", async () => {
+    const html = await renderHomeView(await setup(MON, { weekOpen: true, dayOverrideFormOpen: true }));
+    expect(html).toContain('data-open="true"');
+    expect(html.match(/class="sheet-scrim"/g)).toHaveLength(1);
+  });
+
+  it("tucks the widgets away while it is open and always ends above the bottom bar", () => {
+    const css = readStyles();
+    expect(css).toMatch(/\[data-open="true"\]\) \+ \.home-dash \{\s*visibility: hidden;\s*opacity: 0;/);
+    expect(css).toMatch(/\.strip-panel \{[^}]*max-height: calc\(var\(--nav-top/);
   });
 });
 
 describe("compact strip", () => {
   it("shows icons without names, a still hammock on a later rest day, and starts today's workout from its tile", async () => {
     const html = await renderHomeView(await setup(MON));
-    const strip = html.slice(html.indexOf('class="calendar-strip"'), html.indexOf('class="strip-grabber"'));
+    const { strip } = views(html);
     expect(strip.match(/class="cal-day/g)).toHaveLength(7);
     expect(strip.replace(/<svg.*?<\/svg>/gs, "").match(/>[^<]*(Push|Pull|Legs|Rest)[^<]*</g)).toBeNull();
     expect(tile(html, 0)).toContain('data-action="start-today-workout"');
     expect(tile(html, 0)).toContain("is-live");
     expect(tile(html, 1)).toContain('data-session-icon="restDash"');
     expect(html).not.toContain('class="zs"');
-    expect(html.match(/class="live-fx"/g)).toHaveLength(1);
+    expect(strip.match(/class="live-fx"/g)).toHaveLength(1);
     expect(tile(html, 2)).toContain('data-action="open-week"');
     expect(html).not.toContain("Start Today's Workout");
   });
@@ -178,7 +200,7 @@ describe("open week", () => {
     await train(MON);
     await setDay(WED);
     const html = await renderHomeView(state);
-    const sheet = html.slice(html.indexOf('data-sheet="week"'));
+    const { full: sheet } = views(html);
     expect(sheet).toContain("· Dec 14–20");
     expect(sheet).toContain("<b>1 of 3</b> sessions");
     expect(sheet).toContain('aria-valuenow="1"');
@@ -196,7 +218,7 @@ describe("open week", () => {
   it("holds Start and Stretch back while moves are staged", async () => {
     const state = await setup(WED, { weekOpen: true, weekDraft: [{ from: WED, to: THU }] });
     const html = await renderHomeView(state);
-    const sheet = html.slice(html.indexOf('data-sheet="week"'));
+    const { full: sheet } = views(html);
     expect(sheet).toContain('data-action="save-week"');
     expect(sheet).not.toMatch(/row-pill|week-foot/);
   });
@@ -230,7 +252,9 @@ describe("Home fits one screen", () => {
     const dash = html.slice(html.indexOf("data-home-dash"));
     expect(dash.match(/home-widget/g)).toHaveLength(2);
     expect(dash).not.toMatch(/data-sheet=|summary-list|class="card" data-injury-check/);
-    expect(html).not.toContain("data-today-card");
+    // Today's plan folds into the full week.
+    expect(html.match(/data-today-card/g)).toHaveLength(1);
+    expect(views(html).full).toContain("data-today-card");
   });
 
   it("opens one widget in place and shrinks the other, without a sheet or another tab", async () => {

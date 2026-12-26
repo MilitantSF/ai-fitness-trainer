@@ -38,6 +38,24 @@ describe("Home widget resize", () => {
   });
 });
 
+describe("Calendar card slide", () => {
+  it("carries the pill from the compact edge to the full one, and back from wherever it was", () => {
+    const at = (from: number, to: number, full: number) => resizePlan({ top: 0, height: from }, { top: 0, height: to }, full).edge;
+    expect(at(170, 600, 170)).toEqual([-430, 0]);
+    expect(at(600, 170, 600)).toEqual([0, -430]);
+    // Tapped again at 400 on the way up or down.
+    expect(at(400, 170, 600)).toEqual([-200, -430]);
+    expect(at(400, 600, 600)).toEqual([-200, 0]);
+  });
+
+  it("never waits for an animation, holds a pointer or follows a finger", () => {
+    const source = ["widgetMotion.ts", "weekCard.ts", "handlers/weekHandlers.ts"]
+      .map((f) => readFileSync(new URL(f, import.meta.url), "utf8"));
+    expect(source[0]!.slice(source[0]!.indexOf("export function slideWeekCard"))).not.toMatch(/finished|onfinish|Promise/);
+    expect(source.slice(1).join("")).not.toMatch(/setPointerCapture|touchmove|pointermove|\.finished/);
+  });
+});
+
 describe("Animation cost", () => {
   it("moves only transform and opacity in Home, calendar, workout and sheet keyframes", () => {
     let checked = 0;

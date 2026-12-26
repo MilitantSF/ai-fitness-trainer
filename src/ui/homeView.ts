@@ -24,7 +24,7 @@ import { deltaPill, gaugeFill, sparkline, strengthDirection, trendDelta } from "
 import { bottomSheet, injuryRatingStrip, type NoticeOptions } from "./components.ts";
 import { icon } from "./icons.ts";
 import { renderNotificationSheet } from "./notificationCenter.ts";
-import { renderCalendarStrip, renderWeekSheet, type WeekContext } from "./weekView.ts";
+import { renderWeekCard, renderFullWeek, type WeekContext } from "./weekView.ts";
 import { escapeHtml, formatFriendlyDate, type AppState, type HomeWidget } from "./state.ts";
 import { exerciseSummaryRows, renderFallbackSheet, resolveTodayAction, titleWords } from "./todayWorkout.ts";
 
@@ -86,11 +86,11 @@ function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
-/** The open week with its staged moves. Moves that no longer fit the saved week are dropped. */
-async function renderOpenWeek(
+/** The full week with its staged moves. Moves that no longer fit the saved week are dropped. */
+async function renderWeekWithMoves(
   state: AppState,
   ctx: WeekContext,
-  extras: Pick<Parameters<typeof renderWeekSheet>[2], "menu" | "extra">
+  extras: Pick<Parameters<typeof renderFullWeek>[2], "menu" | "extra">
 ): Promise<string> {
   const load = () => loadWeekBoard(state.db, ctx.today, state.weekDraft);
   const board = await load().catch((err: unknown) => {
@@ -99,7 +99,7 @@ async function renderOpenWeek(
     state.weekMessage = err instanceof Error ? err.message : "Your week changed. Please make those moves again.";
     return load();
   });
-  return renderWeekSheet(board, ctx, {
+  return renderFullWeek(board, ctx, {
     busy: Boolean(state.grokBusy),
     message: state.weekMessage,
     staged: state.weekDraft?.length ?? 0,
@@ -605,8 +605,6 @@ export async function renderHomeView(state: AppState): Promise<string> {
             <button type="button" class="btn small" data-action="open-fallback-menu">Other Options</button>
           </div>`
         : "";
-  const calendarStrip = renderCalendarStrip(skeleton, weekCtx, { open: Boolean(state.weekOpen), cta });
-
   // Everything the old Today card listed, folded into the open week.
   const todayPlan = `
     <details class="week-plan" data-today-card data-persist-open="today-plan">
@@ -657,7 +655,12 @@ export async function renderHomeView(state: AppState): Promise<string> {
     { label: "Start New Day", action: "rollover-day", data: { confirm: "0" }, tag: "Testing" }
   ];
 
-  const weekExtras = { menu: todayMenu, extra: todayPlan };
+  // Both views of the calendar card are drawn together, so opening it never waits on anything.
+  const fullWeek = await renderWeekWithMoves(state, weekCtx, { menu: todayMenu, extra: todayPlan }).catch((err) => {
+    console.error("The full week could not be drawn", err);
+    return '<p class="week-hint">Your full week could not be loaded. Please reopen the app.</p>';
+  });
+  const calendarCard = renderWeekCard(skeleton, weekCtx, { open: Boolean(state.weekOpen), full: fullWeek, cta });
 
   // One sheet at a time, most specific first.
   const sheet =
@@ -687,13 +690,10 @@ export async function renderHomeView(state: AppState): Promise<string> {
           body: `${preWorkoutInjuryCard}${proposalCardHtml}${advisoryFlagsHtml}`
         })
       : "") ||
-    (state.weekOpen ? await renderOpenWeek(state, weekCtx, weekExtras) : "") ||
     notificationSheet;
-  // Home still works by tap if this fails, so it must not take the page down.
-  state.weekDrawerHtml = sheet ? null : await renderOpenWeek(state, weekCtx, weekExtras).catch(() => null);
 
   return `
-    ${calendarStrip}
+    ${calendarCard}
     <div class="home-dash" data-home-dash>
       ${alertRow}
       ${healthWidget(health, state.homeExpandedWidget, latestHume !== null)}

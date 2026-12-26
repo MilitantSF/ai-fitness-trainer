@@ -20,8 +20,11 @@ export function syncPinnedOffsets(root: HTMLElement): void {
     const style = document.documentElement.style;
     if (header) style.setProperty("--topbar-h", header.offsetHeight + "px");
     if (nav) style.setProperty("--nav-top", Math.round(nav.getBoundingClientRect().top) + "px");
-    style.setProperty("--pinned-h", (strip?.offsetHeight ?? 0) + "px");
+    // The open calendar covers the widgets instead of pushing them down, and always ends above the bottom bar.
+    const weekOpen = strip?.querySelector('[data-week-card][data-open="true"]') != null;
+    if (!weekOpen) style.setProperty("--pinned-h", (strip?.offsetHeight ?? 0) + "px");
     const fits =
+      weekOpen ||
       dash !== null &&
       nav !== null &&
       homeFits(dash.getBoundingClientRect().bottom + window.scrollY, nav.getBoundingClientRect().top);

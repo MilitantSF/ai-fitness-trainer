@@ -239,8 +239,8 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
       <nav class="bottom-nav glass" aria-label="Main navigation">
         <button class="nav-btn ${state.tab === "home" ? "active" : ""}" data-nav="home"${current(state.tab === "home")}>${icon("home")}<span>Home</span></button>
         <button class="nav-btn ${state.tab === "workout" ? "active" : ""}" data-nav="workout"${current(state.tab === "workout")}>${icon("dumbbell")}<span>Workout</span></button>
-        <button class="nav-btn ${state.tab === "history" ? "active" : ""}" data-nav="history"${current(state.tab === "history")}>${icon("history")}<span>History</span></button>
         <button class="nav-btn ${state.tab === "prs" ? "active" : ""}" data-nav="prs"${current(state.tab === "prs")}>${icon("trophy")}<span>PRs</span></button>
+        <button class="nav-btn ${state.tab === "history" ? "active" : ""}" data-nav="history"${current(state.tab === "history")}>${icon("history")}<span>History</span></button>
         <button class="nav-btn ${state.tab === "settings" ? "active" : ""}" data-nav="settings"${current(state.tab === "settings")}>${icon("settings")}<span>Settings</span></button>
       </nav>
     `

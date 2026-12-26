@@ -291,11 +291,11 @@ describe("PRs bottom navigation tab", () => {
     return main.slice(navStart, main.indexOf("</nav>", navStart));
   }
 
-  it("places PRs right after History in the bottom navigation", () => {
+  it("places PRs right after Workout and before History in the bottom navigation", () => {
     const nav = navHtml();
     const tabs = Array.from(nav.matchAll(/data-nav="([^"]+)"/g)).map((m) => m[1]);
     expect(tabs).toHaveLength(5);
-    expect(tabs).toEqual(["home", "workout", "history", "prs", "settings"]);
+    expect(tabs).toEqual(["home", "workout", "prs", "history", "settings"]);
     expect(nav).toContain("<span>PRs</span></button>");
   });
 

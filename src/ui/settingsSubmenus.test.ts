@@ -158,7 +158,7 @@ describe("CL-48: Settings submenus and Parameters moved into Settings", () => {
     const tabs = Array.from(nav.matchAll(/data-nav="([^"]+)"/g)).map((m) => m[1]);
     expect(tabs).not.toContain("parameters");
     expect(nav).not.toContain(">Params<");
-    expect(tabs).toEqual(["home", "workout", "history", "prs", "settings"]);
+    expect(tabs).toEqual(["home", "workout", "prs", "history", "settings"]);
     // Older links to Injuries open it inside Settings.
     expect(main).toMatch(/case "injuries":[^}]*?state\.settingsSubmenu = "injuries";/);
     expect(main).toContain('state.settingsSubmenu = "parameters"');

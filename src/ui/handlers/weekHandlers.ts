@@ -6,31 +6,18 @@ import { commitWeekMoves, loadWeekBoard, type StagedMove } from "../../plans/wee
 import { formatFriendlyDate } from "../state.ts";
 import { adoptSheet } from "../overlays.ts";
 import { wireWeekBoard } from "../weekDrag.ts";
-import { wireWeekDrawerScrub } from "../weekDrawerScrub.ts";
+import { createWeekDrawer, type WeekDrawer } from "../weekDrawerScrub.ts";
 import { sessionLook } from "../weekView.ts";
 import type { HandlerContext } from "./context.ts";
 import { runLivePlan } from "./homeHandlers.ts";
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-/** Slightly longer than the CSS roll-up, in case its end event never comes. */
-const ROLL_UP_LIMIT_MS = 420;
-/** One close or save at a time, so a double tap cannot run it twice. */
-let leaving = false;
-
-/** Rolls the open week back up into the strip. The caller then removes it. */
-async function rollUp(root: HTMLElement): Promise<void> {
-  const layer = root.querySelector<HTMLElement>('[data-sheet="week"]');
-  const sheet = layer?.querySelector<HTMLElement>(".sheet");
-  if (!layer || !sheet || reducedMotion()) return;
-  await new Promise<void>((resolve) => {
-    window.setTimeout(resolve, ROLL_UP_LIMIT_MS);
-    sheet.addEventListener("animationend", (ev) => {
-      if (ev.target === sheet) resolve();
-    });
-    layer.classList.remove("is-entering");
-    layer.classList.add("is-closing");
-  });
-}
+/** One save at a time, so a double tap cannot run it twice. */
+let saving = false;
+/** Outlives redraws, so a pull or a slide is never lost to one. */
+let drawer: WeekDrawer | null = null;
+/** Redraws after the drawer moves run in order, so an older one cannot land last. */
+let drawing: Promise<void> = Promise.resolve();
 
 /** Slides the two traded sessions from their old rows to their new ones. */
 function slideTraded(root: HTMLElement, move: StagedMove, dragged: boolean): void {
@@ -61,51 +48,38 @@ export function wireWeekHandlers(ctx: HandlerContext): void {
     state.weekMessage = null;
   };
 
-  root.querySelectorAll<HTMLButtonElement>('[data-action="open-week"]').forEach((el) => {
-    el.addEventListener("click", () => {
-      reset(true);
-      void render(root, state);
-    });
-  });
-
-  const close = async () => {
-    if (leaving) return;
-    leaving = true;
-    try {
-      await rollUp(root);
-      reset(false);
-      await render(root, state);
-    } finally {
-      leaving = false;
-    }
-  };
   const hasStaged = () => Boolean(state.weekDraft?.length);
   const askToSave = () => {
     const hint = root.querySelector<HTMLElement>("[data-week-hint]");
     if (hint) hint.textContent = "Save your moves with the check, or discard them with the X.";
   };
-  wireWeekDrawerScrub(root, {
-    drawerHtml: () => state.weekDrawerHtml ?? null,
-    ready: () => !leaving,
+  // A redraw that began before the week closed can still bring it back.
+  if (!state.weekOpen) root.querySelector('[data-sheet="week"]')?.remove();
+  drawer ??= createWeekDrawer(root, {
+    html: () => state.weekDrawerHtml ?? null,
+    ready: () => !saving,
     staged: hasStaged,
-    released: () => (leaving = true),
-    opened: () => {
-      leaving = false;
-      reset(true);
-      // Already on screen, so the redraw that makes it live must not slide it in again.
-      adoptSheet("week");
-      void render(root, state).then(() =>
-        root.querySelector<HTMLElement>(".week-layer .sheet")?.focus({ preventScroll: true })
-      );
+    commit: (open) => {
+      reset(open);
+      // Already on screen, so no redraw may bring it in again.
+      if (open) adoptSheet("week");
     },
-    closed: () => {
-      reset(false);
-      void render(root, state).finally(() => (leaving = false));
+    rested: (open) => {
+      drawing = drawing
+        .then(async () => {
+          await render(root, state);
+          if (open) root.querySelector<HTMLElement>(".week-layer .sheet")?.focus({ preventScroll: true });
+        })
+        .catch((err) => console.error("Home redraw failed", err));
+      return drawing;
     },
-    stayed: (blocked) => {
-      leaving = false;
-      if (blocked) askToSave();
-    }
+    blocked: askToSave
+  });
+  const week = drawer;
+  week.attach();
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="open-week"]').forEach((el) => {
+    el.addEventListener("click", () => void week.slide("open"));
   });
 
   root.querySelectorAll<HTMLElement>('[data-action="close-week"]').forEach((el) => {
@@ -115,14 +89,16 @@ export function wireWeekHandlers(ctx: HandlerContext): void {
         askToSave();
         return;
       }
-      void close();
+      if (!saving) void week.slide("closed");
     });
   });
-  root.querySelector<HTMLButtonElement>('[data-action="discard-week"]')?.addEventListener("click", () => void close());
+  root.querySelector<HTMLButtonElement>('[data-action="discard-week"]')?.addEventListener("click", () => {
+    if (!saving) void week.slide("closed");
+  });
 
   root.querySelector<HTMLButtonElement>('[data-action="save-week"]')?.addEventListener("click", async () => {
-    if (leaving) return;
-    leaving = true;
+    if (saving) return;
+    saving = true;
     let live = false;
     try {
       // A plan request already in flight was built from the old layout.
@@ -136,16 +112,15 @@ export function wireWeekHandlers(ctx: HandlerContext): void {
         saved.today !== null &&
         saved.today.day_kind !== "rest" &&
         (await loadIntegrationSettings(state.db)).app_mode === "live";
-      await rollUp(root);
-      reset(false);
+      await week.slide("closed");
       if (saved.today) window.scrollTo(0, 0);
     } catch (err) {
       state.weekMessage = err instanceof Error ? err.message : "Could not save your moves.";
     } finally {
-      leaving = false;
+      saving = false;
     }
     if (live) await runLivePlan(ctx);
-    else await render(root, state);
+    else if (state.weekMessage || state.weekOpen) await render(root, state);
   });
 
   wireWeekBoard(root, ({ dragged, ...move }) => {

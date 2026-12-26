@@ -83,6 +83,9 @@
   width: calc(100% + 20px);
   height: 30px;
   margin: 0 -10px;
+  /* The pill sits exactly where the strip's does, so the two read as one while the drawer grows. */
+  place-items: end center;
+  padding-bottom: 9px;
   background: linear-gradient(rgb(19 27 48 / 0), rgb(19 27 48 / 0.96) 35%);
 }
 
@@ -444,40 +447,34 @@
   }
 }
 
-/* ---------- Week view: expands from the pinned calendar strip ---------- */
+/* ---------- Week view: grows down out of the pinned calendar strip ---------- */
 /* Rows tighten when notches and safe areas leave less room, so the week still ends above the bottom bar. */
 .week-layer {
-  --tight: clamp(0px, 682px - (var(--nav-top, 772px) - var(--topbar-h)), 72px);
+  --tight: clamp(0px, 688px - (var(--nav-top, 772px) - var(--topbar-h)), 78px);
 }
 
+/* Exactly over the strip card, and the edge nothing may show above. */
 .week-layer .sheet-frame {
   position: absolute;
-  inset: calc(var(--topbar-h) - 4px) 0 0;
+  inset: calc(var(--topbar-h) + 2px) max(14px, calc(50% - 346px)) 0;
+  border-radius: 22px 22px 0 0;
   pointer-events: none;
 }
 
 .week-layer .sheet {
   top: 0;
-  pointer-events: auto;
+  right: 0;
   bottom: auto;
-  max-height: calc(100dvh - var(--topbar-h) - env(safe-area-inset-bottom) * 0.5 - 6px);
+  left: 0;
+  max-height: calc(100dvh - var(--topbar-h) - env(safe-area-inset-bottom) * 0.5 - 12px);
   padding: 6px 10px 0;
-  transform-origin: top center;
+  border-radius: 22px;
+  pointer-events: auto;
 }
 
-/* Slides down from under the header and back up. Only transform and opacity move, so it stays on the GPU. */
-.week-layer:is(.is-entering, .is-closing, .is-scrubbing) .sheet-frame {
+/* In motion: ui/weekDrawerScrub.ts places the sheet, the scrim and the strip under them. */
+.week-layer.is-scrubbing .sheet-frame {
   overflow: hidden;
-}
-
-/* Under a finger: ui/weekDrawerScrub.ts places the sheet and the scrim. */
-.week-layer.is-primed {
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.week-layer.is-scrubbing :is(.sheet, .sheet-scrim) {
-  animation: none;
 }
 
 /* Solid instead of blurred: re-blurring Home on every move costs frames. */
@@ -485,58 +482,16 @@
   --glass-tint: rgb(16 23 41);
   --glass-blur: 0px;
   --glass-saturate: 100%;
-  will-change: transform;
+  will-change: transform, opacity;
 }
 
 .week-layer.is-scrubbing .sheet-scrim {
   will-change: opacity;
 }
 
+/* Coming back from another sheet, the week is already down. */
 .week-layer.is-entering .sheet {
-  animation: week-down 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.week-layer.is-closing,
-.week-layer.is-closing .sheet {
-  pointer-events: none;
-}
-
-.week-layer.is-closing .sheet {
-  animation: week-up 360ms cubic-bezier(0.5, 0, 0.75, 0.4) both;
-}
-
-.week-layer.is-closing .sheet-scrim {
-  animation: fade-out 360ms ease-in both;
-}
-
-.week-layer.is-closing .sheet {
-  will-change: transform, opacity;
-}
-
-@keyframes week-down {
-  from {
-    transform: translateY(-88%);
-    opacity: 0;
-  }
-  30% {
-    opacity: 1;
-  }
-}
-
-@keyframes week-up {
-  70% {
-    opacity: 1;
-  }
-  to {
-    transform: translateY(-90%);
-    opacity: 0;
-  }
-}
-
-@keyframes fade-out {
-  to {
-    opacity: 0;
-  }
+  animation-name: fade-in;
 }
 
 /* Title and count on the left, close or save on the right. */
@@ -1057,6 +1012,7 @@ button.btn.warn-solid {
   }
   .drawer-grabber {
     height: 22px;
+    padding-bottom: 7px;
   }
   .week-plan {
     margin-top: 0;

@@ -657,6 +657,8 @@ export async function renderHomeView(state: AppState): Promise<string> {
     { label: "Start New Day", action: "rollover-day", data: { confirm: "0" }, tag: "Testing" }
   ];
 
+  const weekExtras = { menu: todayMenu, extra: todayPlan };
+
   // One sheet at a time, most specific first.
   const sheet =
     fallbackSheet ||
@@ -685,8 +687,10 @@ export async function renderHomeView(state: AppState): Promise<string> {
           body: `${preWorkoutInjuryCard}${proposalCardHtml}${advisoryFlagsHtml}`
         })
       : "") ||
-    (state.weekOpen ? await renderOpenWeek(state, weekCtx, { menu: todayMenu, extra: todayPlan }) : "") ||
+    (state.weekOpen ? await renderOpenWeek(state, weekCtx, weekExtras) : "") ||
     notificationSheet;
+  // Home still works by tap if this fails, so it must not take the page down.
+  state.weekDrawerHtml = sheet ? null : await renderOpenWeek(state, weekCtx, weekExtras).catch(() => null);
 
   return `
     ${calendarStrip}

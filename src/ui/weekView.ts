@@ -390,6 +390,7 @@ export function renderWeekSheet(
         ${overflowMenu("today", "More options for today", opts.menu ?? [])}
       </div>`
       }
+      <button type="button" class="drawer-grabber" data-action="close-week" aria-label="Close the week"><i></i></button>
     `
   });
 }

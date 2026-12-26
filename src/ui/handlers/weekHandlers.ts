@@ -4,7 +4,9 @@ import { syncCachedFixtureSkeletonsToProfile } from "../../plans/fixtures.ts";
 import type { WeeklySkeletonDay } from "../../plans/types.ts";
 import { commitWeekMoves, loadWeekBoard, type StagedMove } from "../../plans/weekMoves.ts";
 import { formatFriendlyDate } from "../state.ts";
+import { adoptSheet } from "../overlays.ts";
 import { wireWeekBoard } from "../weekDrag.ts";
+import { wireWeekDrawerScrub } from "../weekDrawerScrub.ts";
 import { sessionLook } from "../weekView.ts";
 import type { HandlerContext } from "./context.ts";
 import { runLivePlan } from "./homeHandlers.ts";
@@ -28,28 +30,6 @@ async function rollUp(root: HTMLElement): Promise<void> {
     layer.classList.remove("is-entering");
     layer.classList.add("is-closing");
   });
-}
-
-const PULL_OPEN_PX = 28;
-
-/** Pulling the strip down opens the week, like tapping it. */
-function wirePullDown(root: HTMLElement, open: () => void): void {
-  const strip = root.querySelector<HTMLElement>("[data-home-pinned]");
-  if (!strip) return;
-  let from: { x: number; y: number } | null = null;
-  strip.addEventListener("pointerdown", (ev) => {
-    from = { x: ev.clientX, y: ev.clientY };
-  });
-  strip.addEventListener("pointermove", (ev) => {
-    if (!from) return;
-    const dy = ev.clientY - from.y;
-    if (dy < PULL_OPEN_PX || dy < Math.abs(ev.clientX - from.x)) return;
-    from = null;
-    // The finger may still lift over today's tile, which must not start the workout.
-    strip.addEventListener("click", (click) => click.stopPropagation(), { capture: true });
-    open();
-  });
-  for (const end of ["pointerup", "pointercancel"]) strip.addEventListener(end, () => (from = null));
 }
 
 /** Slides the two traded sessions from their old rows to their new ones. */
@@ -87,10 +67,6 @@ export function wireWeekHandlers(ctx: HandlerContext): void {
       void render(root, state);
     });
   });
-  wirePullDown(root, () => {
-    reset(true);
-    void render(root, state);
-  });
 
   const close = async () => {
     if (leaving) return;
@@ -103,12 +79,40 @@ export function wireWeekHandlers(ctx: HandlerContext): void {
       leaving = false;
     }
   };
+  const hasStaged = () => Boolean(state.weekDraft?.length);
+  const askToSave = () => {
+    const hint = root.querySelector<HTMLElement>("[data-week-hint]");
+    if (hint) hint.textContent = "Save your moves with the check, or discard them with the X.";
+  };
+  wireWeekDrawerScrub(root, {
+    drawerHtml: () => state.weekDrawerHtml ?? null,
+    ready: () => !leaving,
+    staged: hasStaged,
+    released: () => (leaving = true),
+    opened: () => {
+      leaving = false;
+      reset(true);
+      // Already on screen, so the redraw that makes it live must not slide it in again.
+      adoptSheet("week");
+      void render(root, state).then(() =>
+        root.querySelector<HTMLElement>(".week-layer .sheet")?.focus({ preventScroll: true })
+      );
+    },
+    closed: () => {
+      reset(false);
+      void render(root, state).finally(() => (leaving = false));
+    },
+    stayed: (blocked) => {
+      leaving = false;
+      if (blocked) askToSave();
+    }
+  });
+
   root.querySelectorAll<HTMLElement>('[data-action="close-week"]').forEach((el) => {
     el.addEventListener("click", () => {
-      // A stray tap outside must not throw staged moves away.
-      if (state.weekDraft?.length && el.classList.contains("sheet-scrim")) {
-        const hint = root.querySelector<HTMLElement>("[data-week-hint]");
-        if (hint) hint.textContent = "Save your moves with the check, or discard them with the X.";
+      // A stray tap outside or on the pill must not throw staged moves away.
+      if (hasStaged() && el.matches(".sheet-scrim, .drawer-grabber")) {
+        askToSave();
         return;
       }
       void close();

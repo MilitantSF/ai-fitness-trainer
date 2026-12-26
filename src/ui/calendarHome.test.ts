@@ -84,6 +84,21 @@ describe("calendar icons", () => {
   });
 });
 
+describe("week drawer", () => {
+  it("draws the closed drawer ahead with Home, and gives each state its pill", async () => {
+    const state = await setup(MON);
+    const closed = await renderHomeView(state);
+    expect(closed).toContain('class="strip-grabber"');
+    expect(closed).not.toContain('class="drawer-grabber"');
+    const ahead = state.weekDrawerHtml!;
+    expect(ahead).toContain('class="drawer-grabber" data-action="close-week"');
+    // What a pull shows is what stays once the week is open.
+    state.weekOpen = true;
+    expect(await renderHomeView(state)).toContain(ahead);
+    expect(state.weekDrawerHtml).toBeNull();
+  });
+});
+
 describe("compact strip", () => {
   it("shows icons without names, a still hammock on a later rest day, and starts today's workout from its tile", async () => {
     const html = await renderHomeView(await setup(MON));

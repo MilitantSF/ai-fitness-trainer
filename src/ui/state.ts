@@ -119,6 +119,8 @@ export interface AppState {
   seenDoneDates?: ReadonlySet<string>;
   /** The graphical week view is open below the Home calendar strip. */
   weekOpen?: boolean;
+  /** The open week, drawn ahead with Home so a pull on the strip can show it at once. */
+  weekDrawerHtml?: string | null;
   /** Moves made in the open week view and not saved yet. */
   weekDraft?: StagedMove[];
   /** Short note shown inside the week view after a move. */

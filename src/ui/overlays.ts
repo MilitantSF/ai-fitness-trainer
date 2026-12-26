@@ -107,6 +107,11 @@ export function installOverlayHandlers(): void {
   });
 }
 
+/** Tells the next render that this sheet is already on screen, so it is not animated in again. */
+export function adoptSheet(id: string): void {
+  visibleSheet = id;
+}
+
 /** Runs after each render: restores expanded sections and moves focus into or out of a sheet. */
 export function syncOverlaysAfterRender(root: HTMLElement): void {
   root.querySelectorAll<HTMLDetailsElement>("details[data-persist-open]").forEach((el) => {

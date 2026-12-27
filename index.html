@@ -13,10 +13,10 @@
     <!-- CL-02: iOS Home Screen launch image (1179x2556, modern iPhone portrait). -->
     <link
       rel="apple-touch-startup-image"
-      href="./apple-splash.png?v=kinetic-f"
+      href="./apple-splash.png?v=kinetic-f-b1"
       media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
     />
-    <link rel="apple-touch-startup-image" href="./apple-splash.png?v=kinetic-f" />
+    <link rel="apple-touch-startup-image" href="./apple-splash.png?v=kinetic-f-b1" />
     <title>Fitness AI</title>
     <!-- CL-02: inline so the branded splash paints before the JS bundle boots. -->
     <style>
@@ -40,10 +40,57 @@
         height: 112px;
         border-radius: 24px;
       }
+      @font-face {
+        font-family: "Inter Tight";
+        src: url("data:font/woff;base64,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") format("woff");
+        font-weight: 100 900;
+        font-style: normal;
+        font-display: block;
+      }
       #launch-splash .launch-splash-title {
-        font-size: 1.9rem;
-        font-weight: 700;
-        letter-spacing: -0.01em;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        line-height: 1;
+      }
+      #launch-splash .launch-kinetic {
+        display: block;
+        flex: none;
+        overflow: visible;
+        height: 27.72px;
+        width: 28.19px;
+        margin-right: -8.78px;
+        position: relative;
+        top: -4.58px;
+        transform: translateY(-0.75px);
+        filter: drop-shadow(0 0 8px rgb(92 207 255 / 0.35));
+      }
+      #launch-splash .launch-itness {
+        font-family: "Inter Tight", sans-serif;
+        font-weight: 800;
+        font-size: 30px;
+        letter-spacing: 0.03em;
+        color: #f6f9ff;
+        line-height: 1;
+        display: inline-block;
+        transform: skewX(-12deg);
+        transform-origin: 0 100%;
+        white-space: nowrap;
+      }
+      #launch-splash .launch-ai {
+        margin-left: 13.5px;
+        font-style: italic;
+        font-weight: 800;
+        font-size: 21px;
+        letter-spacing: 0.08em;
+        color: #9fe6ff;
+        padding: 4px 9px 4px 10px;
+        border-radius: 9px;
+        transform: skewX(-10deg);
+        background: rgb(92 207 255 / 0.14);
+        border: 1px solid rgb(92 207 255 / 0.55);
+        box-shadow: 0 0 16px rgb(92 207 255 / 0.35);
+        text-shadow: 0 0 10px rgb(92 207 255 / 0.8);
       }
       #launch-splash.is-hiding {
         opacity: 0;
@@ -76,7 +123,19 @@
   <body style="background:#070b16">
     <div id="launch-splash" role="presentation" aria-hidden="true">
       <img src="./icon-192.png?v=kinetic-f" alt="" width="112" height="112" />
-      <div class="launch-splash-title">Fitness AI</div>
+      <div class="launch-splash-title" aria-label="Fitness AI">
+        <svg class="launch-kinetic" viewBox="4.755 4.5 23.389 23" aria-hidden="true" focusable="false" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <linearGradient id="launch-kinetic-white" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" /><stop offset="1" stop-color="#c6d4e8" /></linearGradient>
+            <linearGradient id="launch-kinetic-cyan" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2aa8e0" /><stop offset="1" stop-color="#a8e9ff" /></linearGradient>
+          </defs>
+          <g transform="skewX(-12) translate(3.6 0)">
+            <path d="M7 4.5H25.5L23.4 9H7Z" fill="url(#launch-kinetic-white)" />
+            <path d="M7 4.5H11.6V27.5H7Z" fill="url(#launch-kinetic-white)" />
+            <path d="M7 13.4H21L18.9 17.9H7Z" fill="url(#launch-kinetic-cyan)" />
+          </g>
+        </svg><span class="launch-itness" aria-hidden="true">ITNESS</span><span class="launch-ai" aria-hidden="true">AI</span>
+      </div>
     </div>
     <script>
       // Remove immediately (before first paint of the app) when this session already saw it.

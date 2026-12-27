@@ -267,7 +267,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
       <header class="topbar ${liveWorkout ? "topbar-workout" : ""}">
         <div class="brand">
           <h1 class="brand-lockup" aria-label="Fitness AI">
-            <svg class="brand-kinetic" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+            <svg class="brand-kinetic" viewBox="4.755 4.5 23.389 23" aria-hidden="true" focusable="false" preserveAspectRatio="xMidYMid meet">
               <defs>
                 <linearGradient id="kinetic-f-white" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" /><stop offset="1" stop-color="#c6d4e8" /></linearGradient>
                 <linearGradient id="kinetic-f-cyan" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2aa8e0" /><stop offset="1" stop-color="#a8e9ff" /></linearGradient>
@@ -278,7 +278,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
                 <path d="M7 13.4H21L18.9 17.9H7Z" fill="url(#kinetic-f-cyan)" />
               </g>
             </svg>
-            <span class="brand-fit" aria-hidden="true">FITNESS</span><span class="brand-ai" aria-hidden="true">AI</span>
+            <span class="brand-fit" aria-hidden="true">ITNESS</span><span class="brand-ai" aria-hidden="true">AI</span>
           </h1>
           ${statusAlert}
           ${notificationBell}

@@ -38,36 +38,56 @@
   min-height: 56px;
 }
 
+/* Inter Tight, subset to I T N E S, so ITNESS matches the approved B1 mockup on every device. */
+@font-face {
+  font-family: "Inter Tight";
+  src: url("../../public/fonts/inter-tight-itness.woff") format("woff");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 .brand h1.brand-lockup {
   position: relative;
   z-index: 1;
   margin: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  gap: 9px;
+  gap: 0;
   line-height: 1;
 }
 
-/* Kinetic F mark: two white beveled strokes plus a glowing ice-cyan middle bar. */
+/* B1: the Kinetic F is the F in FITNESS, 32% taller than ITNESS and flush on its baseline. */
 .brand-kinetic {
   display: block;
-  width: 29px;
-  height: 29px;
+  height: 18.48px;
+  width: calc(18.48px * 23.389 / 23);
+  margin-right: -5.85px;
+  position: relative;
+  top: -3.05px;
+  transform: translateY(-0.5px);
   flex: none;
+  overflow: visible;
   filter: drop-shadow(0 0 5px rgb(92 207 255 / 0.35));
 }
 
 .brand-fit {
-  font-style: italic;
+  font-family: "Inter Tight", sans-serif;
+  font-style: normal;
   font-weight: 800;
-  font-size: 1.25rem;
+  font-size: 20px;
   letter-spacing: 0.03em;
   color: #f6f9ff;
-  padding-right: 3px;
+  line-height: 1;
+  display: inline-block;
+  transform: skewX(-12deg);
+  transform-origin: 0 100%;
+  white-space: nowrap;
 }
 
 .brand-ai {
+  margin-left: 9px;
   font-style: italic;
   font-weight: 800;
   font-size: 0.875rem;

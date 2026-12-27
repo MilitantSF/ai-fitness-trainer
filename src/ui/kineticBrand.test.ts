@@ -4,12 +4,19 @@ import { describe, expect, it } from "vitest";
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 describe("Kinetic F brand", () => {
-  it("renders the centered Kinetic F lockup in the header with an accessible Fitness AI name", () => {
+  it("renders the baseline-aligned B1 Kinetic F as the F in FITNESS with an accessible Fitness AI name", () => {
     const main = read("../main.ts");
     expect(main).toContain('<h1 class="brand-lockup" aria-label="Fitness AI">');
     expect(main).toContain('class="brand-kinetic"');
-    expect(main).toContain('<span class="brand-fit" aria-hidden="true">FITNESS</span>');
+    expect(main).toContain('viewBox="4.755 4.5 23.389 23"');
+    expect(main).toContain('<span class="brand-fit" aria-hidden="true">ITNESS</span>');
     expect(main).toContain('<span class="brand-ai" aria-hidden="true">AI</span>');
+    expect(main).not.toContain(">FITNESS</span>");
+    const css = read("../styles/chrome.css");
+    expect(css).toMatch(/\.brand-kinetic \{[^}]*height: 18\.48px;/);
+    expect(css).toMatch(/\.brand-kinetic \{[^}]*margin-right: -5\.85px;/);
+    expect(css).toMatch(/\.brand-fit \{[^}]*transform: skewX\(-12deg\);/);
+    expect(css).toContain("inter-tight-itness.woff");
     // The old faint barbell watermark behind the plain title is gone.
     expect(main).not.toContain("brand-watermark");
     expect(main).not.toContain("<h1>Fitness AI</h1>");

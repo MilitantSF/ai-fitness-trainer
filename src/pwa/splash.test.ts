@@ -20,7 +20,9 @@ describe("Launch splash (CL-02)", () => {
     expect(html).toContain("fitness-ai-splash-shown");
     expect(html).toContain("prefers-reduced-motion");
     expect(html).toContain('rel="apple-touch-startup-image"');
-    expect(html).toContain('href="./apple-splash.png?v=kinetic-f"');
+    expect(html).toContain('href="./apple-splash.png?v=kinetic-f-b1"');
+    expect(html).toContain('<span class="launch-itness" aria-hidden="true">ITNESS</span>');
+    expect(html).toContain('class="launch-kinetic"');
     expect(html).not.toContain("AI Fitness Trainer");
   });
 });

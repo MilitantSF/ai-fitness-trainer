@@ -285,16 +285,20 @@ function rowPill(day: WeeklySkeletonDay, face: DayFace, ctx: WeekContext, busy: 
   return "";
 }
 
-function weekCard({ day, lock }: WeekBoardDay, ctx: WeekContext, busy: boolean, staged: boolean, anyStaged: boolean): string {
+function weekCard({ day, lock, missed }: WeekBoardDay, ctx: WeekContext, busy: boolean, staged: boolean, anyStaged: boolean): string {
   const face = dayFace(day, ctx);
   const { look } = face;
   const isRest = day.day_kind === "rest";
-  const canDrag = !lock && !busy && !isRest;
+  // A missed past workout can be picked up and moved forward; it is never a place to drop one.
+  const missedSource = Boolean(missed) && lock === "past" && !isRest;
+  const canDrag = (!lock || missedSource) && !busy && !isRest;
   const canDrop = !lock && !busy;
   const isToday = day.date === ctx.today;
   const live = isToday && !anyStaged && ctx.todayAction.kind !== "open";
-  const status = lock
-    ? LOCK_TEXT[lock]
+  const status = missedSource && !busy
+    ? "Missed. Can be moved to an open rest day from today on"
+    : lock
+      ? LOCK_TEXT[lock]
     : canDrag ? "Can be moved" : busy ? "Locked for a moment" : "Open day";
   const name = sessionName(day, face);
   const detail = rowDetail(day, face, ctx, staged);
@@ -302,8 +306,8 @@ function weekCard({ day, lock }: WeekBoardDay, ctx: WeekContext, busy: boolean, 
   const pill = anyStaged ? "" : rowPill(day, face, ctx, busy);
   return `
     <div class="week-row">
-      <button type="button" class="week-card look-${look.key}${isToday ? " today" : ""}${live ? " is-live" : ""}${lock ? " is-locked is-" + lock : ""}${canDrag ? " can-drag" : ""}${staged ? " is-staged" : ""} tone-${face.tone}${pill ? " has-pill" : ""}"
-        data-week-day="${day.date}" data-week-label="${escapeHtml(look.label)}"${canDrag ? " data-draggable" : ""}${canDrop ? " data-droppable" : ' aria-disabled="true"'}${isToday ? ' aria-current="date"' : ""}
+      <button type="button" class="week-card look-${look.key}${isToday ? " today" : ""}${live ? " is-live" : ""}${lock && !missedSource ? " is-locked is-" + lock : lock ? " is-" + lock : ""}${canDrag ? " can-drag" : ""}${staged ? " is-staged" : ""} tone-${face.tone}${pill ? " has-pill" : ""}"
+        data-week-day="${day.date}" data-week-label="${escapeHtml(look.label)}"${canDrag ? " data-draggable" : ""}${canDrop ? " data-droppable" : canDrag ? "" : ' aria-disabled="true"'}${isToday ? ' aria-current="date"' : ""}
         aria-label="${escapeHtml(`${formatFriendlyDate(day.date)}, ${name}. ${detail.replace(/<[^>]+>/g, " ").trim()}. ${status}${staged ? ". Changed, not saved" : ""}`)}">
         ${live ? LIVE_FX : ""}
         ${isToday ? '<span class="today-tag">TODAY</span>' : ""}

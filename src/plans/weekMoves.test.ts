@@ -118,21 +118,29 @@ function fakeGrok(make: (req: GrokRequestPayload) => GrokResponsePayload) {
 }
 
 describe("which days can move", () => {
-  it("locks days before today and offers today through Sunday, whatever today is", async () => {
+  it("locks past rest days as drop targets and offers today through Sunday, whatever today is", async () => {
     for (const [today, open_] of [[MON, 7], [WED, 5], [SAT, 2], [SUN, 1]] as const) {
       await open(today, 6, "ppl_2x_6");
       const board = await loadWeekBoard(db, today);
       expect(board.days.filter((d) => d.lock === null), today).toHaveLength(open_);
       expect(board.days.filter((d) => d.lock === "past").every((d) => d.day.date < today)).toBe(true);
       for (const [from, targets] of Object.entries(board.checks)) {
-        expect(from >= today).toBe(true);
-        expect(Object.keys(targets).every((to) => to >= today && to !== from)).toBe(true);
+        const source = board.days.find((d) => d.day.date === from)!;
+        // Only a missed past workout may start from before today, and only onto open rest days.
+        if (from < today) expect(source.missed, from).toBe(true);
+        for (const to of Object.keys(targets)) {
+          expect(to >= today && to !== from, from + " -> " + to).toBe(true);
+          if (from < today) expect(source.day.day_kind !== "rest" && board.days.find((d) => d.day.date === to)!.day.day_kind, to).toBe("rest");
+        }
       }
       db.close();
     }
     await open(WED);
+    // Monday's missed Push can move forward, but not onto Friday's Legs, which would push Legs into the past.
     await expect(moveWorkoutDay(db, { from: MON, to: FRI })).rejects.toThrow(/locked/);
     await expect(moveWorkoutDay(db, { from: FRI, to: TUE })).rejects.toThrow(/locked/);
+    // A past rest day has nothing to drag.
+    await expect(moveWorkoutDay(db, { from: TUE, to: THU })).rejects.toThrow(/locked/);
     // A rest day has nothing to drag.
     await expect(moveWorkoutDay(db, { from: THU, to: FRI })).rejects.toThrow(/locked/);
   });
@@ -475,7 +483,8 @@ describe("header, strip and week view", () => {
     const board = await loadWeekBoard(db, WED);
     const html = renderFullWeek(board, weekContext(board.today), { busy: false });
     expect(html.match(/data-week-day=/g)).toHaveLength(7);
-    expect(html.match(/ data-draggable/g)).toHaveLength(2);
+    // Wednesday Pull, Friday Legs, and Monday's missed Push.
+    expect(html.match(/ data-draggable/g)).toHaveLength(3);
     expect(html.match(/ data-droppable/g)).toHaveLength(5);
     expect(html).toContain("look-pull today can-drag");
     expect(html).toContain("Move Anyway");
@@ -501,5 +510,151 @@ describe("header, strip and week view", () => {
     const settings = renderSplitFields({ days: 3, split: null, layout: ["fri", "wed", "mon"] });
     expect(settings).toContain("Usual weekdays");
     expect(settings).toContain('value="fri,wed,mon"');
+  });
+});
+
+describe("moving a missed workout forward", () => {
+  const layout = async (day: string) =>
+    (await loadWeekSchedule(db, day)).days.map((d) => d.weekday + ":" + (d.day_kind === "rest" ? "rest" : sessionLook(d).label));
+  const dayOf = (b: Awaited<ReturnType<typeof loadWeekBoard>>, date: string) => b.days.find((d) => d.day.date === date)!;
+
+  it("offers a missed past workout as a source, only onto open rest days from today on", async () => {
+    await open(WED);
+    const board = await loadWeekBoard(db, WED);
+    expect(dayOf(board, MON)).toMatchObject({ lock: "past", missed: true });
+    expect(dayOf(board, TUE).missed).toBe(false);
+    // Rest days from today on: Thursday, Saturday and Sunday. Not Wednesday's Pull or Friday's Legs.
+    expect(Object.keys(board.checks[MON]!)).toEqual([THU, SAT, SUN]);
+    expect(board.checks[MON]![THU]).toMatchObject({ recommended: true });
+    // Today's and later workouts keep every open day as a target, as before.
+    expect(Object.keys(board.checks[WED]!).sort()).toEqual([THU, FRI, SAT, SUN]);
+    expect(board.checks[TUE]).toBeUndefined();
+  });
+
+  it("moves a missed workout onto a later rest day, turns its old day into rest, and saves it", async () => {
+    await open(WED);
+    const res = await moveWorkoutDay(db, { from: MON, to: THU });
+    expect(res).toMatchObject({ saved: true, check: { recommended: true } });
+    expect(await layout(WED)).toEqual(["mon:rest", "tue:rest", "wed:Pull", "thu:Push", "fri:Legs", "sat:rest", "sun:rest"]);
+    const after = await loadWeekBoard(db, WED);
+    expect(dayOf(after, MON).missed).toBe(false);
+    expect(dayOf(after, MON).day.day_kind).toBe("rest");
+    // The saved week still passes Grok's checks.
+    const req = await request(WED);
+    expect(rules(answer(req), req)).toEqual([]);
+  });
+
+  it("moves a missed workout onto today when today is an open rest day, and today gets the workout", async () => {
+    await open(THU);
+    const board = await loadWeekBoard(db, THU);
+    expect(Object.keys(board.checks[MON]!)).toContain(THU);
+    const saved = await commitWeekMoves(db, [{ from: MON, to: THU }]);
+    expect(saved.today).toMatchObject({ date: THU, day_kind: "training" });
+    expect(sessionLook(saved.today!).label).toBe("Push");
+    expect(await layout(THU)).toEqual(["mon:rest", "tue:rest", "wed:Pull", "thu:Push", "fri:Legs", "sat:rest", "sun:rest"]);
+    expect((await getTodayPlanForHome(db, THU)).payload.day_label).toContain("Push");
+  });
+
+  it("never pushes a workout into the past or onto an occupied, completed or started day", async () => {
+    await open(WED);
+    // Onto a past rest day, or onto another past day.
+    await expect(moveWorkoutDay(db, { from: MON, to: TUE })).rejects.toThrow(/locked/);
+    await expect(commitWeekMoves(db, [{ from: FRI, to: MON }])).rejects.toThrow(/locked/);
+    // Onto a day that already holds a workout: that would swap it back into Monday.
+    await expect(moveWorkoutDay(db, { from: MON, to: WED })).rejects.toThrow(/locked/);
+    await expect(moveWorkoutDay(db, { from: MON, to: FRI })).rejects.toThrow(/locked/);
+    expect(await db.getAll("user_day_overrides")).toEqual([]);
+
+    // Today started: not a target even when it is a rest day.
+    db.close();
+    await open(THU);
+    const plan = await getOrCreateDailyFixturePlan(db, WED);
+    await startWorkoutSession(db, { date: THU, plan: plan.payload, plan_id: null, kind: "unplanned" });
+    expect((await loadWeekBoard(db, THU)).days[3]!.lock).toBe("started");
+    expect(Object.keys((await loadWeekBoard(db, THU)).checks[MON]!)).not.toContain(THU);
+    await expect(moveWorkoutDay(db, { from: MON, to: THU })).rejects.toThrow(/locked/);
+  });
+
+  it("does not offer a completed past workout, a past rest day, or a workout still open from an earlier day", async () => {
+    await open(WED);
+    const plan = await getOrCreateDailyFixturePlan(db, MON);
+    await setToday(MON);
+    const session = await startWorkoutSession(db, { date: MON, plan: plan.payload, plan_id: plan.planRecord.id!, kind: "prescribed" });
+    // Still open on Wednesday: under way, not missed.
+    await setToday(WED);
+    let board = await loadWeekBoard(db, WED);
+    expect(dayOf(board, MON).missed).toBe(false);
+    expect(board.checks[MON]).toBeUndefined();
+    await expect(moveWorkoutDay(db, { from: MON, to: THU })).rejects.toThrow(/locked/);
+
+    await finishWorkoutSession(db, session.log.id!);
+    await setToday(WED);
+    board = await loadWeekBoard(db, WED);
+    expect(dayOf(board, MON)).toMatchObject({ lock: "completed" });
+    expect(dayOf(board, MON).missed).toBe(false);
+    expect(board.checks[MON]).toBeUndefined();
+    await expect(moveWorkoutDay(db, { from: MON, to: THU })).rejects.toThrow(/locked/);
+    expect(board.checks[TUE]).toBeUndefined();
+  });
+
+  it("warns with the same spacing guardrail when a missed workout lands too close, and saves once approved", async () => {
+    await open(FRI);
+    const board = await loadWeekBoard(db, FRI);
+    expect(dayOf(board, MON).missed).toBe(true);
+    // Sunday Push would sit right against next Monday's Push.
+    expect(Object.keys(board.checks[MON]!)).toEqual([SAT, SUN]);
+    expect(board.checks[MON]![SUN]!.recommended).toBe(false);
+    expect(board.checks[MON]![SUN]!.gaps).toContainEqual({ muscle_group: "chest", dates: [SUN, NEXT_MON] });
+    expect(moveWarning(board.checks[MON]![SUN]!, board.minGap)).toMatch(/^Not recommended: hits the same muscle group/);
+
+    const before = await layout(FRI);
+    expect((await moveWorkoutDay(db, { from: MON, to: SUN })).saved).toBe(false);
+    expect(await layout(FRI)).toEqual(before);
+    await expect(commitWeekMoves(db, [{ from: MON, to: SUN }])).rejects.toThrow(/changed/);
+    expect((await moveWorkoutDay(db, { from: MON, to: SUN, approved: true })).saved).toBe(true);
+    expect(await layout(FRI)).toEqual(["mon:rest", "tue:rest", "wed:Pull", "thu:rest", "fri:Legs", "sat:rest", "sun:Push"]);
+    expect((await loadWeekSchedule(db, FRI)).approvedGaps).toContainEqual({ muscle_group: "chest", dates: [SUN, NEXT_MON] });
+  });
+
+  it("counts a finished workout earlier in the week against a missed workout moved forward", async () => {
+    await open(WED);
+    // Pull done on Tuesday, so Thursday is too close for Wednesday's Pull... and for a missed Pull.
+    const plan = await getOrCreateDailyFixturePlan(db, WED);
+    await setToday(TUE);
+    const s = await startWorkoutSession(db, { date: TUE, plan: plan.payload, plan_id: null, kind: "unplanned" });
+    await finishWorkoutSession(db, s.log.id!);
+    await setToday(THU);
+    const board = await loadWeekBoard(db, THU);
+    expect(dayOf(board, WED).missed).toBe(true);
+    expect(board.checks[WED]![THU]!.gaps.some((g) => g.muscle_group === "upper_back_lats" && g.dates.includes(TUE))).toBe(true);
+    expect((await moveWorkoutDay(db, { from: WED, to: THU })).saved).toBe(false);
+    expect((await commitWeekMoves(db, [{ from: WED, to: THU, approved: true }])).today?.day_label).toContain("Pull");
+  });
+
+  it("lets a future workout free a slot first, then moves the missed workout into it, in one staged session", async () => {
+    await open(WED);
+    // Wednesday Pull moves to Thursday's rest day, freeing today; Monday's missed Push then takes today.
+    const staged = [{ from: WED, to: THU }, { from: MON, to: WED }];
+    const board = await loadWeekBoard(db, WED, staged);
+    expect(board.days.map((d) => d.day.weekday + ":" + (d.day.day_kind === "rest" ? "rest" : sessionLook(d.day).label))).toEqual([
+      "mon:rest", "tue:rest", "wed:Push", "thu:Pull", "fri:Legs", "sat:rest", "sun:rest"
+    ]);
+    expect(board.changed).toEqual([MON, WED, THU]);
+    expect(dayOf(board, MON).missed).toBe(false);
+    expect(await db.getAll("user_day_overrides")).toEqual([]);
+
+    // Before the slot is freed, today is occupied and refuses the missed workout.
+    await expect(loadWeekBoard(db, WED, [{ from: MON, to: WED }])).rejects.toThrow(/locked/);
+
+    const saved = await commitWeekMoves(db, staged);
+    expect(saved.today?.day_label).toContain("Push");
+    expect(await layout(WED)).toEqual(["mon:rest", "tue:rest", "wed:Push", "thu:Pull", "fri:Legs", "sat:rest", "sun:rest"]);
+  });
+
+  it("does not let a missed workout be moved twice once a staged move carried it away", async () => {
+    await open(WED);
+    await expect(loadWeekBoard(db, WED, [{ from: MON, to: THU }, { from: MON, to: SAT }])).rejects.toThrow(/locked/);
+    // And nothing can be dropped back onto the past day it left.
+    await expect(loadWeekBoard(db, WED, [{ from: MON, to: THU }, { from: FRI, to: MON }])).rejects.toThrow(/locked/);
   });
 });

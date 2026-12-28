@@ -14,7 +14,7 @@ import { finishWorkoutSession, startWorkoutSession, upsertLoggedSet } from "../l
 import { getEffectiveParameters, seedParametersAndProfile } from "../parameters/engine.ts";
 import { getOrCreateDailyFixturePlan } from "../plans/fixtures.ts";
 import { applyFixtureStretchingSession, isRestDayPayload } from "../plans/stretching.ts";
-import { moveWorkoutDay } from "../plans/weekMoves.ts";
+import { commitWeekMoves, loadWeekBoard, moveWorkoutDay } from "../plans/weekMoves.ts";
 import { HEALTH_METRICS, healthWidgetTrends } from "../services/healthWidgetStub.ts";
 import { loadStrengthSummary } from "../services/strengthSummary.ts";
 import { loadPlannedStretchDates, loadWeekSummaries } from "../services/weekSummary.ts";
@@ -462,5 +462,75 @@ describe("real calendar date", () => {
     expect(open).toHaveLength(1);
     expect(open[0]!.id).toBe(state.activeSession.log.id);
     expect((await db.getAll("profile"))[0]!.current_training_day).toBe(formatTrainingDate(new Date()));
+  });
+});
+
+describe("moving a missed workout forward", () => {
+  /** The open-week row for one date. */
+  function row(full: string, date: string): string {
+    const at = full.indexOf('data-week-day="' + date + '"');
+    return full.slice(full.lastIndexOf("<button", at), full.indexOf("</button>", at));
+  }
+  const movesIn = (full: string): Record<string, Record<string, string>> =>
+    JSON.parse(
+      full
+        .slice(full.indexOf('data-week-moves="') + 'data-week-moves="'.length)
+        .split('"')[0]!
+        .replace(/&quot;/g, '"')
+        .replace(/&amp;/g, "&")
+    );
+
+  it("lets a missed past workout be dragged, but not a past rest day or a completed day", async () => {
+    // Friday is today: Monday trained, Wednesday skipped.
+    const state = await setup(FRI, { weekOpen: true });
+    await train(MON);
+    await setDay(FRI);
+    const { full } = views(await renderHomeView(state));
+    const wed = row(full, WED);
+    expect(wed).toContain("center-miss");
+    expect(wed).toContain(" data-draggable");
+    expect(wed).toContain(" can-drag");
+    expect(wed).not.toContain(" data-droppable");
+    expect(wed).not.toContain("is-locked");
+    expect(wed).not.toContain("aria-disabled");
+    expect(wed).toContain("Missed. Can be moved to an open rest day from today on");
+    // Monday is completed, Tuesday and Thursday are past rest days: none can be picked up or dropped on.
+    for (const d of [MON, TUE, THU]) {
+      expect(row(full, d), d).not.toContain(" data-draggable");
+      expect(row(full, d), d).not.toContain(" data-droppable");
+      expect(row(full, d), d).toContain("is-locked");
+    }
+    // The missed workout may land only on open rest days from today on.
+    expect(Object.keys(movesIn(full)[WED]!)).toEqual([SAT, SUN]);
+  });
+
+  it("shows the missed X cleared once the missed workout is staged onto an open rest day", async () => {
+    const state = await setup(WED, { weekOpen: true, weekDraft: [{ from: MON, to: THU }] });
+    const { strip, full } = views(await renderHomeView(state));
+    expect(row(full, MON)).not.toContain("center-miss");
+    expect(row(full, MON)).not.toContain(" data-draggable");
+    expect(row(full, THU)).toContain("is-staged");
+    expect(row(full, THU)).toContain("Push");
+    expect(strip).toBeTruthy();
+    expect(full).toContain('data-action="save-week"');
+  });
+
+  it("saves a missed workout moved onto a later rest day, and the past day stays a rest day without its X", async () => {
+    const state = await setup(WED, { weekOpen: true });
+    await commitWeekMoves(db, [{ from: MON, to: THU }]);
+    const { strip, full } = views(await renderHomeView(state));
+    expect(WEEK.map((_, i) => tile(strip, i).includes("center-miss"))).toEqual([false, false, false, false, false, false, false]);
+    expect(row(full, MON)).not.toContain("center-miss");
+    expect(row(full, MON)).toContain("tone-rest");
+    expect(row(full, THU)).toContain("Push");
+    expect((await loadWeekBoard(db, WED)).days.filter((d) => d.day.day_kind !== "rest").map((d) => d.day.date)).toEqual([WED, THU, FRI]);
+  });
+
+  it("carries the same warning text for a missed workout dropped too close to the next session", async () => {
+    const state = await setup(FRI, { weekOpen: true });
+    const { full } = views(await renderHomeView(state));
+    const moves = movesIn(full);
+    expect(moves[MON]![SAT]).toMatch(/^Not recommended: hits the same muscle group within 2 full rest days\./);
+    expect(full).toContain("Move Anyway");
   });
 });

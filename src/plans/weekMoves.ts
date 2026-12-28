@@ -31,6 +31,8 @@ export interface MoveCheck {
 export interface WeekBoardDay {
   day: WeeklySkeletonDay;
   lock: DayLock | null;
+  /** A past scheduled workout that was not completed: it can still move forward onto an open rest day. */
+  missed?: boolean;
 }
 
 export interface WeekBoard {
@@ -111,6 +113,8 @@ interface OpenedWeek {
   schedule: WeekSchedule;
   ctx: MoveContext;
   locks: ReadonlyMap<string, DayLock | null>;
+  /** Past workout days that were never finished and have no workout still open. */
+  missed: ReadonlySet<string>;
 }
 
 async function openWeek(db: FitnessDb, today: string): Promise<OpenedWeek> {
@@ -133,6 +137,13 @@ async function openWeek(db: FitnessDb, today: string): Promise<OpenedWeek> {
     return inProgress ? "started" : finishedToday ? "completed" : null;
   };
   const locks = new Map(schedule.days.map((d) => [d.date, lockOf(d.date)]));
+  // A workout left open from an earlier day is still under way, so it is not a missed workout.
+  const stillOpen = new Set(logs.filter((l) => l.state === "in_progress").map((l) => l.date));
+  const missed = new Set(
+    schedule.days
+      .filter((d) => locks.get(d.date) === "past" && d.day_kind !== "rest" && !stillOpen.has(d.date))
+      .map((d) => d.date)
+  );
   const ctx: MoveContext = {
     today,
     minGap: parameters.find((p) => p.definition.key === "min_gap_days_same_muscle")?.value ?? HARD_GAP_DAYS,
@@ -140,7 +151,24 @@ async function openWeek(db: FitnessDb, today: string): Promise<OpenedWeek> {
     closedDates: new Set([...locks].filter(([, lock]) => lock === "past" || lock === "completed").map(([date]) => date)),
     nextWeek: next.days
   };
-  return { schedule, ctx, locks };
+  return { schedule, ctx, locks, missed };
+}
+
+/**
+ * Whether the session now on "from" may be picked up, and whether "to" may take it.
+ * A missed past workout can move, but only onto an open rest day from today on, so no workout is ever pushed into the past.
+ */
+function moveAllowed(
+  days: readonly WeeklySkeletonDay[],
+  { locks, missed }: Pick<OpenedWeek, "locks" | "missed">,
+  from: string,
+  to: string
+): boolean {
+  const session = days.find((d) => d.date === from);
+  const target = days.find((d) => d.date === to);
+  if (from === to || !session || !target || session.day_kind === "rest" || locks.get(to) !== null) return false;
+  if (locks.get(from) === null) return true;
+  return missed.has(from) && target.day_kind === "rest";
 }
 
 /** A move made in the open week view and not saved yet. */
@@ -165,15 +193,15 @@ interface Replay {
 }
 
 /** Applies moves in order, checking each one against the week the earlier moves left behind. */
-function replayMoves({ schedule, ctx, locks }: OpenedWeek, moves: readonly StagedMove[]): Replay {
+function replayMoves(opened: OpenedWeek, moves: readonly StagedMove[]): Replay {
+  const { schedule, ctx } = opened;
   let days = [...schedule.days];
   const sources = new Map(days.map((d) => [d.date, d.date]));
   let approvals: Replay["approvals"] = [];
   let lastCheck: MoveCheck = { recommended: true, gaps: [], overCap: [] };
   let needsApproval = false;
   for (const { from, to, approved } of moves) {
-    const session = days.find((d) => d.date === from);
-    if (from === to || !session || session.day_kind === "rest" || locks.get(from) !== null || locks.get(to) !== null) {
+    if (!moveAllowed(days, opened, from, to)) {
       throw new Error("That day is locked, so this workout can't move there.");
     }
     lastCheck = checkMove(days, from, to, ctx);
@@ -205,14 +233,18 @@ export async function loadWeekBoard(
   const opened = await openWeek(db, today);
   const { days: week, changed, needsApproval } = replayMoves(opened, staged);
   if (needsApproval) throw new Error(WEEK_CHANGED);
-  const days = week.map((day) => ({ day, lock: opened.locks.get(day.date) ?? null }));
-  const openDays = days.filter((d) => d.lock === null);
+  const days = week.map((day) => ({
+    day,
+    lock: opened.locks.get(day.date) ?? null,
+    // Once a staged move carries the missed workout away, its old day is an ordinary past rest day.
+    missed: opened.missed.has(day.date) && day.day_kind !== "rest"
+  }));
   const checks: WeekBoard["checks"] = {};
-  for (const { day } of openDays) {
-    if (day.day_kind === "rest") continue;
+  for (const { day, lock, missed } of days) {
+    if (day.day_kind === "rest" || !(lock === null || missed)) continue;
     checks[day.date] = Object.fromEntries(
-      openDays
-        .filter((t) => t.day.date !== day.date)
+      days
+        .filter((t) => moveAllowed(week, opened, day.date, t.day.date))
         .map((t) => [t.day.date, checkMove(week, day.date, t.day.date, opened.ctx)])
     );
   }

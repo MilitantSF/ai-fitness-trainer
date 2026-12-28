@@ -85,7 +85,6 @@ export interface AppState {
   notificationPreview?: NotificationPreview | null;
   pendingRestoreJson: string | null;
   pendingRestoreFilename: string | null;
-  inProgressRolloverConfirm: boolean;
   calibrationReturnToOnboarding: boolean;
   /** CL-04: Settings reset confirmation panel is open. */
   resetConfirmOpen: boolean;

@@ -1,5 +1,6 @@
 
 import { afterEach, describe, expect, it } from "vitest";
+import { pinClock, unpinClock } from "../test/pinClock.ts";
 import { IDBFactory } from "fake-indexeddb";
 import { FitnessDb } from "../db/client.ts";
 import { DB_NAME } from "../db/schema.ts";
@@ -67,7 +68,6 @@ async function makeState(db: FitnessDb, extra: Partial<AppState> = {}): Promise<
     notice: null,
     pendingRestoreJson: null,
     pendingRestoreFilename: null,
-    inProgressRolloverConfirm: false,
     calibrationReturnToOnboarding: false,
     resetConfirmOpen: false,
     profileDraft: null,
@@ -176,12 +176,14 @@ describe("CL-52 dynamic training split selector", () => {
   afterEach(() => {
     db?.close();
     db = null;
+    unpinClock();
   });
   async function openSeeded(day = MON): Promise<FitnessDb> {
     db = await FitnessDb.open(DB_NAME, new IDBFactory());
     await seedParametersAndProfile(db);
     await loadEquipmentPreset(db, "home-gym-1");
     const profile = (await db.getAll("profile"))[0]!;
+    pinClock(day);
     await db.put("profile", { ...profile, current_training_day: day });
     return db;
   }
@@ -343,12 +345,14 @@ describe("CL-53 / CL-54 flags, coverage and target muscle focus", () => {
   afterEach(() => {
     db?.close();
     db = null;
+    unpinClock();
   });
   async function openSeeded(day = MON): Promise<FitnessDb> {
     db = await FitnessDb.open(DB_NAME, new IDBFactory());
     await seedParametersAndProfile(db);
     await loadEquipmentPreset(db, "home-gym-1");
     const profile = (await db.getAll("profile"))[0]!;
+    pinClock(day);
     await db.put("profile", { ...profile, current_training_day: day });
     return db;
   }
@@ -423,6 +427,7 @@ describe("CL-53 / CL-54 flags, coverage and target muscle focus", () => {
     expect(rest).toContain('data-action="generate-stretching-session"');
 
     const profile = (await d.getAll("profile"))[0]!;
+    pinClock(MON);
     await d.put("profile", { ...profile, current_training_day: MON });
     expect(await renderHomeView(await makeState(d))).toContain('data-action="generate-live-plan"');
 
@@ -469,6 +474,7 @@ describe("CL-55 core & mobility split options", () => {
   afterEach(() => {
     db?.close();
     db = null;
+    unpinClock();
   });
 
   it("adds 4-day and 5-day Core & Mobility splits with today_target core and valid spacing", () => {

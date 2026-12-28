@@ -1,7 +1,8 @@
 import "./styles.css";
 import { ensureDailySnapshot } from "./backup/backup.ts";
 import { FitnessDb } from "./db/client.ts";
-import { formatIsoWithOffset } from "./db/dates.ts";
+import { formatIsoWithOffset, formatTrainingDate } from "./db/dates.ts";
+import { syncCurrentTrainingDay } from "./logging/dayBoundary.ts";
 import { pruneDebugLog } from "./debug-log/logger.ts";
 import { upgradeStoredData } from "./db/upgrade.ts";
 import { getInProgressWorkout, hasPendingWorkoutExport } from "./logging/logger.ts";
@@ -58,6 +59,8 @@ async function bootstrap(): Promise<void> {
   await seedParametersAndProfile(db);
   await pruneDebugLog(db);
   await ensureDailySnapshot(db);
+  // The training day follows the phone's real local calendar date.
+  await syncCurrentTrainingDay(db);
   await upgradeStoredData(db);
   const profile = (await db.getAll("profile"))[0]!;
 
@@ -113,7 +116,6 @@ async function bootstrap(): Promise<void> {
     notice: null,
     pendingRestoreJson: null,
     pendingRestoreFilename: null,
-    inProgressRolloverConfirm: false,
     calibrationReturnToOnboarding: false,
     resetConfirmOpen: false,
     profileDraft: null,
@@ -131,6 +133,31 @@ async function bootstrap(): Promise<void> {
     state.online = false;
     void render(root, state);
   });
+
+  // Foreground / resume & midnight refresh: if the real calendar date moved on while the app
+  // sat in the background (or stayed open past midnight), sync the training day and redraw.
+  let renderedDate = formatTrainingDate(new Date());
+  let midnightTimer: number | null = null;
+  const refreshIfDateChanged = async () => {
+    const today = formatTrainingDate(new Date());
+    scheduleMidnightRefresh();
+    if (today === renderedDate) return;
+    renderedDate = today;
+    await syncCurrentTrainingDay(state.db);
+    await render(root, state);
+  };
+  const scheduleMidnightRefresh = () => {
+    if (midnightTimer !== null) window.clearTimeout(midnightTimer);
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 2);
+    midnightTimer = window.setTimeout(() => void refreshIfDateChanged(), nextMidnight.getTime() - now.getTime());
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void refreshIfDateChanged();
+  });
+  window.addEventListener("focus", () => void refreshIfDateChanged());
+  window.addEventListener("pageshow", () => void refreshIfDateChanged());
+  scheduleMidnightRefresh();
 
   state.swStatus = await registerServiceWorker((applyUpdate) => {
     state.waitingSwUpdate = applyUpdate;

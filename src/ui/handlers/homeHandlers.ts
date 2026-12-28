@@ -3,7 +3,7 @@ import { saveHumeEntry, updateHumeEntry } from "../../data/hume.ts";
 import { loadIntegrationSettings, setAppSetting } from "../../data/settingsStore.ts";
 import type { FallbackSlot } from "../../db/enums.ts";
 import { acknowledgeAdvisoryFlag, acknowledgeAllAdvisoryFlags, addUserDayOverride, cancelDayOverride, decideProposal, generateLiveDailyPlan } from "../../grok/planEngine.ts";
-import { getDayBoundaryStatus, rolloverTrainingDay } from "../../logging/dayBoundary.ts";
+import { getDayBoundaryStatus } from "../../logging/dayBoundary.ts";
 import { clearPendingWorkoutExport, startWorkoutSession } from "../../logging/logger.ts";
 import { assembleFallbackMenu } from "../../plans/fallback.ts";
 import { syncCachedFixtureSkeletonsToProfile } from "../../plans/fixtures.ts";
@@ -128,21 +128,6 @@ export function wireHomeHandlers(ctx: HandlerContext): void {
       });
       state.fallbackMenuOpen = false;
       state.tab = "workout";
-      await render(root, state);
-    });
-  });
-
-  root.querySelectorAll<HTMLButtonElement>('[data-action="rollover-day"]').forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const confirmed = btn.dataset.confirm === "1";
-      try {
-        const updated = await rolloverTrainingDay(state.db, { confirmWithInProgress: confirmed });
-        state.inProgressRolloverConfirm = false;
-        state.notice = { type: "ok", text: `Started new training day: ${updated.current_training_day}.` };
-      } catch (err) {
-        state.inProgressRolloverConfirm = true;
-        state.notice = { type: "warn", text: err instanceof Error ? err.message : "Confirm rollover." };
-      }
       await render(root, state);
     });
   });

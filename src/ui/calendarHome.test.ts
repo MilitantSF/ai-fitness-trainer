@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { pinClock, unpinClock } from "../test/pinClock.ts";
+import { formatTrainingDate } from "../db/dates.ts";
 import { IDBFactory } from "fake-indexeddb";
 import { computeSevenDayTrendsAndReadings, type SevenDayTrends } from "../data/trends.ts";
 import { setAppSetting } from "../data/settingsStore.ts";
@@ -24,6 +26,7 @@ import { createRestTimerState } from "./restTimer.ts";
 import type { AppState } from "./state.ts";
 import { weekRange } from "./weekView.ts";
 import { renderWorkoutView } from "./workoutView.ts";
+import { renderSettingsView } from "./settingsView.ts";
 
 const [MON, TUE, WED, THU, FRI, SAT, SUN] = [14, 15, 16, 17, 18, 19, 20].map((n) => "2026-12-" + n) as [
   string, string, string, string, string, string, string
@@ -31,7 +34,10 @@ const [MON, TUE, WED, THU, FRI, SAT, SUN] = [14, 15, 16, 17, 18, 19, 20].map((n)
 const WEEK = [MON, TUE, WED, THU, FRI, SAT, SUN];
 
 let db: FitnessDb;
-afterEach(() => db?.close());
+afterEach(() => {
+  db?.close();
+  unpinClock();
+});
 
 async function setup(today: string, patch: Partial<AppState> = {}): Promise<AppState> {
   db = await FitnessDb.open(DB_NAME, new IDBFactory());
@@ -46,6 +52,7 @@ async function setup(today: string, patch: Partial<AppState> = {}): Promise<AppS
 }
 
 async function setDay(day: string): Promise<void> {
+  pinClock(day);
   const p = (await db.getAll("profile"))[0]!;
   await db.put("profile", { ...p, available_days_per_week: 3, preferred_split: "ppl_3", current_training_day: day });
 }
@@ -194,6 +201,52 @@ describe("compact strip", () => {
   });
 });
 
+describe("missed workouts", () => {
+  /** The open-week row for one date. */
+  function row(full: string, date: string): string {
+    const at = full.indexOf('data-week-day="' + date + '"');
+    return full.slice(full.lastIndexOf("<button", at), full.indexOf("</button>", at));
+  }
+
+  it("puts a subtle centered red X only on past scheduled workouts that were not completed, with no colored border", async () => {
+    // Fri Dec 18 is today: Mon was trained, Wed was a scheduled workout that was skipped.
+    const state = await setup(FRI, { weekOpen: true });
+    await train(MON);
+    await setDay(FRI);
+    const html = await renderHomeView(state);
+    const { strip, full } = views(html);
+
+    const stripTiles = WEEK.map((_, i) => tile(strip, i));
+    const rows = WEEK.map((d) => row(full, d));
+    // Wednesday (index 2) is the only missed workout this week.
+    expect(stripTiles.map((t) => t.includes('class="center-miss"'))).toEqual([false, false, true, false, false, false, false]);
+    expect(rows.map((t) => t.includes('class="center-miss"'))).toEqual([false, false, true, false, false, false, false]);
+    expect(stripTiles[2]).toContain("tone-missed");
+    expect(rows[2]).toContain("tone-missed");
+    // Monday is completed: green check, never an X.
+    expect(stripTiles[0]).toContain('class="center-check"');
+    // Past rest days (Tue, Thu) never get an X; today and future days never do either.
+    for (const i of [1, 3, 4, 5, 6]) {
+      expect(stripTiles[i]).not.toContain("center-miss");
+      expect(rows[i]).not.toContain("center-miss");
+    }
+
+    const css = readStyles();
+    // No colored border on missed tiles: only the neutral default border.
+    expect(css).not.toMatch(/tone-missed[^{]*\{[^}]*border/);
+    expect(css).toMatch(/\.center-miss \{[^}]*stroke: #f87171;[^}]*opacity: 0\.8/);
+    expect(css).toMatch(/\.center-miss \{[^}]*position: absolute;[^}]*margin: auto;/);
+  });
+
+  it("never marks today or a future workout day as missed", async () => {
+    const html = await renderHomeView(await setup(WED, { weekOpen: true }));
+    const { strip, full } = views(html);
+    // Mon and Wed are untrained workouts, but only Monday is in the past.
+    expect(WEEK.map((_, i) => tile(strip, i).includes("center-miss"))).toEqual([true, false, false, false, false, false, false]);
+    expect(WEEK.map((d) => row(full, d).includes("center-miss"))).toEqual([true, false, false, false, false, false, false]);
+  });
+});
+
 describe("open week", () => {
   it("counts sessions and PRs, names every day and keeps each action", async () => {
     const state = await setup(MON, { weekOpen: true });
@@ -211,8 +264,10 @@ describe("open week", () => {
     expect(sheet).toContain("Start →");
     // Only rest days that are still ahead can take a stretching session.
     expect(Array.from(sheet.matchAll(/generate-stretching-session" data-date="([\d-]+)"/g)).map((m) => m[1])).toEqual([THU, SAT, SUN]);
-    for (const a of ["open-day-override", "start-unplanned-workout", "open-fallback-menu", "rollover-day"])
+    for (const a of ["open-day-override", "start-unplanned-workout", "open-fallback-menu"])
       expect(sheet).toContain(`data-action="${a}"`);
+    expect(html).not.toContain("rollover-day");
+    expect(html).not.toContain("Start New Day");
   });
 
   it("holds Start and Stretch back while moves are staged", async () => {
@@ -379,5 +434,33 @@ describe("strength widget", () => {
       { name: "Barbell Back Squat", load_basis: "total", firstLoad: 200, latestLoad: 240, changePct: 20 },
       { name: "Barbell Bench Press", load_basis: "total", firstLoad: 100, latestLoad: 110, changePct: 10 }
     ]);
+  });
+});
+
+describe("real calendar date", () => {
+  it("moves the training day to the phone's real date and shows no Start New Day control anywhere", async () => {
+    const state = await setup(MON, { weekOpen: true, notificationsOpen: true });
+    // The app was last opened on Mon Dec 14; the phone now says the real date.
+    unpinClock();
+    const realToday = formatTrainingDate(new Date());
+    const html = await renderHomeView(state);
+    expect((await db.getAll("profile"))[0]!.current_training_day).toBe(realToday);
+    for (const text of ["Start New Day", "Confirm New Day", "rollover-day", "has been open"]) expect(html).not.toContain(text);
+
+    const settings = await renderSettingsView({ ...state, tab: "settings", settingsSubmenu: "profile" } as AppState);
+    expect(settings).not.toContain("Start New Day");
+    expect(settings).not.toContain("rollover-day");
+  });
+
+  it("keeps an in-progress workout open when Home syncs to a new real date", async () => {
+    const state = await setup(MON);
+    const { planRecord, payload } = await getOrCreateDailyFixturePlan(db, MON);
+    state.activeSession = await startWorkoutSession(db, { plan_id: planRecord.id!, date: MON, kind: "prescribed", plan: payload });
+    unpinClock();
+    await renderHomeView(state);
+    const open = await db.getByIndex("workout_logs", "state", "in_progress");
+    expect(open).toHaveLength(1);
+    expect(open[0]!.id).toBe(state.activeSession.log.id);
+    expect((await db.getAll("profile"))[0]!.current_training_day).toBe(formatTrainingDate(new Date()));
   });
 });

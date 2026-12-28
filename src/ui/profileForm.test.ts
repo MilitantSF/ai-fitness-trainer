@@ -80,7 +80,6 @@ async function makeState(db: FitnessDb): Promise<AppState> {
     notice: null,
     pendingRestoreJson: null,
     pendingRestoreFilename: null,
-    inProgressRolloverConfirm: false,
     calibrationReturnToOnboarding: false,
     resetConfirmOpen: false,
     profileDraft: null,

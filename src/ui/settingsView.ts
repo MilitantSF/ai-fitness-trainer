@@ -274,8 +274,8 @@ export async function renderSettingsView(state: AppState): Promise<string> {
       </dl>
       <p class="muscle-helper" data-target-muscle-helper>Target Muscle Focus: each selected target muscle group is scheduled for <strong>2× per week</strong> (spaced by the rest rule, whenever recovery and injuries allow). On 3 days a week, automatic weekdays shift to make room for both sessions. No muscle group is trained hard more than 2× per week. Change targets with Edit Priorities.</p>
       <dl class="kv-grid">
-                <dt>Open Training Day</dt>
-        <dd>${escapeHtml(dayStatus.currentTrainingDay)} (${dayStatus.hoursElapsed}h)</dd>
+                <dt>Training Day</dt>
+        <dd>${escapeHtml(dayStatus.currentTrainingDay)}</dd>
       </dl>
       <form data-form="settings-schedule" class="form-grid" style="margin-top:10px">
         ${renderSplitFields({
@@ -292,7 +292,6 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <button class="btn small" data-action="revisit-onb" data-step="3">Edit Priorities</button>
         <button class="btn small" data-action="revisit-onb" data-step="5">Edit Equipment</button>
         <button class="btn small" data-action="revisit-onb" data-step="7">Run Calibration</button>
-        <button class="btn small" data-action="rollover-day" data-confirm="0">Start New Day</button>
       </div>
     </div>
   `;

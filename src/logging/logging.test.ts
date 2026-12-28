@@ -5,7 +5,7 @@ import { formatIsoWithOffset } from "../db/dates.ts";
 import { DB_NAME } from "../db/schema.ts";
 import { seedParametersAndProfile } from "../parameters/engine.ts";
 import { buildCalibrationWorkout } from "../plans/fixtures.ts";
-import { getDayBoundaryStatus, rolloverTrainingDay } from "./dayBoundary.ts";
+import { getDayBoundaryStatus, syncCurrentTrainingDay } from "./dayBoundary.ts";
 import {
   clearPendingWorkoutExport,
   finishWorkoutSession,
@@ -15,7 +15,7 @@ import {
   upsertLoggedSet
 } from "./logger.ts";
 
-describe("Offline workout logging, sticky pain flags, and 24h day boundary (§3.4, §4.5, §4.6)", () => {
+describe("Offline workout logging, sticky pain flags, and real-calendar training day (§3.4, §4.5, §4.6)", () => {
   let db: FitnessDb | null = null;
 
   async function openFresh(): Promise<FitnessDb> {
@@ -167,9 +167,9 @@ describe("Offline workout logging, sticky pain flags, and 24h day boundary (§3.
     expect(await hasPendingWorkoutExport(conn)).toBe(false);
   });
 
-  it("enforces 24h rolling day boundary and asks before rollover when workout is in progress", async () => {
+  it("follows the phone's real local calendar date automatically, even after 24h", async () => {
     const conn = await openFresh();
-    const start = new Date("2026-12-18T08:00:00.000Z");
+    const start = new Date(2026, 11, 18, 8, 0, 0);
     const profile = (await conn.getAll("profile"))[0]!;
     await conn.put("profile", {
       ...profile,
@@ -177,28 +177,49 @@ describe("Offline workout logging, sticky pain flags, and 24h day boundary (§3.
       training_day_started_at: formatIsoWithOffset(start)
     });
 
-    const at12h = await getDayBoundaryStatus(conn, new Date("2026-12-18T20:00:00.000Z"));
-    expect(at12h.shouldPromptRollover).toBe(false);
+    // Same calendar date, later in the evening: stays on Dec 18.
+    const evening = await getDayBoundaryStatus(conn, new Date(2026, 11, 18, 22, 0, 0));
+    expect(evening.currentTrainingDay).toBe("2026-12-18");
+    expect(evening.shouldPromptRollover).toBe(false);
 
-    const at25h = await getDayBoundaryStatus(conn, new Date("2026-12-19T09:00:00.000Z"));
-    expect(at25h.shouldPromptRollover).toBe(true);
+    // Next morning: the training day advances to the real date on its own, with no prompt.
+    const nextMorning = new Date(2026, 11, 19, 7, 30, 0);
+    const advanced = await getDayBoundaryStatus(conn, nextMorning);
+    expect(advanced.currentTrainingDay).toBe("2026-12-19");
+    expect(advanced.shouldPromptRollover).toBe(false);
+    const saved = (await conn.getAll("profile"))[0]!;
+    expect(saved.current_training_day).toBe("2026-12-19");
+    expect(saved.training_day_started_at).toBe(formatIsoWithOffset(nextMorning));
 
-    // Start an in-progress workout -> rollover refuses without explicit confirmation
-    await startWorkoutSession(conn, {
-      plan_id: null,
-      date: "2026-12-18",
-      kind: "unplanned"
+    // Several days away: jumps straight to the real date. A day pushed ahead by the old manual
+    // rollover is brought back to the real date too.
+    expect(await syncCurrentTrainingDay(conn, new Date(2026, 11, 23, 9, 0, 0))).toBe("2026-12-23");
+    expect((await conn.getAll("profile"))[0]!.current_training_day).toBe("2026-12-23");
+    expect(await syncCurrentTrainingDay(conn, new Date(2026, 11, 22, 9, 0, 0))).toBe("2026-12-22");
+    expect((await conn.getAll("profile"))[0]!.current_training_day).toBe("2026-12-22");
+  });
+
+  it("never closes an in-progress workout when the calendar date advances", async () => {
+    const conn = await openFresh();
+    const profile = (await conn.getAll("profile"))[0]!;
+    await conn.put("profile", {
+      ...profile,
+      current_training_day: "2026-12-18",
+      training_day_started_at: formatIsoWithOffset(new Date(2026, 11, 18, 23, 0, 0))
     });
-    await expect(rolloverTrainingDay(conn, { now: new Date("2026-12-19T09:00:00.000Z") })).rejects.toThrow(
-      /still in progress/
-    );
+    // A late-night workout started before midnight.
+    const session = await startWorkoutSession(conn, { plan_id: null, date: "2026-12-18", kind: "unplanned" });
 
-    // With explicit confirmation, rolls over training day while leaving workout in_progress
-    const rolled = await rolloverTrainingDay(conn, {
-      confirmWithInProgress: true,
-      now: new Date("2026-12-19T09:00:00.000Z")
-    });
-    expect(rolled.current_training_day).toBe("2026-12-19");
-    expect((await conn.getByIndex("workout_logs", "state", "in_progress")).length).toBe(1);
+    const afterMidnight = await getDayBoundaryStatus(conn, new Date(2026, 11, 19, 0, 40, 0));
+    expect(afterMidnight.currentTrainingDay).toBe("2026-12-19");
+    expect(afterMidnight.hasInProgressWorkout).toBe(true);
+    expect(afterMidnight.shouldPromptRollover).toBe(false);
+
+    const log = (await conn.get("workout_logs", session.log.id!))!;
+    expect(log.state).toBe("in_progress");
+    expect(log.date).toBe("2026-12-18");
+    const open = await conn.getByIndex("workout_logs", "state", "in_progress");
+    expect(open).toHaveLength(1);
+    expect(open[0]!.id).toBe(session.log.id);
   });
 });

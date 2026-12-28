@@ -201,7 +201,6 @@ export function wireSettingsHandlers(ctx: HandlerContext): void {
         showStopEarlyForm: false,
         pendingRestoreJson: null,
         pendingRestoreFilename: null,
-        inProgressRolloverConfirm: false,
         calibrationReturnToOnboarding: false,
         resetConfirmOpen: false,
         settingsSubmenu: "menu",

@@ -109,6 +109,8 @@ function dayFace(day: WeeklySkeletonDay, ctx: WeekContext): DayFace {
 }
 
 const CENTER_CHECK = '<svg class="center-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.8 12.8l4.8 4.7L19.4 7"/></svg>';
+/** A subtle muted red X over a past scheduled workout that was not completed. */
+const CENTER_MISS = '<svg class="center-miss" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
 /** Drifting Zs. Motion only: with reduced motion they stay invisible. */
 const ZS = '<span class="zs" aria-hidden="true"><i>Z</i><i>Z</i><i>Z</i></span>';
 
@@ -120,7 +122,8 @@ function dayMark(face: DayFace, className: string): string {
   const done = face.tone === "done" || face.tone === "pr";
   const mark = done ? "done" : face.tone === "rest" ? "rest" : "dot";
   const sleeping = face.sleeping ? " is-sleeping" : "";
-  return `<span class="${className} ${mark}${sleeping}">${icon(face.look.icon)}${done ? CENTER_CHECK : ""}${face.sleeping ? ZS : ""}</span>`;
+  const missed = face.tone === "missed";
+  return `<span class="${className} ${mark}${sleeping}">${icon(face.look.icon)}${done ? CENTER_CHECK : ""}${missed ? CENTER_MISS : ""}${face.sleeping ? ZS : ""}</span>`;
 }
 
 const TONE_TEXT: Record<DayTone, string> = {

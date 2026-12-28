@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
+import { pinClock, unpinClock } from "../test/pinClock.ts";
 import { IDBFactory } from "fake-indexeddb";
 import { FitnessDb } from "../db/client.ts";
 import { DB_NAME } from "../db/schema.ts";
@@ -36,12 +37,14 @@ let db: FitnessDb | null = null;
 afterEach(() => {
   db?.close();
   db = null;
+  unpinClock();
 });
 
 async function setup(day: string, patch: Partial<AppState> = {}): Promise<AppState> {
   db = await FitnessDb.open(DB_NAME, new IDBFactory());
   await seedParametersAndProfile(db);
   const profile = (await db.getAll("profile"))[0]!;
+  pinClock(day);
   await db.put("profile", { ...profile, current_training_day: day });
   return {
     db,
@@ -119,7 +122,7 @@ describe("Phase 3.5 charts", () => {
 describe("Phase 3.5 Home", () => {
   it("keeps every rest-day action reachable from the open week", async () => {
     const html = await renderHomeView(await setup(SAT, { weekOpen: true }));
-    expect(menuActions(html, "today")).toEqual(["open-fallback-menu", "rollover-day"]);
+    expect(menuActions(html, "today")).toEqual(["open-fallback-menu"]);
     const foot = html.slice(html.indexOf('class="week-foot"'));
     expect(foot).toContain('data-action="open-day-override"');
     expect(foot).toContain('data-action="start-unplanned-workout"');
@@ -153,7 +156,7 @@ describe("Phase 3.5 Home", () => {
   });
 
   it("moves Home notices out of the page into the Notification Center sheet", async () => {
-    const state = await setup(MON, { pendingWorkoutExport: true, inProgressRolloverConfirm: true });
+    const state = await setup(MON, { pendingWorkoutExport: true });
     const html = await renderHomeView(state);
     // Collapsed by default: no inline Notices card, and the calendar is the first thing on Home.
     expect(html).not.toContain("data-notices");
@@ -169,8 +172,9 @@ describe("Phase 3.5 Home", () => {
     expect(sheet).toContain('data-action="close-notifications"');
     expect(sheet.match(/class="notice-row /g)).toHaveLength(state.homeNoticeCount!);
     expect(sheet).not.toContain("notices-more");
-    for (const a of ["export-pending-backup", "rollover-day", "open-hume-editor", "open-integrations-from-home"])
+    for (const a of ["export-pending-backup", "open-hume-editor", "open-integrations-from-home"])
       expect(sheet).toContain(`data-action="${a}"`);
+    expect(sheet).not.toContain("rollover-day");
     expect(sheet).toContain('id="home-hae-file-input"');
     // The sheet is rendered after the widgets, so it never pushes them down.
     expect(open.indexOf("data-home-dash")).toBeLessThan(open.indexOf('data-sheet="notifications"'));

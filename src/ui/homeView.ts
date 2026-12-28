@@ -336,21 +336,6 @@ export async function renderHomeView(state: AppState): Promise<string> {
     });
   }
 
-  // 24h Day Boundary Rollover prompt (§3.4)
-  if (dayStatus.shouldPromptRollover || state.inProgressRolloverConfirm) {
-    notices.push({
-      level: "warn",
-      key: "rollover",
-      title: `${formatFriendlyDate(dayStatus.currentTrainingDay)} has been open ${dayStatus.hoursElapsed}h`,
-      detail: dayStatus.hasInProgressWorkout
-        ? "A workout is in progress. Starting a new day will not close your active workout."
-        : "Roll over to a new 24-hour training day whenever you are ready.",
-      actions: `<button class="btn small primary" data-action="rollover-day" data-confirm="${
-        dayStatus.hasInProgressWorkout ? "1" : "0"
-      }">${dayStatus.hasInProgressWorkout ? "Confirm New Day" : "Start New Day"}</button>`
-    });
-  }
-
   // Pain -> Injury suggestions (§4.5)
   for (const s of painSuggestions) {
     notices.push({
@@ -651,8 +636,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
           }
         ]
       : []),
-    { label: "Other Workout Options", action: "open-fallback-menu" },
-    { label: "Start New Day", action: "rollover-day", data: { confirm: "0" }, tag: "Testing" }
+    { label: "Other Workout Options", action: "open-fallback-menu" }
   ];
 
   // Both views of the calendar card are drawn together, so opening it never waits on anything.

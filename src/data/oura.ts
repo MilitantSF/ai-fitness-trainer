@@ -136,9 +136,15 @@ export function clearStoredPkceSession(): void {
 }
 
 function isLikelyCorsOrNetworkError(err: unknown): boolean {
-  if (err instanceof TypeError) return true;
-  if (err instanceof Error && /failed to fetch|networkerror|load failed|cors/i.test(err.message)) {
+  if (!(err instanceof Error)) return false;
+  if (/illegal invocation|can only call window\.fetch/i.test(err.message)) {
+    return false;
+  }
+  if (/failed to fetch|networkerror|load failed|cors/i.test(err.message)) {
     return true;
+  }
+  if (err instanceof TypeError) {
+    return /^(?:fetch(?: failed| error| failure| request failed)?|network (?:error|failure|request failed)|the network connection was lost\.?)?$/i.test(err.message.trim());
   }
   return false;
 }
@@ -186,7 +192,7 @@ export async function handleOuraOAuthCallback(
     };
   }
 
-  const fetchFn = options?.fetchImpl ?? globalThis.fetch;
+  const fetchFn = options?.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const now = options?.now ?? new Date();
   const started = Date.now();
 
@@ -294,7 +300,7 @@ export async function refreshOuraToken(
     return { ok: false, accessToken: null, error: "Reconnect Oura" };
   }
 
-  const fetchFn = options?.fetchImpl ?? globalThis.fetch;
+  const fetchFn = options?.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const now = options?.now ?? new Date();
   const started = Date.now();
 
@@ -472,7 +478,8 @@ async function fetchOuraEndpointWithRetry(
   while (true) {
     const started = Date.now();
     try {
-      const resp = await options.fetchImpl(url, {
+      const fetchFn = options.fetchImpl;
+      const resp = await fetchFn(url, {
         method: "GET",
         headers: { Authorization: `Bearer ${tokenRef.accessToken}` }
       });
@@ -585,7 +592,7 @@ export async function syncOuraData(
   }
 
   const now = options?.now ?? new Date();
-  const fetchImpl = options?.fetchImpl ?? globalThis.fetch;
+  const fetchImpl = options?.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const delayImpl = options?.delayImpl ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
 
   const params = await getEffectiveParameters(db);

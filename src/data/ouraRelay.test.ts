@@ -74,4 +74,66 @@ describe("Oura client relay routing", () => {
     expect(result.error).toContain("https://");
     expect(called).toBe(false);
   });
+
+  it("syncs when fetchImpl rejects calls with an incorrect receiver", async () => {
+    db = await FitnessDb.open(DB_NAME, new IDBFactory());
+    await seedParametersAndProfile(db);
+    await setSecret(db, "oura_access_token", "access");
+
+    let calls = 0;
+    const fetchImpl: typeof fetch = async function (this: unknown) {
+      calls += 1;
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError("Can only call Window.fetch on instances of Window");
+      }
+      return new Response(JSON.stringify({ data: [] }));
+    };
+
+    const result = await syncOuraData(db, { fetchImpl, delayImpl: async () => {} });
+    expect(result.ok).toBe(true);
+    expect(result.status).toBe("connected");
+    expect(result.error).toBeNull();
+    expect(result.corsBlocked).toBe(false);
+    expect(calls).toBe(3);
+  });
+
+  it.each([
+    ["Illegal invocation", new TypeError("Illegal invocation")],
+    ["Window.fetch receiver", new TypeError("Can only call Window.fetch on instances of Window")],
+    ["unrelated TypeError", new TypeError("Cannot read properties of undefined (reading 'data')")]
+  ])("preserves the original error for %s", async (_label, error) => {
+    db = await FitnessDb.open(DB_NAME, new IDBFactory());
+    await seedParametersAndProfile(db);
+    await setSecret(db, "oura_access_token", "access");
+
+    const fetchImpl: typeof fetch = async () => {
+      throw error;
+    };
+    const result = await syncOuraData(db, { fetchImpl, delayImpl: async () => {} });
+    expect(result.ok).toBe(false);
+    expect(result.corsBlocked).toBe(false);
+    expect(result.error).toBe(error.message);
+  });
+
+  it.each([
+    ["Failed to fetch", new TypeError("Failed to fetch")],
+    ["Load failed", new TypeError("Load failed")],
+    ["NetworkError", new TypeError("NetworkError when attempting to fetch resource.")],
+    ["generic TypeError", new TypeError()],
+    ["fetch failed", new TypeError("fetch failed")]
+  ])("detects %s as a CORS or network error", async (_label, error) => {
+    db = await FitnessDb.open(DB_NAME, new IDBFactory());
+    await seedParametersAndProfile(db);
+    await setSecret(db, "oura_access_token", "access");
+
+    const result = await syncOuraData(db, {
+      fetchImpl: async () => {
+        throw error;
+      },
+      delayImpl: async () => {}
+    });
+    expect(result.ok).toBe(false);
+    expect(result.corsBlocked).toBe(true);
+    expect(result.status).toBe("cors_blocked");
+  });
 });

@@ -121,7 +121,8 @@ describe("CL-48: Settings submenus and Parameters moved into Settings", () => {
 
     const integrations = await render("integrations");
     expect(integrations).toContain('data-form="settings-xai-key"');
-    expect(integrations).toContain('data-action="selftest-crypto"');
+    expect(integrations).not.toContain('data-action="selftest-crypto"');
+    expect(integrations).toContain("Save &amp; Test");
     expect(integrations).toContain("Oura Ring");
     expect(integrations).toContain("Apple Health");
 

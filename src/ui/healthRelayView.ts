@@ -18,66 +18,130 @@ export function healthRelayUiState(db: FitnessDb): HealthRelayUiState {
   return state;
 }
 
-function displayTime(value: string): string {
+/** Readable local date and time for sync status rows. */
+export function formatLocalDateTime(value: string | null | undefined): string {
+  if (!value) return "Never";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/**
+ * Apple Health counts as connected only after a saved token has passed a real test or sync.
+ * A saved token alone is not enough.
+ */
+export function isAppleHealthSyncVerified(integrations: IntegrationSettings, hasToken: boolean): boolean {
+  if (!hasToken) return false;
+  const status = (integrations.hae_last_sync_status ?? "").trim();
+  if (!status) return false;
+  return /^(Connected|Synced|Up to date)/i.test(status);
+}
+
+/** Plain-language version of a stored sync status line. */
+export function friendlySyncStatus(status: string): string {
+  return status
+    .replace(/^Relay connected\. Health data is available to sync\.$/i, "Connected. Your Apple Health data is ready to sync.")
+    .replace(/^Relay connected\. Waiting for the first export from Health Auto Export\.$/i, "Connected. Waiting for the first upload from Health Auto Export.")
+    .replace(/^Connection test failed: /i, "Connection test failed: ")
+    .replace(/\brelay\b/gi, "sync service")
+    .replace(/\bRelay\b/g, "Sync service");
 }
 
 export function renderHealthRelayStatus(db: FitnessDb, integrations: IntegrationSettings): string {
   const ui = healthRelayUiState(db);
   if (ui.busy) return escapeHtml(ui.busy);
   const last = integrations.hae_last_checked_at || integrations.hae_last_synced_at;
-  const status = integrations.hae_last_sync_status || (integrations.hae_relay_url ? "Ready to sync" : "Automatic sync is not set up.");
+  const status =
+    integrations.hae_last_sync_status ||
+    (integrations.hae_relay_url ? "Ready to sync" : "Automatic sync is not set up.");
+  const friendly = friendlySyncStatus(status);
   return last
-    ? `Last check: ${escapeHtml(displayTime(last))} · ${escapeHtml(status)}`
-    : escapeHtml(status);
+    ? `Last check: ${escapeHtml(formatLocalDateTime(last))} · ${escapeHtml(friendly)}`
+    : escapeHtml(friendly);
 }
 
-export function renderHealthRelaySettings(db: FitnessDb, integrations: IntegrationSettings, hasToken: boolean): string {
+function copyRow(label: string, value: string, id: string): string {
+  return `
+          <div class="copy-row">
+            <span class="copy-label">${escapeHtml(label)}</span>
+            <code id="${id}" data-copy-value>${escapeHtml(value)}</code>
+            <button type="button" class="btn small" data-action="copy-text" data-copy-target="${id}">Copy</button>
+          </div>`;
+}
+
+/**
+ * Guided Apple Health setup for Health Auto Export, written for someone with no developer
+ * background. Used by Settings → Integrations and by Onboarding step 4.
+ */
+export function renderHealthRelaySettings(
+  db: FitnessDb,
+  integrations: IntegrationSettings,
+  hasToken: boolean,
+  options: { idPrefix?: string; openGuide?: boolean } = {}
+): string {
   const ui = healthRelayUiState(db);
+  const prefix = options.idPrefix ?? "hae";
   const savedUrl = integrations.hae_relay_url || DEFAULT_HAE_RELAY_URL;
-  const configured = Boolean(integrations.hae_relay_url || hasToken);
-  const connected = hasToken;
+  const configured = Boolean(hasToken);
   const disabled = ui.busy ? "disabled" : "";
-  const exportUrl = savedUrl
-    ? `${savedUrl}/sync`
-    : "https://fitness-ai-health-relay.<subdomain>.workers.dev/sync";
+  const exportUrl = `${savedUrl}/sync`;
 
   return `
-    <section class="hae-relay" aria-labelledby="hae-relay-title">
-      <h3 id="hae-relay-title">Automatic Sync Relay</h3>
-      <p>Health Auto Export sends your data to your private relay. Fitness AI checks for updates when you open or return to the app.</p>
+    <section class="hae-relay" aria-labelledby="${prefix}-relay-title">
+      <h3 id="${prefix}-relay-title">Automatic Apple Health Sync</h3>
+      <p>The free Health Auto Export app on your iPhone sends your Apple Health data to Fitness AI. Once it is set up, Fitness AI checks for new data whenever you open or return to the app.</p>
+      <details class="hae-guide" data-hae-relay-help${options.openGuide ? " open" : ""}>
+        <summary>Step-by-step setup</summary>
+        <ol class="hae-steps">
+          <li>
+            <strong>Download Health Auto Export.</strong> On your iPhone, install <em>Health Auto Export – JSON+CSV</em> from the App Store and open it. When it asks, allow access to Apple Health and turn on every category it requests.
+          </li>
+          <li>
+            <strong>Create Automation 1 — Health Metrics.</strong> In Health Auto Export, open the <em>Automations</em> tab, tap <em>New Automation</em> (or +), and choose <em>REST API</em>.
+            <ul>
+              <li>Name it <em>Health Metrics</em>.</li>
+              <li>Data Type: <em>Health Metrics</em>. Select weight, body fat percentage, sleep, heart rate variability (HRV), resting heart rate, and steps.</li>
+              <li>Paste this URL into the automation's URL field:${copyRow("URL", exportUrl, `${prefix}-copy-url-1`)}</li>
+              <li>Add a header with Name <code>Authorization</code> and Value <code>Bearer </code> followed by your personal sync token (type the word Bearer, a space, then the token).</li>
+              <li>Copy the header name:${copyRow("Header name", "Authorization", `${prefix}-copy-header-name`)}</li>
+              <li>Export Format: <em>JSON</em>. Date Range: <em>Default</em>. Grouping / Summarize: <em>Days</em> (daily).</li>
+              <li>Turn the automation on and save it.</li>
+            </ul>
+          </li>
+          <li>
+            <strong>Create Automation 2 — Workouts.</strong> Add a second, separate <em>REST API</em> automation.
+            <ul>
+              <li>Name it <em>Workouts</em> and set Data Type to <em>Workouts</em>.</li>
+              <li>Use the same URL and the same <code>Authorization</code> header as Automation 1.</li>
+              <li>URL:${copyRow("URL", exportUrl, `${prefix}-copy-url-2`)}</li>
+              <li>Export Format: <em>JSON</em>. Turn it on and save it.</li>
+            </ul>
+          </li>
+          <li>
+            <strong>Connect Fitness AI.</strong> Come back here, paste your personal sync token in the box below, and tap <strong>Save &amp; Test</strong>. In Health Auto Export, open each automation and tap <em>Manual Export</em> / <em>Run</em> once. The first uploads can take about a minute to appear; then tap <strong>Sync Now</strong>.
+          </li>
+        </ol>
+        <p class="widget-hint">Keep Background App Refresh on for Health Auto Export so uploads continue automatically.</p>
+      </details>
       <form data-form="hae-relay" autocomplete="off">
-        <label for="hae-relay-url">Relay URL</label>
-        <input id="hae-relay-url" type="url" name="hae_relay_url" value="${escapeHtml(ui.draftUrl ?? savedUrl)}"
-          placeholder="https://fitness-ai-health-relay.&lt;subdomain&gt;.workers.dev"
-          inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" required ${disabled} />
-        <label for="hae-relay-token">Sync Token</label>
-        <input id="hae-relay-token" type="password" name="hae_relay_token"
-          placeholder="${hasToken ? "Sync token (saved)" : "Paste your relay sync token"}"
+        <label for="${prefix}-relay-token">Personal Sync Token</label>
+        <input id="${prefix}-relay-token" type="password" name="hae_relay_token"
+          placeholder="${hasToken ? "Sync token (saved)" : "Paste your personal sync token"}"
           autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="new-password" ${disabled} />
         <div class="btn-row">
           <button type="submit" class="btn small primary" ${disabled}>Save &amp; Test</button>
-          <button type="button" class="btn small" data-action="hae-relay-sync" ${connected && !ui.busy ? "" : "disabled"}>Sync Now</button>
-          ${configured ? `<button type="button" class="btn small danger" data-action="hae-relay-clear" ${disabled}>Clear</button>` : ""}
+          <button type="button" class="btn small" data-action="hae-relay-sync" ${configured && !ui.busy ? "" : "disabled"}>Sync Now</button>
+          ${configured ? `<button type="button" class="btn small danger" data-action="hae-relay-clear" ${disabled}>Disconnect</button>` : ""}
         </div>
+        <details class="fold hae-advanced" data-hae-advanced>
+          <summary>Advanced</summary>
+          <label for="${prefix}-relay-url">Sync Service URL</label>
+          <input id="${prefix}-relay-url" type="url" name="hae_relay_url" value="${escapeHtml(ui.draftUrl ?? savedUrl)}"
+            inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" ${disabled} />
+          <p class="widget-hint">Leave this as it is unless you were told to change it.</p>
+        </details>
       </form>
       <p class="hae-relay-status" data-hae-relay-status role="status" aria-live="polite">${renderHealthRelayStatus(db, integrations)}</p>
-      <details data-hae-relay-help>
-        <summary>iPhone Health Auto Export setup</summary>
-        <p>In Health Auto Export, open Export → Automated → New Automation and choose REST API.</p>
-        <dl class="hae-relay-setup">
-          <dt>URL</dt><dd><code>${escapeHtml(exportUrl)}</code></dd>
-          <dt>Method</dt><dd><code>POST</code></dd>
-          <dt>Format</dt><dd><code>JSON</code></dd>
-          <dt>Header</dt><dd><code>Authorization: Bearer &lt;your-token&gt;</code></dd>
-        </dl>
-        <p>Enter <code>Authorization</code> as the HTTP Header key and <code>Bearer &lt;your-token&gt;</code> as its value. Use Export Version 2.</p>
-        <p>Create one automation for Health Metrics (weight, body fat, sleep, HRV, resting heart rate, and steps) and a separate one for Workouts, using the same URL and header. Use the Default date range and hourly or daily grouping for metrics.</p>
-        <p>Enable and save each automation, then tap Run Now. Enable Background App Refresh for Health Auto Export.</p>
-        <p><a href="https://github.com/MilitantSF/ai-fitness-trainer/blob/main/cloudflare-worker/README.md" target="_blank" rel="noopener noreferrer">Relay deployment instructions</a></p>
-      </details>
     </section>
   `;
 }

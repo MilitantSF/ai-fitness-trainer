@@ -227,13 +227,6 @@ export async function shouldShowWeeklyHumePrompt(
     return { show: elapsedDays >= 7, daysSinceLast: Math.floor(elapsedDays) };
   }
 
-  const profile = (await db.getAll("profile"))[0];
-  if (!profile?.onboarding_completed_at) {
-    return { show: false, daysSinceLast: null };
-  }
-
-  const elapsedSinceOnb =
-    (now.getTime() - Date.parse(profile.onboarding_completed_at)) / (24 * 60 * 60 * 1000);
-  // Prompt right away once onboarding is done if >= 7 days, or allow immediate prompt if never logged
-  return { show: elapsedSinceOnb >= 7 || elapsedSinceOnb >= 0, daysSinceLast: null };
+  // Only people who already use a Hume Pod get the weekly reminder.
+  return { show: false, daysSinceLast: null };
 }

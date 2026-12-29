@@ -221,8 +221,9 @@ describe("Phase 3.5 Home", () => {
     expect(html.match(/data-sparkline/g)).toHaveLength(6);
     expect(html).toContain("181 lb");
     expect(html).toContain('aria-label="Down 4 lb against your baseline"');
-    // Weight has real readings, so only the other five carry sample values.
-    expect(html.match(/data-sample-data/g)).toHaveLength(5);
+    // Beta: sample readings are disabled, so no metric is tagged as sample data.
+    expect(html).not.toContain("data-sample-data");
+    expect(html).not.toContain("Sample");
     expect(html).toContain('data-action="open-hume-editor"');
   });
 });
@@ -354,7 +355,9 @@ describe("Phase 3.5 Settings and Onboarding", () => {
       new RegExp(`data-connection="${source}">([^<]+)<`).exec(html)?.[1];
     let html = await renderSettingsView(state);
     for (const s of ["xai", "oura", "apple-health", "hume"]) expect(chip(html, s)).toBe("Not Connected");
-    expect(menuActions(html, "xai")).toEqual(["test-xai-connection", "selftest-crypto"]);
+    // No key saved yet, so there is no xAI menu; the dev key-security self-test is gone.
+    expect(html).not.toContain('data-action="selftest-crypto"');
+    expect(html).not.toContain("selftest-log");
 
     await setSecret(state.db, "xai_api_key", "xai-test-key-123456");
     expect(chip(await renderSettingsView(state), "xai")).toBe("Not Connected");
@@ -367,15 +370,21 @@ describe("Phase 3.5 Settings and Onboarding", () => {
     await setAppSetting(state.db, "oura_status", "connected");
     html = await renderSettingsView(state);
     expect(chip(html, "oura")).toBe("Connected");
-    expect(menuActions(html, "oura")).toEqual(["sync-oura", "disconnect-oura"]);
+    expect(menuActions(html, "oura")).toEqual(["disconnect-oura"]);
+    expect(html).toContain('data-action="sync-oura"');
   });
 
   it("holds the three app status pills and keeps Reset last", async () => {
     const state = await setup(MON, { settingsSubmenu: "data", online: false });
     const html = await renderSettingsView(state);
     for (const text of [">Offline<", ">Home Screen<", ">Persisted<"]) expect(html).toContain(text);
-    expect(html.lastIndexOf('class="card')).toBe(html.indexOf('class="card reset-card"'));
-    expect(menuActions(html, "activity-log")).toEqual(["prune-logs", "selftest-log"]);
+    // Beta: diagnostics and reset are collapsed sections, with reset after diagnostics.
+    expect(html.indexOf("data-beta-report")).toBeLessThan(html.indexOf("Backup &amp; Restore"));
+    expect(html.indexOf("data-advanced-diagnostics")).toBeLessThan(html.indexOf("data-reset-section"));
+    expect(html.indexOf('class="card reset-card"') === -1 || html.indexOf("data-reset-section") > -1).toBe(true);
+    expect(html).toContain('href="./privacy.html"');
+    expect(html).toContain('href="./terms.html"');
+    expect(menuActions(html, "activity-log")).toEqual(["prune-logs"]);
     expect(await renderParametersView(state)).toContain('aria-label="Settings version 3">v3<');
   });
 

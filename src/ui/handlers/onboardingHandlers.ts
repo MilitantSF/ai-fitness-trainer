@@ -7,8 +7,9 @@ import { startWorkoutSession } from "../../logging/logger.ts";
 import { addTypedEquipment, completeOnboarding, saveGoalStep, saveOnboardingStepNumber, saveProfileStep, softRemoveEquipment } from "../../onboarding/service.ts";
 import { buildCalibrationWorkout, syncCachedFixtureSkeletonsToProfile } from "../../plans/fixtures.ts";
 import { requestStoragePersistence } from "../../pwa/platform.ts";
-import { setSecret } from "../../secrets/store.ts";
+import { hasSecret, setSecret } from "../../secrets/store.ts";
 import { setAppSetting } from "../../data/settingsStore.ts";
+import { testXaiConnection } from "../../grok/client.ts";
 import { combineHeightFeetInches, type ProfileDraft } from "../profileForm.ts";
 import { parsePriorityOrder } from "../../onboarding/goals.ts";
 import { loadEquipmentPreset } from "../../equipment/homeGymPreset.ts";
@@ -168,9 +169,19 @@ export function wireOnboardingHandlers(ctx: HandlerContext): void {
     const keyVal = String(fd.get("xai_api_key") ?? "").trim();
     if (keyVal) {
       await setSecret(state.db, "xai_api_key", keyVal);
-    // A new key is untested until Test Connection passes.
-    await setAppSetting(state.db, "xai_last_test_at", null);
-      state.notice = { type: "ok", text: "Your xAI API key is saved securely on this phone." };
+      // A new key is untested until the connection test passes.
+      await setAppSetting(state.db, "xai_last_test_at", null);
+    }
+    if (keyVal || (await hasSecret(state.db, "xai_api_key"))) {
+      state.grokBusy = true;
+      try {
+        const res = await testXaiConnection(state.db);
+        state.notice = { type: res.ok ? "ok" : "error", text: res.message };
+      } catch (err) {
+        state.notice = { type: "error", text: err instanceof Error ? err.message : "Connection test failed." };
+      } finally {
+        state.grokBusy = false;
+      }
     }
     // Review Item 2: saving the xAI key stays on the Connections step.
     state.onboardingStep = 4;

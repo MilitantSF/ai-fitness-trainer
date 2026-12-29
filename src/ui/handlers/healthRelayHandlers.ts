@@ -9,9 +9,61 @@ import { getAppSetting } from "../../data/settingsStore.ts";
 import { healthRelayUiState } from "../healthRelayView.ts";
 import type { HandlerContext } from "./context.ts";
 
-export function wireHealthRelayHandlers({ root, state, render }: HandlerContext): void {
-  const form = root.querySelector<HTMLFormElement>('[data-form="hae-relay"]');
-  if (!form) return;
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to the older copy method.
+  }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export function wireHealthRelayHandlers(ctx: HandlerContext): void {
+  const { root } = ctx;
+  const copyButtons = typeof root.querySelectorAll === "function"
+    ? Array.from(root.querySelectorAll<HTMLButtonElement>('[data-action="copy-text"]'))
+    : [];
+  copyButtons.forEach((button) => {
+    button.addEventListener("click", async () => {
+      const target = button.dataset.copyTarget ? document.getElementById(button.dataset.copyTarget) : null;
+      const text = target?.textContent?.trim() ?? "";
+      const ok = text ? await copyText(text) : false;
+      const original = button.textContent;
+      button.textContent = ok ? "Copied" : "Copy failed";
+      window.setTimeout(() => {
+        button.textContent = original;
+      }, 1600);
+    });
+  });
+
+  // Onboarding and Settings can each show the setup form; wire every one on screen.
+  const first = root.querySelector<HTMLFormElement>('[data-form="hae-relay"]');
+  const forms = !first
+    ? []
+    : typeof root.querySelectorAll === "function"
+      ? Array.from(root.querySelectorAll<HTMLFormElement>('[data-form="hae-relay"]'))
+      : [first];
+  if (first && !forms.includes(first)) forms.unshift(first);
+  forms.forEach((form) => wireRelayForm(form, ctx));
+}
+
+function wireRelayForm(form: HTMLFormElement, { root, state, render }: HandlerContext): void {
   const urlInput = form.querySelector<HTMLInputElement>('[name="hae_relay_url"]');
   const tokenInput = form.querySelector<HTMLInputElement>('[name="hae_relay_token"]');
   const ui = healthRelayUiState(state.db);
@@ -23,12 +75,17 @@ export function wireHealthRelayHandlers({ root, state, render }: HandlerContext)
     buttons.forEach((button) => { button.disabled = true; });
     if (urlInput) urlInput.disabled = true;
     if (tokenInput) tokenInput.disabled = true;
-    const status = root.querySelector<HTMLElement>("[data-hae-relay-status]");
-    if (status) status.textContent = label;
+    const scope = form.parentElement ?? root;
+    const statuses = typeof scope.querySelectorAll === "function"
+      ? Array.from(scope.querySelectorAll<HTMLElement>("[data-hae-relay-status]"))
+      : [scope.querySelector<HTMLElement>("[data-hae-relay-status]")].filter((el): el is HTMLElement => Boolean(el));
+    statuses.forEach((status) => {
+      status.textContent = label;
+    });
     try {
       await action();
     } catch {
-      state.notice = { type: "error", text: "Could not update the Health Auto Export relay settings." };
+      state.notice = { type: "error", text: "Could not update Apple Health sync. Please try again." };
     } finally {
       ui.busy = null;
       await render(root, state);
@@ -37,9 +94,9 @@ export function wireHealthRelayHandlers({ root, state, render }: HandlerContext)
 
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
-    const url = urlInput?.value ?? "";
+    const url = urlInput?.value || DEFAULT_HAE_RELAY_URL;
     const token = tokenInput?.value ?? "";
-    void run("Saving and testing relay…", async () => {
+    void run("Saving and testing…", async () => {
       ui.draftUrl = url;
       const result = await saveAndTestHealthAutoExportRelay(state.db, url, token);
       if (result.ok) ui.draftUrl = null;
@@ -48,7 +105,7 @@ export function wireHealthRelayHandlers({ root, state, render }: HandlerContext)
         try {
           if (saved && normalizeRelayUrl(url) === saved) ui.draftUrl = null;
         } catch {
-          // Keep the invalid URL in the field so the user can correct it.
+          // Keep the invalid URL in the field so it can be corrected.
         }
       }
       state.notice = { type: result.ok ? "ok" : "error", text: result.message };
@@ -56,7 +113,7 @@ export function wireHealthRelayHandlers({ root, state, render }: HandlerContext)
   });
 
   form.querySelector<HTMLButtonElement>('[data-action="hae-relay-sync"]')?.addEventListener("click", () => {
-    const url = urlInput?.value ?? "";
+    const url = urlInput?.value || DEFAULT_HAE_RELAY_URL;
     const token = tokenInput?.value ?? "";
     void run("Syncing Apple Health…", async () => {
       const saved = (await getAppSetting<string>(state.db, "hae_relay_url", "")) || DEFAULT_HAE_RELAY_URL;
@@ -64,7 +121,7 @@ export function wireHealthRelayHandlers({ root, state, render }: HandlerContext)
       try { normalized = normalizeRelayUrl(url); } catch { /* reported below */ }
       if (token.trim() || normalized !== saved) {
         ui.draftUrl = url;
-        state.notice = { type: "warn", text: "Tap Save & Test to save your relay changes before syncing." };
+        state.notice = { type: "warn", text: "Tap Save & Test to save your changes before syncing." };
         return;
       }
       const result = await syncHealthAutoExportFromRelay(state.db, { force: true });
@@ -76,16 +133,20 @@ export function wireHealthRelayHandlers({ root, state, render }: HandlerContext)
       } else if (result.status === "error") {
         state.notice = { type: "error", text: result.message };
       } else if (result.status === "unconfigured") {
-        state.notice = { type: "warn", text: "Save your relay URL and sync token first." };
+        state.notice = { type: "warn", text: "Paste your personal sync token and tap Save & Test first." };
       }
     });
   });
 
   form.querySelector<HTMLButtonElement>('[data-action="hae-relay-clear"]')?.addEventListener("click", () => {
-    void run("Clearing relay settings…", async () => {
+    const confirmed =
+      typeof globalThis.confirm !== "function" ||
+      globalThis.confirm("Disconnect Apple Health automatic sync on this phone? Your already imported health data will be kept.");
+    if (!confirmed) return;
+    void run("Disconnecting Apple Health…", async () => {
       await clearHealthAutoExportRelay(state.db);
       ui.draftUrl = null;
-      state.notice = { type: "ok", text: "Automatic sync disconnected on this device. Imported health data was kept." };
+      state.notice = { type: "ok", text: "Apple Health automatic sync disconnected on this phone. Imported health data was kept." };
     });
   });
 }

@@ -1,6 +1,5 @@
 import { listBetaBundles, loadBetaAutoExportSettings } from "../beta/snapshots.ts";
 import { listBackupSnapshots } from "../backup/backup.ts";
-import { SECRET_NAMES } from "../db/enums.ts";
 import { listDebugLogs } from "../debug-log/logger.ts";
 import { getDayBoundaryStatus } from "../logging/dayBoundary.ts";
 import { getActivePrimaryGoal, listActiveEquipment } from "../onboarding/service.ts";
@@ -12,12 +11,12 @@ import {
   normalizeGoalRecord
 } from "../onboarding/goals.ts";
 import { listSecretNames } from "../secrets/store.ts";
-import { getOuraRedirectUri } from "../data/oura.ts";
+import { DEFAULT_OURA_CLIENT_ID } from "../data/oura.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { getDataQualityStatus } from "../data/trends.ts";
 import { getLatestHumeEntry } from "../data/hume.ts";
 import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
-import { renderHealthRelaySettings } from "./healthRelayView.ts";
+import { formatLocalDateTime, isAppleHealthSyncVerified, renderHealthRelaySettings } from "./healthRelayView.ts";
 import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
 import { overflowMenu, statusChip } from "./components.ts";
 import { icon, iconBadge, type IconName } from "./icons.ts";
@@ -29,6 +28,23 @@ import { renderInjuriesView } from "./injuriesView.ts";
 import { listInjuries } from "../injuries/injuries.ts";
 import { renderParametersView } from "./parametersView.ts";
 import { renderAddEquipmentForm, renderEquipmentList } from "./equipmentPresetControls.ts";
+
+/**
+ * Oura App ID field. When the shared public App ID is baked in, the field is tucked under
+ * Advanced; otherwise the user enters the App ID they were given.
+ */
+export function renderOuraClientIdField(savedClientId: string): string {
+  const value = savedClientId || DEFAULT_OURA_CLIENT_ID;
+  const field = `
+        <label class="field-block">Oura App ID
+          <input type="text" name="oura_client_id" value="${escapeHtml(value)}" placeholder="Paste your Oura App ID" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
+        </label>`;
+  if (!DEFAULT_OURA_CLIENT_ID) return field;
+  return `
+        <details class="fold" data-oura-advanced>
+          <summary>Advanced</summary>${field}
+        </details>`;
+}
 
 interface SettingsMenuEntry {
   id: Exclude<SettingsSubmenu, "menu">;
@@ -77,12 +93,6 @@ function renderSettingsMenu(entries: SettingsMenuEntry[]): string {
   `;
 }
 
-const SECRET_LABELS: Record<(typeof SECRET_NAMES)[number], string> = {
-  xai_api_key: "xAI Key",
-  oura_access_token: "Oura Access Key",
-  oura_refresh_token: "Oura Renewal Key",
-  hae_relay_token: "Health Auto Export Relay Token"
-};
 
 export async function renderSettingsView(state: AppState): Promise<string> {
   const [snapshots, storedSecrets, debugLogs, profiles, goal, equipment, dayStatus, integrations, dataQuality, latestHume] =
@@ -133,9 +143,6 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     '<label class="beta-toggle"><input type="checkbox" data-action="toggle-beta-auto" data-beta-toggle="' + which + '"' + (on ? " checked" : "") + '> <span>' + label + '</span></label>';
   const secretSet = new Set(storedSecrets);
 
-  const secretRows = SECRET_NAMES.map(
-    (name) => `<dt>${SECRET_LABELS[name]}</dt><dd>${secretSet.has(name) ? "Saved (encrypted)" : "Not set"}</dd>`
-  ).join("");
 
   const snapshotLines =
     snapshots.length === 0
@@ -161,8 +168,8 @@ export async function renderSettingsView(state: AppState): Promise<string> {
       <div class="banner warn" style="margin-top:10px">
         <strong>Confirm Restore: ${escapeHtml(state.pendingRestoreFilename ?? "backup.json")}</strong>
         <p>
-          Restoring writes a pre_restore snapshot first, then replaces all non-secret stores.
-          Existing on-device secrets remain intact on this phone.
+          This replaces the data on this phone with the data in the backup file.
+          A copy of your current data is saved on this phone first, and your saved keys stay as they are.
         </p>
         <div class="btn-row">
           <button class="btn danger" data-action="confirm-restore">Replace Data & Restore</button>
@@ -233,8 +240,8 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         id: "data",
         icon: "archive",
         title: "Backup, Export & Data",
-        subtitle: "Backups, app status & reset",
-        badge: `${snapshots.length} snapshot${snapshots.length === 1 ? "" : "s"}`
+        subtitle: "Beta report, backups & reset",
+        badge: ""
       }
     ]);
   }
@@ -337,17 +344,18 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <h2>xAI API Key</h2>
         <div class="notice-actions">
           ${state.grokBusy ? statusChip("Testing…", "muted", 'role="status"') : connectionChip("xai", xaiConnected)}
-          ${overflowMenu("xai", "xAI options", [
-            {
-              label: "Test Connection",
-              action: "test-xai-connection",
-              disabled: !secretSet.has("xai_api_key") || Boolean(state.grokBusy)
-            },
-            { label: "Check Key Security", action: "selftest-crypto" }
-          ])}
+          ${secretSet.has("xai_api_key")
+            ? overflowMenu("xai", "xAI options", [
+                {
+                  label: "Test Connection",
+                  action: "test-xai-connection",
+                  disabled: Boolean(state.grokBusy)
+                }
+              ])
+            : ""}
         </div>
       </div>
-      <p>Your keys are stored encrypted on this phone. They are never shown on screen or included in backups.</p>
+      <p>Add your xAI API key to get AI-planned workouts. Without a verified key, Fitness AI uses Built-in workouts. Your key is stored encrypted on this phone and is never shown on screen or included in backups.</p>
       ${renderXaiApiKeyGuide()}
       ${
         integrations.xai_last_error
@@ -355,21 +363,14 @@ export async function renderSettingsView(state: AppState): Promise<string> {
           : ""
       }
       <dl class="kv-grid" style="margin-top:8px">
-        <dt>Mode</dt>
-        <dd>${integrations.app_mode === "live" ? "Live AI" : "Fixture"}</dd>
-        ${secretRows}
-        <dt>Zero Data Retention</dt>
-        <dd>${
-          integrations.zdr_confirmed === true
-            ? "Confirmed (header verified)"
-            : integrations.zdr_confirmed === false
-              ? "Not confirmed"
-              : "Not yet checked"
-        }</dd>
+        <dt>Workout Planning</dt>
+        <dd data-xai-mode>${integrations.app_mode === "live" && xaiConnected ? "Live AI" : "Built-in workouts"}</dd>
+        <dt>xAI Key</dt>
+        <dd>${secretSet.has("xai_api_key") ? (xaiConnected ? "Saved and verified" : "Saved, not verified yet") : "Not set"}</dd>
       </dl>
       <form data-form="settings-xai-key" class="btn-row" style="margin-top:10px">
         <input type="password" name="xai_api_key" placeholder="Paste or replace xAI API key…" autocomplete="off" style="flex:1" />
-        <button type="submit" class="btn small primary">Save Key</button>
+        <button type="submit" class="btn small primary" ${state.grokBusy ? "disabled" : ""}>${state.grokBusy ? "Testing…" : "Save &amp; Test"}</button>
         ${
           secretSet.has("xai_api_key")
             ? '<button type="button" class="btn small danger" data-action="delete-xai-key">Remove</button>'
@@ -377,9 +378,11 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         }
       </form>
       <div class="btn-row">
-        <button type="button" class="btn small" data-action="toggle-app-mode" data-next-mode="${
-          integrations.app_mode === "live" ? "fixture" : "live"
-        }">${integrations.app_mode === "live" ? "Switch to Fixture Mode" : "Switch to Live Mode"}</button>
+        ${
+          integrations.app_mode === "live"
+            ? '<button type="button" class="btn small" data-action="toggle-app-mode" data-next-mode="fixture">Use Built-in Workouts</button>'
+            : `<button type="button" class="btn small" data-action="toggle-app-mode" data-next-mode="live" ${xaiConnected ? "" : "disabled"}>Switch to Live AI</button>`
+        }
       </div>
     </div>
     <div class="card">
@@ -390,14 +393,13 @@ export async function renderSettingsView(state: AppState): Promise<string> {
           ${
             secretSet.has("oura_access_token")
               ? overflowMenu("oura", "Oura Ring options", [
-                  { label: "Refresh Now", action: "sync-oura", disabled: Boolean(state.ouraSyncing) },
                   { label: "Disconnect Oura", action: "disconnect-oura", danger: true }
                 ])
               : ""
           }
         </div>
       </div>
-      <p>Direct OAuth2 PKCE connection from this phone for readiness, sleep stages, HRV, lowest HR, and temperature deviation.</p>
+      <p>Connect your Oura Ring to sync Readiness, Sleep, and HRV automatically. Tap Connect Oura Ring, sign in with your Oura account, and tap Allow.</p>
       ${integrations.oura_last_error ? `<div class="banner warn" style="margin-top:8px">${escapeHtml(integrations.oura_last_error)}</div>` : ""}
       ${
         dataQuality.suspect_night.is_suspect
@@ -406,30 +408,31 @@ export async function renderSettingsView(state: AppState): Promise<string> {
       }
       <dl class="kv-grid" style="margin-top:8px">
         <dt>Last Sync</dt>
-        <dd>${integrations.oura_last_sync_at ? escapeHtml(integrations.oura_last_sync_at.slice(0, 16).replace("T", " ")) : "Never"}</dd>
+        <dd>${integrations.oura_last_sync_at ? escapeHtml(formatLocalDateTime(integrations.oura_last_sync_at)) : "Never"}</dd>
         <dt>Data Quality</dt>
         <dd>${dataQuality.oura_stale ? "Stale / missing" : "Fresh"}</dd>
-        <dt>Redirect URI</dt>
-        <dd style="word-break:break-all"><code>${escapeHtml(getOuraRedirectUri())}</code></dd>
       </dl>
       <form data-form="oura-connect" style="margin-top:10px">
-        <label style="display:block">Oura Client ID
-          <input type="text" name="oura_client_id" value="${escapeHtml(integrations.oura_client_id)}" placeholder="Oura developer app Client ID" autocomplete="off" />
-        </label>
+        ${renderOuraClientIdField(integrations.oura_client_id)}
         <div class="btn-row" style="margin-top:8px">
           <button type="submit" class="btn small primary">${secretSet.has("oura_access_token") ? "Reconnect Oura" : "Connect Oura Ring"}</button>
+          ${
+            secretSet.has("oura_access_token")
+              ? `<button type="button" class="btn small" data-action="sync-oura" ${state.ouraSyncing ? "disabled" : ""}>${state.ouraSyncing ? "Syncing…" : "Sync Now"}</button>`
+              : ""
+          }
         </div>
       </form>
     </div>
     <div class="card">
       <div class="card-head">
         <h2>Apple Health</h2>
-        ${connectionChip("apple-health", integrations.hae_last_import !== null || secretSet.has("hae_relay_token"))}
+        ${connectionChip("apple-health", isAppleHealthSyncVerified(integrations, secretSet.has("hae_relay_token")))}
       </div>
       <p>Sync weight, sleep, HRV, resting HR, and workouts from Health Auto Export automatically, or import a JSON file.</p>
       <dl class="kv-grid" style="margin-top:8px">
         <dt>Last Import</dt>
-        <dd>${integrations.hae_last_import ? escapeHtml(integrations.hae_last_import.imported_at.slice(0, 16).replace("T", " ")) : "Never"}</dd>
+        <dd>${integrations.hae_last_import ? escapeHtml(formatLocalDateTime(integrations.hae_last_import.imported_at)) : "Never"}</dd>
         <dt>Data Quality</dt>
         <dd>${dataQuality.healthkit_stale ? "Stale / missing" : "Fresh"}</dd>
         <dt>Summary</dt>
@@ -440,10 +443,13 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         }</dd>
       </dl>
       ${renderHealthRelaySettings(state.db, integrations, secretSet.has("hae_relay_token"))}
+      <details class="fold" data-persist-open="hae-manual-import" style="margin-top:10px">
+        <summary>Import a Health Auto Export JSON file instead</summary>
       <div class="btn-row" style="margin-top:10px">
-        <label class="btn small primary" for="settings-hae-file-input">Import Health Auto Export JSON…</label>
+        <label class="btn small" for="settings-hae-file-input">Import Health Auto Export JSON…</label>
         <input id="settings-hae-file-input" class="hidden-file" type="file" accept="application/json,.json" data-hae-input="1" />
       </div>
+      </details>
     </div>
     <div class="card">
       <div class="card-head">
@@ -459,20 +465,6 @@ export async function renderSettingsView(state: AppState): Promise<string> {
   `;
     case "data":
       return renderSubmenuHeader("Backup, Export & Data") + `
-    <div class="card">
-      <h2>Backup Export & Restore</h2>
-      <p>Saves all of your data, except private keys, as one backup file you can keep in Files or share.</p>
-      <div class="btn-row">
-        <button class="btn primary" data-action="export-backup">Export Backup JSON</button>
-        <label class="btn" for="restore-file-input">Restore from Backup…</label>
-        <input id="restore-file-input" class="hidden-file" type="file" accept="application/json,.json" />
-      </div>
-      ${pendingRestoreBox}
-      <details class="fold" data-persist-open="snapshots">
-        <summary><span>Local Snapshots</span><span class="fold-count">${dailySnapshots.length} of 14 daily · ${snapshots.length} total</span></summary>
-        <div class="mono-list">${escapeHtml(snapshotLines)}</div>
-      </details>
-    </div>
     <div class="card" data-beta-report>
       <h2>Beta Report</h2>
       <p>Shares one file with Grok workout outputs, the session replay, activity logs, errors, and workout feedback for review. Private keys and tokens are removed. Everything stays on this phone until you share it.</p>
@@ -489,11 +481,26 @@ export async function renderSettingsView(state: AppState): Promise<string> {
       </details>
     </div>
     <div class="card">
+      <h2>Backup &amp; Restore</h2>
+      <p>Saves all of your data, except private keys, as one backup file you can keep in Files or share.</p>
+      <div class="btn-row">
+        <button class="btn primary" data-action="export-backup">Export Backup JSON</button>
+        <label class="btn" for="restore-file-input">Restore from Backup…</label>
+        <input id="restore-file-input" class="hidden-file" type="file" accept="application/json,.json" />
+      </div>
+      ${pendingRestoreBox}
+    </div>
+    <details class="card fold advanced-diagnostics" data-advanced-diagnostics>
+      <summary><span>Advanced Diagnostics</span></summary>
+      <details class="fold" data-persist-open="snapshots">
+        <summary><span>Local Snapshots</span><span class="fold-count">${dailySnapshots.length} of 14 daily · ${snapshots.length} total</span></summary>
+        <div class="mono-list">${escapeHtml(snapshotLines)}</div>
+      </details>
+    <div class="card">
       <div class="card-head">
         <h2>Activity Log</h2>
         ${overflowMenu("activity-log", "Activity Log options", [
-          { label: "Remove Entries Over 30 Days", action: "prune-logs" },
-          { label: "Write Redaction Test Entry", action: "selftest-log" }
+          { label: "Remove Entries Over 30 Days", action: "prune-logs" }
         ])}
       </div>
       <p>A 30-day record of app activity for troubleshooting. Private keys are never recorded.</p>
@@ -523,10 +530,12 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <dd>${escapeHtml(state.persistence.status)}</dd>
       </dl>
     </div>
-    <div class="card reset-card">
+    </details>
+    <details class="card fold reset-card" data-reset-section${state.resetConfirmOpen ? " open" : ""}>
+      <summary><span>Reset App Data</span></summary>
       <h2>Reset / Clear All App Data</h2>
       <p>
-        Erases everything saved on this phone — profile, goals, equipment, injuries, workouts,
+        Erases all Fitness AI data stored on this device — profile, goals, equipment, injuries, workouts,
         history, settings, saved keys, and local backups — and returns you to the start of onboarding.
         Export a backup first if you want to keep a copy.
       </p>
@@ -548,8 +557,8 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         </div>
       `
       }
-    </div>
-  
+    </details>
+    <p class="settings-legal" data-legal-links><a href="./privacy.html">Privacy Policy</a> · <a href="./terms.html">Terms of Service</a></p>
   `;
   }
 }

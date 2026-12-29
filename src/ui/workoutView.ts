@@ -1,3 +1,12 @@
+/** Turns an internal movement key such as "dumbbell_romanian_deadlift" into "Dumbbell Romanian Deadlift". */
+export function friendlyMovementName(key: string): string {
+  return key
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
 import { getLastMovementRecord, normalizeMovementKey } from "../catalog/catalog.ts";
 import type { FullWorkoutSession } from "../logging/logger.ts";
 import { BODY_AREAS, LOAD_BASES, STOP_REASONS, type BodyArea, type LoadBasis } from "../db/enums.ts";
@@ -109,7 +118,7 @@ async function movementCard(state: AppState, entry: Entry, card: WheelCard, next
   }`;
   const facts = [
     last,
-    movement.substituted_for_key ? `Substituted for: ${movement.substituted_for_key}` : "",
+    movement.substituted_for_key ? `Substituted for: ${friendlyMovementName(movement.substituted_for_key)}` : "",
     movement.pain_flag_area
       ? `Pain area: ${BODY_AREA_LABELS[movement.pain_flag_area as BodyArea] ?? movement.pain_flag_area}${
           movement.pain_rating ? ` · ${movement.pain_rating}/10` : ""

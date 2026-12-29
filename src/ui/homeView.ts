@@ -107,6 +107,18 @@ async function renderWeekWithMoves(
   });
 }
 
+/** Plans saved before the beta may still carry the old "(Fixture)" suffix. */
+export function cleanDayLabel(label: string): string {
+  return label.replace(/\s*\(fixture\)\s*$/i, "").trim() || label;
+}
+
+/** Plans saved before the beta may still carry the old built-in plan note. */
+export function cleanPlanSummary(summary: string): string {
+  return /^Fixture mode plan/i.test(summary.trim())
+    ? "Built-in workout based on your home equipment and recent progress."
+    : summary;
+}
+
 const TREND_ROWS: Record<HealthMetric, { label: string; value: (v: number) => string; change: (abs: number) => string }> = {
   readiness: { label: "Readiness", value: (v) => String(v), change: (d) => String(round1(d)) },
   weight: { label: "Weight", value: (v) => `${v} lb`, change: (d) => `${round1(d)} lb` },
@@ -135,8 +147,6 @@ function hoursMinutes(seconds: number): string {
   const min = Math.round(seconds / 60);
   return `${Math.floor(min / 60)}h ${min % 60}m`;
 }
-
-const SAMPLE_TAG = '<span class="sample-tag" data-sample-data>Sample data</span>';
 
 const WIDGET_STATES = ["default", "expanded", "slim"] as const;
 type WidgetState = (typeof WIDGET_STATES)[number];
@@ -187,8 +197,7 @@ function healthWidget(
   const status = readiness === null ? null : readinessStatus(readiness);
   const tone = `tone-${status?.tone ?? "none"}`;
   const sleepText = sleep === null ? "—" : hoursMinutes(sleep);
-  const sampled = (...metrics: HealthMetric[]) => metrics.some((m) => health[m].sample);
-  const allSamples = HEALTH_METRICS.every((m) => health[m].sample);
+  const noReadings = HEALTH_METRICS.every((m) => latestOf(health[m]) === null);
   const compared = HEALTH_METRICS.some((m) => trendDelta(health[m].series) !== null);
   return homeWidget({
     id: "health",
@@ -196,34 +205,44 @@ function healthWidget(
     attrs: "data-trends",
     expanded,
     asides: {
-      default: sampled("readiness", "sleep", "hrv") ? SAMPLE_TAG : '<span class="widget-hint">7 days</span>',
-      expanded: allSamples ? SAMPLE_TAG : '<span class="widget-hint">7-day averages</span>',
-      slim: `<span class="slim-value ${tone}"><b>${readiness ?? "—"}</b> ${status?.text ?? "No reading"}</span><span class="slim-value">Sleep <b>${sleepText}</b></span>${
-        sampled("readiness", "sleep") ? SAMPLE_TAG : ""
-      }`
+      default: '<span class="widget-hint">7 days</span>',
+      expanded: '<span class="widget-hint">7-day averages</span>',
+      slim: `<span class="slim-value ${tone}"><b>${readiness ?? "—"}</b> ${status?.text ?? "No reading"}</span><span class="slim-value">Sleep <b>${sleepText}</b></span>`
     },
     overview: `
       <div class="health-row">
         <span class="health-main ${tone}"><b data-readiness>${readiness ?? "—"}</b><span>${status?.text ?? "No reading yet"}</span></span>
         ${sparkline(health.readiness.series?.daily ?? Array<null>(7).fill(null), "Readiness")}
       </div>
-      <div class="health-sub"><span>Sleep <b>${sleepText}</b></span><span>HRV <b>${hrv === null ? "—" : `${hrv} ms`}</b></span></div>`,
+      <div class="health-sub"><span>Sleep <b>${sleepText}</b></span><span>HRV <b>${hrv === null ? "—" : `${hrv} ms`}</b></span>${
+        noReadings
+          ? '<button type="button" class="health-connect" data-action="open-integrations-from-home" data-health-connect>Connect</button>'
+          : ""
+      }</div>`,
     detail: `
       <div class="trend-grid">
         ${HEALTH_METRICS.map((metric) => {
           const { label, value, change } = TREND_ROWS[metric];
-          const { series, sample } = health[metric];
+          const { series } = health[metric];
           const delta = trendDelta(series);
           const mean = series?.mean_7d ?? null;
           return `
           <div class="trend-tile" data-trend="${metric}">
-            <span class="trend-label">${label}${sample && !allSamples ? '<span class="sample-tag" data-sample-data>Sample</span>' : ""}</span>
+            <span class="trend-label">${label}</span>
             <span class="trend-value">${mean === null ? "—" : value(mean)}</span>
             ${delta === null ? '<span class="delta flat" aria-label="No baseline to compare yet">—</span>' : deltaPill(delta, change, "against your baseline")}
             ${sparkline(series?.daily ?? Array<null>(7).fill(null), label)}
           </div>`;
         }).join("")}
       </div>
+      ${
+        noReadings
+          ? `<div class="health-empty" data-health-empty>
+        <span class="widget-hint">Connect Oura or Apple Health in Settings → Integrations to see your readings. Readiness comes from Oura; Sleep, HRV, and Weight can come from Apple Health or Oura.</span>
+        <button type="button" class="btn small" data-action="open-integrations-from-home">Open Integrations</button>
+      </div>`
+          : ""
+      }
       <div class="widget-foot">
         <span class="widget-hint">${compared ? "7-day average, with change from your baseline" : "Changes appear after more than a week of readings"}</span>
         ${hasHume ? '<button type="button" class="btn small" data-action="open-latest-hume">Latest Hume</button>' : ""}
@@ -393,8 +412,8 @@ export async function renderHomeView(state: AppState): Promise<string> {
     notices.push({
       level: "warn",
       key: "fallback",
-      title: "Fallback Workout Active",
-      detail: "Live AI plan was unavailable or rejected by guardrails. You can start this safe fallback right away or retry.",
+      title: "Built-in Workout Active",
+      detail: "The live AI plan was unavailable or did not pass the safety checks. You can start this safe built-in workout right away or retry.",
       actions: isScheduledRest
         ? ""
         : `<button type="button" class="btn small primary" data-action="generate-live-plan" ${state.grokBusy ? "disabled" : ""}>${
@@ -408,8 +427,8 @@ export async function renderHomeView(state: AppState): Promise<string> {
     notices.push({
       level: "warn",
       key: "zdr",
-      title: "Zero Data Retention not confirmed",
-      detail: "The last xAI response did not include a confirmed zero-data-retention header. Training is not blocked.",
+      title: "xAI privacy setting not confirmed",
+      detail: "The last xAI response did not confirm zero data retention. Training is not blocked.",
       actions: `<button type="button" class="icon-btn" data-action="dismiss-zdr-warning" aria-label="Dismiss">${icon("close")}</button>`
     });
   }
@@ -594,9 +613,9 @@ export async function renderHomeView(state: AppState): Promise<string> {
   const todayPlan = `
     <details class="week-plan" data-today-card data-persist-open="today-plan">
       <summary>Today's Plan${icon("chevron")}</summary>
-      <p><strong>${escapeHtml(payload.day_label)}</strong></p>
+      <p><strong>${escapeHtml(cleanDayLabel(payload.day_label))}</strong></p>
       <p>${heroBadge} · ${escapeHtml(formatFriendlyDate(dayStatus.currentTrainingDay))}${isRestDay ? "" : ` · ${payload.est_minutes} min`}</p>
-      <p>${escapeHtml(payload.grok_summary)}</p>
+      <p>${escapeHtml(cleanPlanSummary(payload.grok_summary))}</p>
       ${
         payload.warmup
           ? `<p data-home-warmup><strong>Warm-up: ${escapeHtml(payload.warmup.equipment_name)} · ${payload.warmup.minutes} min</strong>, easy pace</p>`

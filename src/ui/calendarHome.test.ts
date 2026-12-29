@@ -534,3 +534,37 @@ describe("moving a missed workout forward", () => {
     expect(full).toContain("Move Anyway");
   });
 });
+
+describe("beta readiness: Home health widget and labels", () => {
+  it("disables sample readings by default", async () => {
+    const { USE_STUB_HEALTH_WIDGET } = await import("../services/healthWidgetStub.ts");
+    expect(USE_STUB_HEALTH_WIDGET).toBe(false);
+    const none = Object.fromEntries(HEALTH_METRICS.map((m) => [m, null])) as unknown as SevenDayTrends;
+    const result = healthWidgetTrends(none);
+    expect(HEALTH_METRICS.every((m) => result[m].series === null && !result[m].sample)).toBe(true);
+  });
+
+  it("shows a clean empty state with a link to Settings → Integrations and no sample tags", async () => {
+    const state = await setup(MON);
+    const html = await renderHomeView(state);
+    expect(html).not.toContain("data-sample-data");
+    expect(html).not.toContain("Sample data");
+    expect(html).toContain("No reading yet");
+    expect(html).toContain("data-health-connect");
+    expect(html).toContain("data-health-empty");
+    expect(html).toContain("Readiness comes from Oura");
+  });
+
+  it("removes old (Fixture) suffixes and fixture notes from saved plans", async () => {
+    const { cleanDayLabel, cleanPlanSummary } = await import("./homeView.ts");
+    expect(cleanDayLabel("Push (Fixture)")).toBe("Push");
+    expect(cleanDayLabel("Push")).toBe("Push");
+    expect(
+      cleanPlanSummary("Fixture mode plan built from your typed home equipment and progression history. Live Grok calls activate in Phase 3.")
+    ).toBe("Built-in workout based on your home equipment and recent progress.");
+    await setup(MON);
+    const plan = await getOrCreateDailyFixturePlan(db, MON);
+    expect(plan.payload.day_label).not.toContain("Fixture");
+    expect(plan.payload.grok_summary).not.toMatch(/Fixture|Phase 3/);
+  });
+});

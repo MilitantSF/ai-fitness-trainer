@@ -3,7 +3,7 @@ import { addDaysIso, formatIsoWithOffset, toLocalIsoDate } from "../db/dates.ts"
 import type { OuraDailyRecord } from "../db/schema.ts";
 import { appendDebugLog } from "../debug-log/logger.ts";
 import { getEffectiveParameters } from "../parameters/engine.ts";
-import { deleteSecret, getSecret, setSecret } from "../secrets/store.ts";
+import { deleteSecret, getSecret, hasSecret, setSecret } from "../secrets/store.ts";
 import { DEFAULT_HAE_RELAY_URL, normalizeRelayUrl } from "./healthAutoExportSync.ts";
 import { getAppSetting, setAppSetting, type OuraConnectionStatus } from "./settingsStore.ts";
 
@@ -16,6 +16,12 @@ async function getOuraRelayBase(db: FitnessDb): Promise<string> {
   const value = typeof configured === "string" ? configured.trim() : "";
   return normalizeRelayUrl(value || DEFAULT_HAE_RELAY_URL);
 }
+
+/**
+ * Shared public Oura App ID (a Client ID is not a secret). Leave empty to ask each user for
+ * the App ID they were given; set it to make Connect Oura Ring a one-tap sign-in.
+ */
+export const DEFAULT_OURA_CLIENT_ID = "";
 
 export const OURA_SCOPES = "daily personal";
 
@@ -81,9 +87,9 @@ export async function buildOuraAuthUrl(
   clientId: string,
   redirectUri: string = getOuraRedirectUri()
 ): Promise<{ url: string; session: OuraPkceSession }> {
-  const trimmedClientId = clientId.trim();
+  const trimmedClientId = clientId.trim() || DEFAULT_OURA_CLIENT_ID;
   if (!trimmedClientId) {
-    throw new Error("Enter your Oura Client ID before connecting.");
+    throw new Error("Enter your Oura App ID before connecting.");
   }
 
   const verifier = generateCodeVerifier();
@@ -168,11 +174,10 @@ export async function handleOuraOAuthCallback(
   }
 
   if (oauthError) {
-    const desc = params.get("error_description") ?? oauthError;
     await setAppSetting(db, "oura_status", "needs_reauth");
-    await setAppSetting(db, "oura_last_error", `Oura authorization declined: ${desc}`);
+    await setAppSetting(db, "oura_last_error", oauthError === "access_denied" ? "Oura sign-in was cancelled. Tap Connect Oura Ring when you are ready." : "Oura could not complete sign-in. Tap Connect Oura Ring to try again.");
     clearStoredPkceSession();
-    return { handled: true, ok: false, error: `Oura authorization error: ${desc}` };
+    return { handled: true, ok: false, error: oauthError === "access_denied" ? "Oura sign-in was cancelled. Tap Connect Oura Ring when you are ready." : "Oura could not complete sign-in. Tap Connect Oura Ring to try again." };
   }
 
   const session = options?.pkceSession !== undefined ? options.pkceSession : readStoredPkceSession();
@@ -180,7 +185,7 @@ export async function handleOuraOAuthCallback(
     return {
       handled: true,
       ok: false,
-      error: "Oura PKCE session expired. Tap Connect Oura Ring to try again."
+      error: "Your Oura sign-in timed out. Tap Connect Oura Ring to try again."
     };
   }
   if (!state || state !== session.state) {
@@ -188,7 +193,7 @@ export async function handleOuraOAuthCallback(
     return {
       handled: true,
       ok: false,
-      error: "Oura OAuth state mismatch. Please restart the connection."
+      error: "Your Oura sign-in could not be verified. Tap Connect Oura Ring to try again."
     };
   }
 
@@ -232,8 +237,8 @@ export async function handleOuraOAuthCallback(
     if (!resp.ok) {
       const msg =
         resp.status === 400 || resp.status === 401
-          ? `Oura rejected public PKCE token exchange (HTTP ${resp.status}). If Oura requires a client secret on your developer app, use the Apple HealthKit import bridge instead.`
-          : `Oura token exchange failed (HTTP ${resp.status}).`;
+          ? "Oura could not finish connecting. Check your Oura App ID and tap Connect Oura Ring to try again."
+          : "Oura is having trouble right now. Please try connecting again in a few minutes.";
       await setAppSetting(db, "oura_status", "needs_reauth");
       await setAppSetting(db, "oura_last_error", msg);
       return { handled: true, ok: false, error: msg };
@@ -247,8 +252,8 @@ export async function handleOuraOAuthCallback(
 
     if (!parsed.access_token) {
       await setAppSetting(db, "oura_status", "needs_reauth");
-      await setAppSetting(db, "oura_last_error", "Oura token response missing access_token.");
-      return { handled: true, ok: false, error: "Oura token response missing access_token." };
+      await setAppSetting(db, "oura_last_error", "Oura did not finish connecting. Tap Connect Oura Ring to try again.");
+      return { handled: true, ok: false, error: "Oura did not finish connecting. Tap Connect Oura Ring to try again." };
     }
 
     const expiresAt = parsed.expires_in
@@ -268,7 +273,7 @@ export async function handleOuraOAuthCallback(
     clearStoredPkceSession();
     const corsBlocked = isLikelyCorsOrNetworkError(err);
     const msg = corsBlocked
-      ? "Oura token exchange through the relay failed (relay unreachable or offline). You can use the Apple HealthKit / Health Auto Export import bridge instead."
+      ? "Could not reach Oura. Check your internet connection and try again. You can also import Apple Health data in the meantime."
       : err instanceof Error
         ? err.message
         : String(err);
@@ -296,8 +301,8 @@ export async function refreshOuraToken(
 
   if (!refreshSecret?.value || !clientId.trim()) {
     await setAppSetting(db, "oura_status", "needs_reauth");
-    await setAppSetting(db, "oura_last_error", "Reconnect Oura to refresh your session.");
-    return { ok: false, accessToken: null, error: "Reconnect Oura" };
+    await setAppSetting(db, "oura_last_error", "Your Oura connection expired. Tap Reconnect Oura to sign in again.");
+    return { ok: false, accessToken: null, error: "Your Oura connection expired. Tap Reconnect Oura to sign in again." };
   }
 
   const fetchFn = options?.fetchImpl ?? globalThis.fetch.bind(globalThis);
@@ -335,8 +340,8 @@ export async function refreshOuraToken(
 
     if (!resp.ok) {
       await setAppSetting(db, "oura_status", "needs_reauth");
-      await setAppSetting(db, "oura_last_error", `Oura session expired (HTTP ${resp.status}). Reconnect Oura.`);
-      return { ok: false, accessToken: null, error: "Reconnect Oura" };
+      await setAppSetting(db, "oura_last_error", "Your Oura connection expired. Tap Reconnect Oura to sign in again.");
+      return { ok: false, accessToken: null, error: "Your Oura connection expired. Tap Reconnect Oura to sign in again." };
     }
 
     const parsed = JSON.parse(text) as {
@@ -347,7 +352,7 @@ export async function refreshOuraToken(
 
     if (!parsed.access_token) {
       await setAppSetting(db, "oura_status", "needs_reauth");
-      return { ok: false, accessToken: null, error: "Reconnect Oura" };
+      return { ok: false, accessToken: null, error: "Your Oura connection expired. Tap Reconnect Oura to sign in again." };
     }
 
     const expiresAt = parsed.expires_in
@@ -366,7 +371,7 @@ export async function refreshOuraToken(
   } catch (err) {
     const corsBlocked = isLikelyCorsOrNetworkError(err);
     const msg = corsBlocked
-      ? "Oura token refresh through the relay failed (relay unreachable or offline). Use Apple HealthKit import if Oura blocks browser requests."
+      ? "Could not reach Oura to refresh your connection. Check your internet connection and try Sync Now again."
       : err instanceof Error
         ? err.message
         : String(err);
@@ -516,18 +521,18 @@ async function fetchOuraEndpointWithRetry(
             ok: false,
             data: [],
             status: 401,
-            error: "Reconnect Oura",
+            error: "Your Oura connection expired. Tap Reconnect Oura to sign in again.",
             authFailed: true,
             corsBlocked: refreshed.corsBlocked
           };
         }
         await setAppSetting(db, "oura_status", "needs_reauth");
-        await setAppSetting(db, "oura_last_error", "Reconnect Oura");
-        return { ok: false, data: [], status: 401, error: "Reconnect Oura", authFailed: true };
+        await setAppSetting(db, "oura_last_error", "Your Oura connection expired. Tap Reconnect Oura to sign in again.");
+        return { ok: false, data: [], status: 401, error: "Your Oura connection expired. Tap Reconnect Oura to sign in again.", authFailed: true };
       }
 
       if (resp.status === 403) {
-        const msg = "Oura membership or permission issue";
+        const msg = "Oura did not allow access to your data. Check that your Oura membership is active, then reconnect.";
         await setAppSetting(db, "oura_status", "permission_error");
         await setAppSetting(db, "oura_last_error", msg);
         return { ok: false, data: [], status: 403, error: msg, permissionError: true };
@@ -558,7 +563,7 @@ async function fetchOuraEndpointWithRetry(
         continue;
       }
       const msg = corsBlocked
-        ? "Oura API request through the relay failed (relay unreachable or offline). Use Apple HealthKit import as fallback."
+        ? "Could not reach Oura. Check your internet connection and try Sync Now again."
         : err instanceof Error
           ? err.message
           : String(err);
@@ -757,4 +762,25 @@ export async function disconnectOura(db: FitnessDb): Promise<void> {
   await setAppSetting(db, "oura_status", "disconnected");
   await setAppSetting(db, "oura_last_error", null);
   clearStoredPkceSession();
+}
+
+export const OURA_AUTO_SYNC_INTERVAL_MS = 15 * 60 * 1000;
+
+/**
+ * Background Oura sync on app launch or resume. Runs only when Oura is connected and the last
+ * sync is older than the throttle interval, so opening the app repeatedly does not hammer Oura.
+ */
+export async function autoSyncOuraIfDue(
+  db: FitnessDb,
+  options: { now?: Date; sync?: (db: FitnessDb) => Promise<OuraSyncResult> } = {}
+): Promise<OuraSyncResult | null> {
+  const connected = await hasSecret(db, "oura_access_token");
+  if (!connected) return null;
+  const last = await getAppSetting<string | null>(db, "oura_last_sync_at", null);
+  const now = options.now ?? new Date();
+  if (typeof last === "string" && last) {
+    const elapsed = now.getTime() - Date.parse(last);
+    if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed < OURA_AUTO_SYNC_INTERVAL_MS) return null;
+  }
+  return (options.sync ?? ((d: FitnessDb) => syncOuraData(d)))(db);
 }

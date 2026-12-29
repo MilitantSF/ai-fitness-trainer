@@ -673,3 +673,40 @@ html.home-fits {
 .home-dash .home-widget[data-state="slim"] {
   --widget-pad-y: 8px;
 }
+
+/* Beta: compact link to Settings → Integrations when Home has no health readings yet. */
+.health-connect {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  color: var(--accent, #7dd3fc);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.health-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.copy-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.copy-row code {
+  word-break: break-all;
+  flex: 1 1 160px;
+}
+.hae-steps > li {
+  margin-bottom: 10px;
+}
+.settings-legal {
+  text-align: center;
+  margin: 14px 0 6px;
+  font-size: 0.88rem;
+}

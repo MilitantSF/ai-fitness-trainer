@@ -1,12 +1,12 @@
 import type { NumericTrendSeries, SevenDayTrends } from "../data/trends.ts";
 
 /**
- * PRE-LAUNCH REMOVE: sample readings for the Home health widget while device connections are
- * still being tested. Set this to false, then delete this file and its use in ui/homeView.ts.
+ * Beta: sample readings are disabled. Home shows only the user's own readings from Oura or
+ * Apple Health, or a clean empty state. The sample generator below is kept only for tests.
  *
  * Display only. Nothing here is written to IndexedDB, sent to Grok, or used by a guardrail.
  */
-export const USE_STUB_HEALTH_WIDGET = true;
+export const USE_STUB_HEALTH_WIDGET = false;
 
 /** The six Home trends, in display order. */
 export const HEALTH_METRICS = ["readiness", "weight", "body_fat", "sleep", "hrv", "resting_hr"] as const;

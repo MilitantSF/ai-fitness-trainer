@@ -137,3 +137,35 @@ describe("Oura client relay routing", () => {
     expect(result.status).toBe("cors_blocked");
   });
 });
+
+describe("beta readiness: Oura auto-sync", () => {
+  it("syncs only when connected and the last sync is older than the throttle", async () => {
+    const { autoSyncOuraIfDue } = await import("./oura.ts");
+    const d = await FitnessDb.open(DB_NAME, new IDBFactory());
+    await seedParametersAndProfile(d);
+    let calls = 0;
+    const sync = async () => {
+      calls += 1;
+      return { ok: true, daysSynced: 1, status: "connected" as const, error: null, corsBlocked: false };
+    };
+    const now = new Date("2026-12-28T12:00:00-08:00");
+    expect(await autoSyncOuraIfDue(d, { now, sync })).toBeNull();
+    await setSecret(d, "oura_access_token", "token");
+    await setAppSetting(d, "oura_last_sync_at", new Date(now.getTime() - 5 * 60_000).toISOString());
+    expect(await autoSyncOuraIfDue(d, { now, sync })).toBeNull();
+    await setAppSetting(d, "oura_last_sync_at", new Date(now.getTime() - 20 * 60_000).toISOString());
+    expect((await autoSyncOuraIfDue(d, { now, sync }))?.ok).toBe(true);
+    expect(calls).toBe(1);
+    d.close();
+  });
+
+  it("uses plain language for Oura errors", async () => {
+    const d = await FitnessDb.open(DB_NAME, new IDBFactory());
+    await seedParametersAndProfile(d);
+    const expired = await handleOuraOAuthCallback(d, "?code=abc&state=xyz", { pkceSession: null });
+    expect(expired.error).toBe("Your Oura sign-in timed out. Tap Connect Oura Ring to try again.");
+    const declined = await handleOuraOAuthCallback(d, "?error=access_denied");
+    expect(declined.error).toMatch(/cancelled/);
+    d.close();
+  });
+});

@@ -4,10 +4,10 @@ import { exportBackupJson, restoreFromBackupJson, shareOrDownloadBackup } from "
 import { resetAllAppData } from "../../backup/reset.ts";
 import { importHealthAutoExportJson } from "../../data/healthAutoExport.ts";
 import { buildOuraAuthUrl, disconnectOura, syncOuraData } from "../../data/oura.ts";
-import { setAppSetting } from "../../data/settingsStore.ts";
+import { loadIntegrationSettings, setAppSetting } from "../../data/settingsStore.ts";
 import { formatIsoWithOffset, toLocalIsoDate } from "../../db/dates.ts";
 import { upgradeStoredData } from "../../db/upgrade.ts";
-import { appendDebugLog, listDebugLogs, pruneDebugLog } from "../../debug-log/logger.ts";
+import { listDebugLogs, pruneDebugLog } from "../../debug-log/logger.ts";
 import { testXaiConnection } from "../../grok/client.ts";
 import { getDayBoundaryStatus } from "../../logging/dayBoundary.ts";
 import { clearPendingWorkoutExport, getInProgressWorkout } from "../../logging/logger.ts";
@@ -16,7 +16,7 @@ import { ParameterValidationError, resetParameterToDefault, seedParametersAndPro
 import { syncCachedFixtureSkeletonsToProfile } from "../../plans/fixtures.ts";
 import { pendingScheduleChange } from "../../plans/schedule.ts";
 import { checkStoragePersistence } from "../../pwa/platform.ts";
-import { deleteSecret, getOrCreateEncryptionKey, getSecret, setSecret } from "../../secrets/store.ts";
+import { deleteSecret, getSecret, setSecret } from "../../secrets/store.ts";
 import { formatShortDate, parseLayout } from "../profileForm.ts";
 import type { AppState } from "../state.ts";
 import { createWheelState } from "../workoutWheel.ts";
@@ -81,18 +81,33 @@ export function wireSettingsHandlers(ctx: HandlerContext): void {
     ev.preventDefault();
     const fd = new FormData(ev.currentTarget as HTMLFormElement);
     const keyVal = String(fd.get("xai_api_key") ?? "").trim();
-    if (!keyVal) return;
-    await setSecret(state.db, "xai_api_key", keyVal);
-    // A new key is untested until Test Connection passes.
-    await setAppSetting(state.db, "xai_last_test_at", null);
-    state.notice = { type: "ok", text: "Your xAI API key is saved securely on this phone." };
+    if (keyVal) {
+      await setSecret(state.db, "xai_api_key", keyVal);
+      // A new key is untested until the connection test passes.
+      await setAppSetting(state.db, "xai_last_test_at", null);
+    } else if (!(await getSecret(state.db, "xai_api_key"))) {
+      state.notice = { type: "warn", text: "Paste your xAI API key first." };
+      await render(root, state);
+      return;
+    }
+    state.grokBusy = true;
+    await render(root, state);
+    try {
+      const res = await testXaiConnection(state.db);
+      state.notice = { type: res.ok ? "ok" : "error", text: res.message };
+    } catch (err) {
+      state.notice = { type: "error", text: err instanceof Error ? err.message : "Connection test failed." };
+    } finally {
+      state.grokBusy = false;
+    }
     await render(root, state);
   });
 
   root.querySelector<HTMLButtonElement>('[data-action="delete-xai-key"]')?.addEventListener("click", async () => {
     await deleteSecret(state.db, "xai_api_key");
     await setAppSetting(state.db, "xai_last_test_at", null);
-    state.notice = { type: "ok", text: "xAI API key removed from device." };
+    await setAppSetting(state.db, "app_mode", "fixture");
+    state.notice = { type: "ok", text: "xAI API key removed. Fitness AI will use Built-in workouts." };
     await render(root, state);
   });
 
@@ -145,29 +160,6 @@ export function wireSettingsHandlers(ctx: HandlerContext): void {
       state.pendingRestoreJson = null;
       state.pendingRestoreFilename = null;
       state.notice = { type: "error", text: err instanceof Error ? err.message : "Restore failed." };
-    }
-    await render(root, state);
-  });
-
-  root.querySelector<HTMLButtonElement>('[data-action="selftest-crypto"]')?.addEventListener("click", async () => {
-    try {
-      const key = await getOrCreateEncryptionKey(state.db);
-      const nonExtractable = key.extractable === false;
-      const hadKey = (await getSecret(state.db, "xai_api_key")) !== null;
-      let roundTripOk = true;
-      if (!hadKey) {
-        const probe = "probe-" + crypto.randomUUID();
-        await setSecret(state.db, "xai_api_key", probe);
-        const readBack = await getSecret(state.db, "xai_api_key");
-        roundTripOk = readBack?.value === probe;
-        await deleteSecret(state.db, "xai_api_key");
-      }
-      state.notice = {
-        type: nonExtractable && roundTripOk ? "ok" : "error",
-        text: nonExtractable && roundTripOk ? "Key security check passed. Your private keys are protected." : "Key security check found a problem. Your private keys may not be fully protected."
-      };
-    } catch (err) {
-      state.notice = { type: "error", text: err instanceof Error ? err.message : "Key security check failed." };
     }
     await render(root, state);
   });
@@ -245,19 +237,6 @@ export function wireSettingsHandlers(ctx: HandlerContext): void {
     await render(root, state);
   });
 
-  root.querySelector<HTMLButtonElement>('[data-action="selftest-log"]')?.addEventListener("click", async () => {
-    await appendDebugLog(state.db, {
-      service: "self-test",
-      endpoint: "/phase1/redaction-check",
-      http_status: 200,
-      latency_ms: 1,
-      zdr_header: "true",
-      raw_response: '{"note":"Authorization: Bearer synthetic-token-123456789"}'
-    });
-    state.notice = { type: "ok", text: "Wrote redacted test entry to 30-day debug log." };
-    await render(root, state);
-  });
-
   root.querySelector<HTMLButtonElement>('[data-action="export-logs"]')?.addEventListener("click", async () => {
     try {
       const logs = await listDebugLogs(state.db);
@@ -328,7 +307,7 @@ export function wireSettingsHandlers(ctx: HandlerContext): void {
         const { url } = await buildOuraAuthUrl(clientId);
         window.location.assign(url);
       } catch (err) {
-        state.notice = { type: "error", text: err instanceof Error ? err.message : "Could not start Oura OAuth." };
+        state.notice = { type: "error", text: err instanceof Error ? err.message : "Could not start Oura sign-in. Please try again." };
         await render(root, state);
       }
     });
@@ -381,7 +360,7 @@ export function wireSettingsHandlers(ctx: HandlerContext): void {
 export function wireSettingsIntegrationHandlers(ctx: HandlerContext): void {
   const { root, state, render } = ctx;
   wireHealthRelayHandlers(ctx);
-  // Phase 3: Test xAI Connection (one-tap switch from fixture -> live mode)
+  // Test xAI connection (switches to Live AI when it passes)
   root.querySelectorAll<HTMLButtonElement>('[data-action="test-xai-connection"]').forEach((btn) => {
     btn.addEventListener("click", async () => {
       state.grokBusy = true;
@@ -398,13 +377,25 @@ export function wireSettingsIntegrationHandlers(ctx: HandlerContext): void {
     });
   });
 
-  // Phase 3: Manual toggle between Live AI and Fixture Mode
+  // Manual toggle between Live AI and Built-in workouts
   root.querySelector<HTMLButtonElement>('[data-action="toggle-app-mode"]')?.addEventListener("click", async (ev) => {
     const next = (ev.currentTarget as HTMLButtonElement).dataset.nextMode === "live" ? "live" : "fixture";
+    if (next === "live") {
+      const integrations = await loadIntegrationSettings(state.db);
+      const verified =
+        (await getSecret(state.db, "xai_api_key")) !== null &&
+        integrations.xai_last_test_at !== null &&
+        integrations.xai_last_error === null;
+      if (!verified) {
+        state.notice = { type: "warn", text: "Save and test your xAI API key before switching to Live AI." };
+        await render(root, state);
+        return;
+      }
+    }
     await setAppSetting(state.db, "app_mode", next);
     state.notice = {
       type: "ok",
-      text: next === "live" ? "Switched to Live AI mode." : "Switched to Fixture mode."
+      text: next === "live" ? "Switched to Live AI workouts." : "Switched to Built-in workouts."
     };
     await render(root, state);
   });

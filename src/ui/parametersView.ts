@@ -44,12 +44,9 @@ export async function renderParametersView(state: AppState): Promise<string> {
         <article class="param-card" data-param-key="${escapeHtml(def.key)}">
           <div class="param-header">
             <div>
-              <div class="param-label">#${def.sort_order} ${escapeHtml(def.label)}</div>
-              <div class="param-key">${escapeHtml(def.key)}</div>
+              <div class="param-label">${escapeHtml(def.label)}</div>
             </div>
             <div class="badges">
-              <span class="badge ${def.kind}">${def.kind}</span>
-              <span class="badge">${def.enforcement}</span>
               ${item.is_overridden ? '<span class="badge override">edited</span>' : ""}
             </div>
           </div>
@@ -69,7 +66,7 @@ export async function renderParametersView(state: AppState): Promise<string> {
                 ${item.enabled ? "checked" : ""}
                 data-input-enabled="${escapeHtml(def.key)}"
               />
-              <span>${def.kind === "rigid" ? "Always on (rigid)" : item.enabled ? "On" : "Off (null)"}</span>
+              <span>${def.kind === "rigid" ? "Always on" : item.enabled ? "On" : "Off"}</span>
             </label>
             <button class="btn small primary" data-action="save-param" data-key="${escapeHtml(def.key)}">
               Save
@@ -85,7 +82,7 @@ export async function renderParametersView(state: AppState): Promise<string> {
           </div>
           <div class="param-meta">
             Default: ${def.default_value} ${escapeHtml(def.unit)} (${def.default_on ? "On" : "Off"}) ·
-            Bounds: ${def.min_value}–${def.max_value} (${def.value_type})${
+            Allowed range: ${def.min_value}–${def.max_value}${
               def.key === "min_training_days" ? " · Can't be more than your training days per week" : ""
             }
           </div>
@@ -124,7 +121,7 @@ export async function renderParametersView(state: AppState): Promise<string> {
           ${groupOptions}
         </select>
       </div>
-      <details class="fold" data-persist-open="param-history">
+      <details class="fold" data-persist-open="param-history" data-advanced-diagnostics>
         <summary><span>Change History</span><span class="fold-count">${changes.length}</span></summary>
         <p>Recent edits:</p>
         <div class="mono-list">${escapeHtml(historyLines)}</div>

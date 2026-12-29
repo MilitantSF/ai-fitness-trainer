@@ -13,7 +13,7 @@ import { renderHistoryView, renderPrsView } from "./ui/historyView.ts";
 import { renderHomeView } from "./ui/homeView.ts";
 import { renderOnboardingProgress, renderOnboardingView } from "./ui/onboardingView.ts";
 import { renderSettingsView } from "./ui/settingsView.ts";
-import { handleOuraOAuthCallback, syncOuraData } from "./data/oura.ts";
+import { autoSyncOuraIfDue, handleOuraOAuthCallback, syncOuraData } from "./data/oura.ts";
 import { DEFAULT_HAE_RELAY_URL, syncHealthAutoExportFromRelay } from "./data/healthAutoExportSync.ts";
 import { loadIntegrationSettings } from "./data/settingsStore.ts";
 import { healthRelayUiState, renderHealthRelayStatus } from "./ui/healthRelayView.ts";
@@ -191,7 +191,7 @@ async function bootstrap(): Promise<void> {
           ? { type: "ok", text: `Oura Ring connected and synced (${synced.daysSynced} days).` }
           : { type: "warn", text: `Oura Ring connected, but initial sync failed: ${synced.error ?? "unknown error"}` };
       } else {
-        state.notice = { type: "error", text: cb.error ?? "Oura OAuth callback failed." };
+        state.notice = { type: "error", text: cb.error ?? "Oura sign-in could not be completed. Tap Connect Oura Ring to try again." };
       }
     }
   }
@@ -262,23 +262,59 @@ async function bootstrap(): Promise<void> {
     })();
   };
 
+  // Oura background sync on launch and resume, throttled, and never blocking the app.
+  const backgroundOuraSync = () => {
+    if (!state.onboardingCompleted || state.ouraSyncing) return;
+    void (async () => {
+      try {
+        const result = await autoSyncOuraIfDue(state.db);
+        if (!result || !result.ok || result.daysSynced === 0) return;
+        const active = document.activeElement;
+        const editing = Boolean(active && root.contains(active) && active.matches("input, textarea, select"));
+        if (editing || state.notificationsOpen || state.activeSession) return;
+        if (state.tab === "home" && (state.weekOpen || state.homeSheet || state.dayOverrideFormOpen || state.humeEditorOpen)) return;
+        if (state.tab !== "home" && !(state.tab === "settings" && state.settingsSubmenu === "integrations")) return;
+        const openDetails = Array.from(root.querySelectorAll<HTMLDetailsElement>("main details")).map((d) => d.open);
+        const y = window.scrollY;
+        await render(root, state);
+        root.querySelectorAll<HTMLDetailsElement>("main details").forEach((d, i) => {
+          if (openDetails[i]) d.open = true;
+        });
+        window.scrollTo(0, y);
+      } catch {
+        // Background sync failures must never interrupt the app.
+      }
+    })();
+  };
+
   healthSyncCallbacks.set(state, () => {
     if (state.onboardingCompleted) {
       healthSyncCallbacks.delete(state);
       backgroundHealthSync();
+      backgroundOuraSync();
     }
   });
   if (state.onboardingCompleted) {
     healthSyncCallbacks.delete(state);
     backgroundHealthSync();
+    backgroundOuraSync();
   }
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") backgroundHealthSync();
+    if (document.visibilityState === "visible") {
+      backgroundHealthSync();
+      backgroundOuraSync();
+    }
   });
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted) backgroundHealthSync();
+    if (event.persisted) {
+      backgroundHealthSync();
+      backgroundOuraSync();
+    }
   });
-  window.addEventListener("online", backgroundHealthSync);
+  window.addEventListener("online", () => {
+    backgroundHealthSync();
+    backgroundOuraSync();
+  });
 }
 
 // Holds the initial sync until the user finishes onboarding.

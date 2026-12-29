@@ -560,7 +560,7 @@ async function buildFixtureSession(
 
   const caps = detectEquipmentCapabilities(equipment);
   const param = new Map(params.map((p) => [p.definition.key, p]));
-  const label = `${today.day_label} (Fixture)`;
+  const label = today.day_label;
 
   if (today.day_kind === "cardio_only") {
     const minutes = Math.max(20, param.get("min_cardio_minutes")?.value ?? 15);
@@ -646,7 +646,7 @@ async function buildFixtureSession(
     cardio_session: null,
     exercises,
     grok_summary:
-      "Fixture mode plan built from your typed home equipment and progression history. Live Grok calls activate in Phase 3.",
+      "Built-in workout based on your home equipment and recent progress.",
     weekly_skeleton: skeleton
   };
 }

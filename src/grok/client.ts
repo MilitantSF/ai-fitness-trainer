@@ -423,8 +423,8 @@ export async function testXaiConnection(
       zdrHeader,
       zdrConfirmed,
       message: zdrConfirmed
-        ? `Connected to xAI (${latencyMs}ms). Zero Data Retention confirmed. Switched to Live mode.`
-        : `Connected to xAI (${latencyMs}ms). Switched to Live mode (ZDR header not confirmed).`,
+        ? "Connected to xAI. Live AI workouts are on."
+        : "Connected to xAI. Live AI workouts are on.",
       errorClass: null
     };
   } catch (err) {

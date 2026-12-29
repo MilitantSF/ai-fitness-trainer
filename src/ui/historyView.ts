@@ -133,7 +133,7 @@ export async function renderHistoryView(state: AppState): Promise<string> {
         <button type="button" class="history-row" data-action="toggle-history" data-id="${log.id}" aria-expanded="${isExpanded}">
           <span class="history-row-main">
             <strong>${escapeHtml(formatFriendlyDate(log.date))}</strong>
-            <span class="badge soft">${escapeHtml(log.kind)}</span>
+            <span class="badge soft">${escapeHtml(historyKindLabel(log.kind))}</span>
             ${log.stop_reason ? `<span class="badge rigid">Stopped: ${escapeHtml(log.stop_reason.replace(/_/g, " "))}</span>` : ""}
             ${log.session_rpe ? `<span class="badge">RPE ${formatRpe(log.session_rpe)}</span>` : ""}
           </span>
@@ -150,6 +150,17 @@ export async function renderHistoryView(state: AppState): Promise<string> {
     ${cards.join("")}
     ${humeSection}
   `;
+}
+
+const HISTORY_KIND_LABELS: Record<string, string> = {
+  prescribed: "AI Plan",
+  fallback: "Built-in",
+  unplanned: "Unplanned",
+  calibration: "Calibration"
+};
+
+export function historyKindLabel(kind: string): string {
+  return HISTORY_KIND_LABELS[kind] ?? kind.replace(/_/g, " ");
 }
 
 const prPill = '<span class="pr-pill" data-pr-badge title="Beat a previous best">PR</span>';

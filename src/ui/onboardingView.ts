@@ -18,7 +18,8 @@ import {
 import { defaultProfileDraft, renderHeightWheel, renderSplitFields, renderWeekLockNote } from "./profileForm.ts";
 import { hasSecret } from "../secrets/store.ts";
 import { isWeekLocked, pendingScheduleChange } from "../plans/schedule.ts";
-import { getOuraRedirectUri } from "../data/oura.ts";
+import { renderOuraClientIdField } from "./settingsView.ts";
+import { isAppleHealthSyncVerified, renderHealthRelaySettings } from "./healthRelayView.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
 import { brandMark, optionList, statusChip } from "./components.ts";
@@ -286,7 +287,8 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
       loadIntegrationSettings(state.db)
     ]);
     const lastHae = integrations.hae_last_import;
-    const redirectUri = getOuraRedirectUri();
+    const hasHaeToken = await hasSecret(state.db, "hae_relay_token");
+    const haeVerified = isAppleHealthSyncVerified(integrations, hasHaeToken);
     body = `
       <div class="card connections-card" data-connections>
         <h2>Connections</h2>
@@ -300,7 +302,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
             ${icon("chevron", "conn-chevron")}
           </summary>
           <form class="conn-body" data-form="onb-xai-key">
-            <p>Paste your xAI API key to enable live AI coaching. It is stored encrypted on this phone. Without a key, training runs in Fixture mode.</p>
+            <p>Paste your xAI API key to enable live AI coaching. It is stored encrypted on this phone. Without a key, Fitness AI uses Built-in workouts.</p>
             ${renderXaiApiKeyGuide()}
             ${
               integrations.xai_last_error
@@ -311,14 +313,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
               <input type="password" name="xai_api_key" autocomplete="off" placeholder="xai-…" />
             </label>
             <div class="btn-row" style="margin-top:8px">
-              <button type="submit" class="btn small primary">${hasKey ? "Replace Key" : "Save Key"}</button>
-              ${
-                hasKey
-                  ? `<button type="button" class="btn small" data-action="test-xai-connection" ${state.grokBusy ? "disabled" : ""}>${
-                      state.grokBusy ? "Testing…" : "Test Connection"
-                    }</button>`
-                  : ""
-              }
+              <button type="submit" class="btn small primary" ${state.grokBusy ? "disabled" : ""}>${state.grokBusy ? "Testing…" : "Save &amp; Test"}</button>
             </div>
           </form>
         </details>
@@ -326,24 +321,25 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
         <details class="conn-row" data-conn="apple-health">
           <summary>
             ${iconBadge("heart")}
-            <span class="conn-text"><strong>Apple Health</strong><span>Auto-export placeholder</span></span>
-            ${statusChip(lastHae ? "Imported" : "Optional", lastHae ? "ok" : "muted", 'data-conn-status="apple-health"')}
+            <span class="conn-text"><strong>Apple Health</strong><span>Automatic sync with Health Auto Export</span></span>
+            ${statusChip(haeVerified ? "Connected" : lastHae ? "Imported" : "Optional", haeVerified || lastHae ? "ok" : "muted", 'data-conn-status="apple-health"')}
             ${icon("chevron", "conn-chevron")}
           </summary>
           <div class="conn-body">
-            <p>
-              Import your Apple Health metrics and workouts from a Health Auto Export JSON file.
-              Records are converted to canonical units and de-duplicated automatically.
-            </p>
+            ${renderHealthRelaySettings(state.db, integrations, hasHaeToken, { idPrefix: "onb-hae", openGuide: !haeVerified })}
             ${
               lastHae
                 ? `<div class="inline-ok">Imported ${lastHae.metrics_added} metrics and ${lastHae.workouts_added} workouts from ${escapeHtml(lastHae.filename)}.</div>`
                 : ""
             }
-            <div class="btn-row" style="margin-top:10px">
-              <label class="btn small primary" for="onb-hae-file-input">Import Health Auto Export JSON…</label>
-              <input id="onb-hae-file-input" class="hidden-file" type="file" accept="application/json,.json" data-hae-input="1" />
-            </div>
+            <details class="fold" data-persist-open="onb-hae-manual" style="margin-top:10px">
+              <summary>Import a Health Auto Export JSON file instead</summary>
+              <p>If you exported a JSON file from Health Auto Export, you can import it here.</p>
+              <div class="btn-row" style="margin-top:10px">
+                <label class="btn small" for="onb-hae-file-input">Import Health Auto Export JSON…</label>
+                <input id="onb-hae-file-input" class="hidden-file" type="file" accept="application/json,.json" data-hae-input="1" />
+              </div>
+            </details>
           </div>
         </details>
 
@@ -356,16 +352,11 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           </summary>
           <form class="conn-body" data-form="oura-connect">
             <p>
-              Connect your Oura Ring directly from this phone using OAuth2 PKCE for daily readiness,
-              sleep stages, HRV, lowest heart rate, and temperature deviation.
+              Connect your Oura Ring to sync Readiness, Sleep, and HRV automatically. Tap Connect Oura Ring,
+              sign in with your Oura account, and tap Allow.
             </p>
             ${integrations.oura_last_error ? `<div class="banner warn" style="margin-top:8px">${escapeHtml(integrations.oura_last_error)}</div>` : ""}
-            <label class="field-block">Oura Developer Client ID
-              <input type="text" name="oura_client_id" value="${escapeHtml(integrations.oura_client_id)}" placeholder="Paste your Oura Client ID" autocomplete="off" />
-            </label>
-            <div class="param-key" style="margin-top:6px;word-break:break-all">
-              Redirect URI (register exactly in Oura): <code>${escapeHtml(redirectUri)}</code>
-            </div>
+            ${renderOuraClientIdField(integrations.oura_client_id)}
             <div class="btn-row" style="margin-top:10px">
               <button type="submit" class="btn small primary">${hasOura ? "Reconnect Oura Ring" : "Connect Oura Ring"}</button>
               ${hasOura ? '<button type="button" class="btn small" data-action="sync-oura">Sync Now</button>' : ""}

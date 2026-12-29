@@ -166,16 +166,16 @@ describe("Health Auto Export automatic sync", () => {
   it("tests the authenticated connection with a lightweight request", async () => {
     const empty = await testHealthAutoExportRelay(db, BASE + "/sync", TOKEN);
     expect(empty.ok).toBe(true);
-    expect(empty.message).toContain("Waiting for the first export");
+    expect(empty.message).toContain("Waiting for the first upload");
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(new URL(String(url)).searchParams.get("since")).toBe("9999-01-01T00:00:00.000Z");
     expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${TOKEN}`);
 
     await upload();
-    expect((await testHealthAutoExportRelay(db, BASE, TOKEN)).message).toContain("Health data is available");
+    expect((await testHealthAutoExportRelay(db, BASE, TOKEN)).message).toContain("ready to sync");
     const bad = await testHealthAutoExportRelay(db, BASE, "incorrect-token");
     expect(bad.ok).toBe(false);
-    expect(bad.message).toContain("rejected");
+    expect(bad.message).toContain("sync token was not accepted");
 
     const logs = await db.getAll("debug_log");
     expect(logs.map((log) => log.http_status)).toEqual([200, 200, 401]);
@@ -360,7 +360,7 @@ describe("Health Auto Export automatic sync", () => {
 
   it("renders automatic sync above manual import without exposing the saved token", async () => {
     const initial = await renderSettingsView(state());
-    expect(initial).toContain("Automatic Sync Relay");
+    expect(initial).toContain("Automatic Apple Health Sync");
     expect(initial).toContain("Save &amp; Test");
     expect(initial).toContain("Sync Now");
     expect(initial).not.toContain('data-action="hae-relay-clear"');
@@ -375,14 +375,20 @@ describe("Health Auto Export automatic sync", () => {
     expect(html).toMatch(/id="hae-relay-token"[^>]*placeholder="Sync token \(saved\)"/s);
     expect(html).toMatch(/id="hae-relay-token"|type="password"/);
     expect(html).toContain('data-action="hae-relay-clear"');
+    expect(html).toContain(">Disconnect<");
+    expect(html).toContain("data-hae-advanced");
+    expect(html).not.toContain("Relay deployment instructions");
+    expect(html).not.toContain("github.com");
     expect(html).toContain("Synced 2 metrics, 1 workouts");
     expect(html).toContain("Last check:");
-    expect(html).toContain("<details data-hae-relay-help>");
-    expect(html).toContain("iPhone Health Auto Export setup");
+    expect(html).toContain("data-hae-relay-help");
+    expect(html).toContain("Step-by-step setup");
     expect(html).toContain(BASE + "/sync");
-    expect(html).toContain("<code>POST</code>");
-    expect(html).toContain("<code>JSON</code>");
-    expect(html).toContain("Authorization: Bearer &lt;your-token&gt;");
+    expect(html).toContain("Automation 1 — Health Metrics");
+    expect(html).toContain("<em>JSON</em>");
+    expect(html).toContain("Automation 2 — Workouts");
+    expect(html).toContain("<code>Authorization</code>");
+    expect((html.match(/data-action="copy-text"/g) ?? []).length).toBeGreaterThanOrEqual(3);
     expect(html).toContain("Import Health Auto Export JSON…");
     expect(html).not.toContain(TOKEN);
   });
@@ -437,7 +443,46 @@ describe("Health Auto Export automatic sync", () => {
   it("connects background sync to startup and foreground resume", () => {
     const main = readFileSync(new URL("../main.ts", import.meta.url), "utf8");
     expect(main).toContain("syncHealthAutoExportFromRelay(state.db)");
-    expect(main).toMatch(/visibilitychange[\s\S]*document.visibilityState === "visible"\) backgroundHealthSync/);
+    expect(main).toMatch(/visibilitychange[\s\S]*document.visibilityState === "visible"[\s\S]*backgroundHealthSync\(\)/);
+    expect(main).toContain("autoSyncOuraIfDue(state.db)");
     expect(main).toContain("healthSyncCallbacks.get(state)?.()");
+  });
+});
+
+describe("beta readiness: Apple Health sync token and status", () => {
+  let bdb: FitnessDb;
+  beforeEach(async () => {
+    bdb = await FitnessDb.open(DB_NAME, new IDBFactory());
+    await seedParametersAndProfile(bdb);
+  });
+  afterEach(() => bdb.close());
+
+  it("strips Authorization and Bearer prefixes and whitespace from pasted tokens", async () => {
+    const { cleanToken } = await import("./healthAutoExportSync.ts");
+    expect(cleanToken("  abc123 ")).toBe("abc123");
+    expect(cleanToken("Bearer abc123")).toBe("abc123");
+    expect(cleanToken("bearer   abc123")).toBe("abc123");
+    expect(cleanToken("Authorization: Bearer abc123")).toBe("abc123");
+    expect(cleanToken("authorization:bearer abc123")).toBe("abc123");
+    expect(() => cleanToken("Bearer ")).toThrow(/personal sync token/);
+  });
+
+  it("stores only the clean token when a Bearer header is pasted", async () => {
+    const result = await saveAndTestHealthAutoExportRelay(bdb, DEFAULT_HAE_RELAY_URL, "Authorization: Bearer " + TOKEN).catch(() => null);
+    const saved = await getSecret(bdb, "hae_relay_token");
+    expect(saved?.value).toBe(TOKEN);
+    void result;
+  });
+
+  it("shows Connected only after a verified test or sync", async () => {
+    const { isAppleHealthSyncVerified } = await import("../ui/healthRelayView.ts");
+    const base = { hae_last_sync_status: null } as unknown as Awaited<ReturnType<typeof loadIntegrationSettings>>;
+    expect(isAppleHealthSyncVerified(base, true)).toBe(false);
+    expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Connection test failed: nope" }, true)).toBe(false);
+    expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Sync failed: nope" }, true)).toBe(false);
+    expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Connected. Your Apple Health data is ready to sync." }, true)).toBe(true);
+    expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Up to date" }, true)).toBe(true);
+    expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Synced 2 metrics, 1 workouts" }, true)).toBe(true);
+    expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Up to date" }, false)).toBe(false);
   });
 });

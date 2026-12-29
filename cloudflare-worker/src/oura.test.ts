@@ -5,12 +5,17 @@ const ORIGIN = "https://militantsf.github.io";
 const BASE = "https://relay.example.workers.dev";
 
 describe("Oura proxy", () => {
+  const store = new Map<string, string>();
   const kv = {
-    get: vi.fn(async () => null),
-    put: vi.fn(async () => {}),
-    delete: vi.fn(async () => {})
+    get: vi.fn(async (key: string) => store.get(key) ?? null),
+    put: vi.fn(async (key: string, value: string) => {
+      store.set(key, value);
+    }),
+    delete: vi.fn(async (key: string) => {
+      store.delete(key);
+    })
   };
-  const env: Env = { HEALTH_SYNC_KV: kv, ALLOWED_ORIGIN: ORIGIN, SYNC_TOKENS: "relay-test-token" };
+  let env: Env = { HEALTH_SYNC_KV: kv, ALLOWED_ORIGIN: ORIGIN, SYNC_TOKENS: "relay-test-token" };
   const upstream = vi.fn<typeof fetch>();
 
   function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -34,13 +39,18 @@ describe("Oura proxy", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    store.clear();
+    env = { HEALTH_SYNC_KV: kv, ALLOWED_ORIGIN: ORIGIN, SYNC_TOKENS: "relay-test-token" };
     upstream.mockReset();
     upstream.mockImplementation(async () => json({ ok: true }));
     vi.stubGlobal("fetch", upstream);
   });
 
   afterEach(() => {
-    expect(kv.get).not.toHaveBeenCalled();
+    // Token requests may read the relay-held Oura secret, but never write or delete.
+    for (const [key] of kv.get.mock.calls as unknown as [string][]) {
+      expect(["config:oura_client_secret"]).toContain(key);
+    }
     expect(kv.put).not.toHaveBeenCalled();
     expect(kv.delete).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
@@ -48,10 +58,10 @@ describe("Oura proxy", () => {
   });
 
   it.each([
-    "grant_type=authorization_code&code=abc&client_id=client&redirect_uri=https%3A%2F%2Fexample.com%2F&code_verifier=verifier",
-    "grant_type=refresh_token&refresh_token=refresh&client_id=client",
+    "grant_type=authorization_code&code=abc&client_id=client&redirect_uri=https%3A%2F%2Fexample.com%2F&code_verifier=verifier&client_secret=caller-secret",
+    "grant_type=refresh_token&refresh_token=refresh&client_id=client&client_secret=caller-secret",
     ""
-  ])("forwards token request %j and returns Oura's response", async (body) => {
+  ])("forwards token request %j unchanged when no relay secret is configured and returns Oura's response", async (body) => {
     const payload = '{ "access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600 }';
     upstream.mockResolvedValueOnce(new Response(payload, { status: 200 }));
     const response = await post(body, { Authorization: "Bearer not-forwarded", Cookie: "private=1" });
@@ -82,6 +92,7 @@ describe("Oura proxy", () => {
   });
 
   it("enforces the 64 KB form body limit", async () => {
+    store.set("config:oura_client_secret", "relay-held-secret");
     const prefix = "grant_type=refresh_token&refresh_token=";
     const exact = prefix + "a".repeat(64 * 1024 - prefix.length);
     expect((await post(exact)).status).toBe(200);
@@ -257,5 +268,283 @@ describe("Oura proxy", () => {
     expect(response.status).toBe(403);
     expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
     expect(upstream).not.toHaveBeenCalled();
+  });
+});
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+describe("Oura client secret injection and one-time setup", () => {
+  const store = new Map<string, string>();
+  const kv = {
+    get: vi.fn(async (key: string) => store.get(key) ?? null),
+    put: vi.fn(async (key: string, value: string) => {
+      store.set(key, value);
+    }),
+    delete: vi.fn(async (key: string) => {
+      store.delete(key);
+    })
+  };
+  let env: Env;
+  const upstream = vi.fn<typeof fetch>();
+  const SETUP_TOKEN = "a1".repeat(32);
+  const OTHER_TOKEN = "b2".repeat(32);
+  const SECRET = "oura-client-secret-value";
+
+  function call(path: string, init: RequestInit = {}, useEnv: Env = env): Promise<Response> {
+    return worker.fetch(new Request(BASE + path, init), useEnv);
+  }
+
+  function postToken(body: string): Promise<Response> {
+    return call("/oura/token", {
+      method: "POST",
+      headers: { Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" },
+      body
+    });
+  }
+
+  function postSetup(fields: Record<string, string>, headers: Record<string, string> = {}): Promise<Response> {
+    return call("/oura/setup", {
+      method: "POST",
+      // A browser form post from the relay's own page carries the relay origin.
+      headers: { Origin: BASE, "Content-Type": "application/x-www-form-urlencoded", ...headers },
+      body: new URLSearchParams(fields).toString()
+    });
+  }
+
+  async function seedSetupToken(token = SETUP_TOKEN): Promise<void> {
+    store.set("setup:oura_secret_hash", await sha256Hex(token));
+  }
+
+  function forwardedParams(): URLSearchParams {
+    expect(upstream).toHaveBeenCalledTimes(1);
+    const [target, init] = upstream.mock.calls[0]!;
+    expect(String(target)).toBe("https://api.ouraring.com/oauth/token");
+    return new URLSearchParams(String(init?.body));
+  }
+
+  function expectSetupHeaders(response: Response): void {
+    expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
+    expect(response.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(response.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+    expect(response.headers.get("Content-Security-Policy")).toContain("form-action 'self'");
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store.clear();
+    env = { HEALTH_SYNC_KV: kv, ALLOWED_ORIGIN: ORIGIN, SYNC_TOKENS: "relay-test-token" };
+    upstream.mockReset();
+    upstream.mockImplementation(async () => new Response(JSON.stringify({ access_token: "a" }), { status: 200 }));
+    vi.stubGlobal("fetch", upstream);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  describe("POST /oura/token secret injection", () => {
+    const grants = [
+      ["authorization_code", "grant_type=authorization_code&code=abc&client_id=client&redirect_uri=https%3A%2F%2Fapp%2F&code_verifier=verifier"],
+      ["refresh_token", "grant_type=refresh_token&refresh_token=refresh&client_id=client"]
+    ] as const;
+
+    it.each(grants)("injects env.OURA_CLIENT_SECRET on the %s grant", async (_grant, body) => {
+      env = { ...env, OURA_CLIENT_SECRET: "  env-held-secret  " };
+      store.set("config:oura_client_secret", "kv-held-secret");
+      const response = await postToken(body);
+      expect(response.status).toBe(200);
+      const params = forwardedParams();
+      expect(params.get("client_secret")).toBe("env-held-secret");
+      for (const [key, value] of new URLSearchParams(body)) expect(params.get(key)).toBe(value);
+      expect(kv.get).not.toHaveBeenCalled();
+    });
+
+    it.each(grants)("injects the KV secret on the %s grant and overrides a caller-supplied secret", async (_grant, body) => {
+      store.set("config:oura_client_secret", "kv-held-secret");
+      const response = await postToken(body + "&client_secret=caller-secret");
+      expect(response.status).toBe(200);
+      const params = forwardedParams();
+      expect(params.getAll("client_secret")).toEqual(["kv-held-secret"]);
+      expect(kv.get).toHaveBeenCalledWith("config:oura_client_secret");
+      expect(await response.text()).not.toContain("kv-held-secret");
+    });
+
+    it.each(grants)("returns 503 on the %s grant when no secret is configured and none is sent", async (_grant, body) => {
+      const response = await postToken(body);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({
+        ok: false,
+        error: "Oura client secret is not configured on the relay yet."
+      });
+      expect(response.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
+      expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it("forwards an empty probe body unchanged even when no secret is configured", async () => {
+      const response = await postToken("");
+      expect(response.status).toBe(200);
+      expect(upstream.mock.calls[0]![1]?.body).toBe("");
+      expect(kv.get).not.toHaveBeenCalled();
+    });
+
+    it("never logs the secret or tokens", async () => {
+      const logs = [vi.spyOn(console, "log"), vi.spyOn(console, "error"), vi.spyOn(console, "warn")];
+      store.set("config:oura_client_secret", "kv-held-secret");
+      await postToken("grant_type=refresh_token&refresh_token=refresh&client_id=client");
+      for (const log of logs) expect(log).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("GET /oura/setup", () => {
+    it.each([
+      ["/oura/setup", "missing"],
+      ["/oura/setup?token=", "empty"],
+      ["/oura/setup?token=invalid", "malformed"]
+    ])("returns 410 for a %s token (%s)", async (path) => {
+      await seedSetupToken();
+      const response = await call(path);
+      expect(response.status).toBe(410);
+      expect(await response.text()).toContain("This setup link has expired or has already been used.");
+      expectSetupHeaders(response);
+    });
+
+    it("returns 410 for a well-formed but wrong token", async () => {
+      await seedSetupToken();
+      const response = await call("/oura/setup?token=" + OTHER_TOKEN);
+      expect(response.status).toBe(410);
+    });
+
+    it("returns 410 when the setup hash is absent (expired or used)", async () => {
+      const response = await call("/oura/setup?token=" + SETUP_TOKEN);
+      expect(response.status).toBe(410);
+      expect(await response.text()).toContain("expired or has already been used");
+    });
+
+    it("returns 410 if the stored hash itself is presented as the token", async () => {
+      await seedSetupToken();
+      const response = await call("/oura/setup?token=" + (await sha256Hex(SETUP_TOKEN)));
+      expect(response.status).toBe(410);
+    });
+
+    it("returns the password form for a valid token without burning it", async () => {
+      await seedSetupToken();
+      const response = await call("/oura/setup?token=" + SETUP_TOKEN, { headers: { Origin: BASE } });
+      expect(response.status).toBe(200);
+      expectSetupHeaders(response);
+      const html = await response.text();
+      expect(html).toContain("Fitness AI — Oura Client Secret Setup");
+      expect(html).toContain('type="password" name="client_secret"');
+      expect(html).toContain('autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"');
+      expect(html).toContain('placeholder="Paste your Oura Client Secret"');
+      expect(html).toContain(`<input type="hidden" name="token" value="${SETUP_TOKEN}">`);
+      expect(html).toContain("Save Secret");
+      expect(html).toContain("never shown again");
+      expect(html).not.toContain(await sha256Hex(SETUP_TOKEN));
+      expect(kv.delete).not.toHaveBeenCalled();
+      expect(store.has("setup:oura_secret_hash")).toBe(true);
+    });
+
+    it("rejects unsupported methods", async () => {
+      await seedSetupToken();
+      expect((await call("/oura/setup", { method: "DELETE" })).status).toBe(405);
+      expect(store.has("setup:oura_secret_hash")).toBe(true);
+    });
+  });
+
+  describe("POST /oura/setup", () => {
+    it("saves the secret, burns the link, and never echoes the secret", async () => {
+      await seedSetupToken();
+      const response = await postSetup({ token: SETUP_TOKEN, client_secret: "  " + SECRET + "  " });
+      expect(response.status).toBe(200);
+      expectSetupHeaders(response);
+      const html = await response.text();
+      expect(html).toContain("Saved!");
+      expect(html).toContain("Go back to Fitness AI and tap Connect Oura Ring.");
+      expect(html).not.toContain(SECRET);
+      expect(html).not.toContain(SECRET.slice(0, 6));
+      expect(store.get("config:oura_client_secret")).toBe(SECRET);
+      expect(store.has("setup:oura_secret_hash")).toBe(false);
+
+      expect((await call("/oura/setup?token=" + SETUP_TOKEN)).status).toBe(410);
+      expect((await postSetup({ token: SETUP_TOKEN, client_secret: "another-secret-value" })).status).toBe(410);
+      expect(store.get("config:oura_client_secret")).toBe(SECRET);
+
+      const tokenResponse = await postToken("grant_type=refresh_token&refresh_token=r&client_id=client");
+      expect(tokenResponse.status).toBe(200);
+      expect(forwardedParams().get("client_secret")).toBe(SECRET);
+    });
+
+    it.each([
+      ["", "empty"],
+      ["short", "too short"],
+      ["has space inside", "whitespace"],
+      ["tab\tinside-secret", "control"],
+      ["x".repeat(513), "too long"]
+    ])("rejects an invalid secret (%s: %s) with 400 without burning the token", async (secret) => {
+      await seedSetupToken();
+      const response = await postSetup({ token: SETUP_TOKEN, client_secret: secret });
+      expect(response.status).toBe(400);
+      expect(await response.text()).toContain("paste the exact Oura Client Secret");
+      expect(store.has("config:oura_client_secret")).toBe(false);
+      expect(store.has("setup:oura_secret_hash")).toBe(true);
+      expect((await call("/oura/setup?token=" + SETUP_TOKEN)).status).toBe(200);
+    });
+
+    it.each([
+      [{ client_secret: SECRET }, "missing token"],
+      [{ token: OTHER_TOKEN, client_secret: SECRET }, "wrong token"],
+      [{ token: "invalid", client_secret: SECRET }, "malformed token"]
+    ] as [Record<string, string>, string][])("returns 410 for %j (%s)", async (fields) => {
+      await seedSetupToken();
+      const response = await postSetup(fields);
+      expect(response.status).toBe(410);
+      expect(store.has("config:oura_client_secret")).toBe(false);
+      expect(store.has("setup:oura_secret_hash")).toBe(true);
+    });
+
+    it("returns 410 when no setup hash is stored", async () => {
+      const response = await postSetup({ token: SETUP_TOKEN, client_secret: SECRET });
+      expect(response.status).toBe(410);
+      expect(store.has("config:oura_client_secret")).toBe(false);
+    });
+
+    it("returns 410 for a non-form content type", async () => {
+      await seedSetupToken();
+      const response = await call("/oura/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: SETUP_TOKEN, client_secret: SECRET })
+      });
+      expect(response.status).toBe(410);
+      expect(store.has("config:oura_client_secret")).toBe(false);
+    });
+  });
+
+  it("never exposes the stored secret or setup hash through any relay endpoint", async () => {
+    store.set("config:oura_client_secret", SECRET);
+    await seedSetupToken();
+    const hash = store.get("setup:oura_secret_hash")!;
+    const probes: [string, RequestInit][] = [
+      ["/health", {}],
+      ["/", { headers: { Authorization: "Bearer relay-test-token" } }],
+      ["/sync", { headers: { Authorization: "Bearer relay-test-token" } }],
+      ["/sync?key=config:oura_client_secret", { headers: { Authorization: "Bearer relay-test-token" } }],
+      ["/config:oura_client_secret", { headers: { Authorization: "Bearer relay-test-token" } }],
+      ["/setup:oura_secret_hash", {}],
+      ["/oura/setup?token=" + SETUP_TOKEN, {}],
+      ["/oura/config:oura_client_secret", {}],
+      ["/oura/token", { method: "GET" }]
+    ];
+    for (const [path, init] of probes) {
+      const text = await (await call(path, init)).text();
+      expect(text).not.toContain(SECRET);
+      expect(text).not.toContain(hash);
+    }
   });
 });

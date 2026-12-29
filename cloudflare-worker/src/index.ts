@@ -1,4 +1,5 @@
 interface KVNamespaceBinding {
+  get(key: string): Promise<string | null>;
   get(key: string, type: "json"): Promise<unknown>;
   put(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
@@ -9,6 +10,7 @@ export interface Env {
   SYNC_TOKEN?: string;
   SYNC_TOKENS?: string;
   ALLOWED_ORIGIN?: string;
+  OURA_CLIENT_SECRET?: string;
 }
 
 type JsonObject = Record<string, unknown>;
@@ -488,6 +490,208 @@ async function forwardToOura(
   }
 }
 
+const OURA_SECRET_KEY = "config:oura_client_secret";
+const OURA_SETUP_HASH_KEY = "setup:oura_secret_hash";
+
+/** Resolves the relay-held Oura client secret. The value is never logged or returned. */
+async function ouraClientSecret(env: Env): Promise<string> {
+  const fromEnv = env.OURA_CLIENT_SECRET?.trim() ?? "";
+  if (fromEnv) return fromEnv;
+  const fromKv = await env.HEALTH_SYNC_KV.get(OURA_SECRET_KEY);
+  return typeof fromKv === "string" ? fromKv.trim() : "";
+}
+
+/**
+ * Oura only supports confidential clients, so the relay adds the client secret
+ * server-side. An empty probe body is forwarded unchanged.
+ */
+async function withOuraClientSecret(body: string, env: Env): Promise<string> {
+  if (body.length === 0) return body;
+  const params = new URLSearchParams(body);
+  const configured = await ouraClientSecret(env);
+  if (configured) {
+    params.set("client_secret", configured);
+    return params.toString();
+  }
+  if (!params.get("client_secret")) {
+    throw new HttpError(503, "Oura client secret is not configured on the relay yet.");
+  }
+  return body;
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let difference = 0;
+  for (let i = 0; i < a.length; i++) difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return difference === 0;
+}
+
+/** True only while the stored single-use setup hash matches the presented token. */
+async function validSetupToken(token: string, env: Env): Promise<boolean> {
+  if (!/^[a-f0-9]{64}$/.test(token)) return false;
+  const stored = await env.HEALTH_SYNC_KV.get(OURA_SETUP_HASH_KEY);
+  if (typeof stored !== "string") return false;
+  const expected = stored.trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(expected)) return false;
+  return constantTimeEqual(await sha256Hex(token), expected);
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function setupPage(title: string, content: string, status: number): Response {
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>${escapeHtml(title)}</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #eef2f7;
+    background: radial-gradient(1200px 600px at 20% -10%, #1d2b4f 0%, transparent 60%), radial-gradient(900px 500px at 110% 110%, #123b3a 0%, transparent 60%), #070a12; }
+  main { width: 100%; max-width: 420px; padding: 28px 22px; border-radius: 22px;
+    background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+  h1 { margin: 0 0 18px; font-size: 1.25rem; line-height: 1.35; }
+  p { margin: 14px 0 0; font-size: 0.92rem; line-height: 1.5; color: #b8c2d1; }
+  label { display: block; margin-bottom: 8px; font-size: 0.9rem; color: #cfd7e3; }
+  input[type="password"] { width: 100%; padding: 14px; font-size: 16px; border-radius: 12px; color: #fff;
+    background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.18); outline: none; }
+  input[type="password"]:focus { border-color: #5eead4; }
+  button { width: 100%; margin-top: 16px; padding: 14px; font-size: 1rem; font-weight: 600; border: 0; border-radius: 12px;
+    color: #04121a; background: linear-gradient(135deg, #5eead4, #60a5fa); }
+</style>
+</head>
+<body>
+<main>
+${content}
+</main>
+</body>
+</html>
+`;
+  return new Response(html, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Frame-Options": "DENY",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
+    }
+  });
+}
+
+function setupExpiredPage(): Response {
+  return setupPage(
+    "Fitness AI — Setup Link Unavailable",
+    `<h1>This setup link has expired or has already been used.</h1>`,
+    410
+  );
+}
+
+function setupFormPage(token: string, message = ""): Response {
+  return setupPage(
+    "Fitness AI — Oura Client Secret Setup",
+    `<h1>Fitness AI — Oura Client Secret Setup</h1>
+${message ? `<p>${escapeHtml(message)}</p>` : ""}
+<form method="post" action="/oura/setup" autocomplete="off">
+<label for="client_secret">Oura Client Secret</label>
+<input id="client_secret" type="password" name="client_secret" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" required placeholder="Paste your Oura Client Secret">
+<input type="hidden" name="token" value="${escapeHtml(token)}">
+<button type="submit">Save Secret</button>
+</form>
+<p>Saved securely on your private Cloudflare relay and never shown again. This one-time link stops working immediately after you save.</p>`,
+    message ? 400 : 200
+  );
+}
+
+async function readSetupForm(request: Request): Promise<URLSearchParams | null> {
+  const contentType = (request.headers.get("Content-Type") ?? "").split(";")[0]!.trim().toLowerCase();
+  if (contentType !== "application/x-www-form-urlencoded") return null;
+  const length = request.headers.get("Content-Length");
+  if (length !== null && Number(length) > 4096) return null;
+  if (!request.body) return new URLSearchParams();
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 4096) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return new URLSearchParams(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
+async function handleOuraSetup(request: Request, url: URL, env: Env): Promise<Response> {
+  if (request.method === "GET") {
+    const token = url.searchParams.get("token") ?? "";
+    if (!(await validSetupToken(token, env))) return setupExpiredPage();
+    return setupFormPage(token);
+  }
+  if (request.method !== "POST") {
+    const response = setupPage("Fitness AI — Setup", `<h1>Method not allowed.</h1>`, 405);
+    response.headers.set("Allow", "GET, POST");
+    return response;
+  }
+
+  const form = await readSetupForm(request);
+  const token = form?.get("token") ?? "";
+  if (!form || !(await validSetupToken(token, env))) return setupExpiredPage();
+
+  const secret = (form.get("client_secret") ?? "").trim();
+  if (secret.length < 8 || secret.length > 512 || /[\s\u0000-\u001f\u007f-\u009f]/.test(secret)) {
+    // A typo must not burn the one-time link; show the form again.
+    return setupFormPage(
+      token,
+      "That doesn't look like an Oura Client Secret. Go back and paste the exact Oura Client Secret."
+    );
+  }
+
+  await env.HEALTH_SYNC_KV.put(OURA_SECRET_KEY, secret);
+  await env.HEALTH_SYNC_KV.delete(OURA_SETUP_HASH_KEY);
+  return setupPage(
+    "Fitness AI — Oura Client Secret Saved",
+    `<h1>Saved!</h1>
+<p>Your Oura Client Secret is now stored on your Cloudflare relay, and this one-time link has been disabled. Go back to Fitness AI and tap Connect Oura Ring.</p>`,
+    200
+  );
+}
+
 async function handle(request: Request, env: Env): Promise<Response> {
   const cors = corsHeaders(request, env);
   const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
@@ -509,6 +713,10 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
     const path = url.pathname;
 
+    // The setup form is a top-level page on the relay's own origin, so it is
+    // handled before the app-origin CORS check.
+    if (path === "/oura/setup") return await handleOuraSetup(request, url, env);
+
     if (path === "/oura" || path.startsWith("/oura/")) {
       if (origin && !cors["Access-Control-Allow-Origin"]) {
         return json({ ok: false, error: "Origin not allowed." }, 403);
@@ -518,7 +726,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         if (request.method !== "POST") {
           return json({ ok: false, error: "Method not allowed." }, 405, { Allow: "POST, OPTIONS" });
         }
-        const body = await readOuraFormBody(request);
+        const body = await withOuraClientSecret(await readOuraFormBody(request), env);
         return await forwardToOura(
           "https://api.ouraring.com/oauth/token",
           {

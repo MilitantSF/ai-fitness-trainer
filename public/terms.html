@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#070b16" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="fitness-ai-document" content="legal" />
+    <meta name="author" content="MilitantSF" />
+    <meta name="description" content="Terms of Service for Fitness AI." />
+    <title>Terms of Service — Fitness AI</title>
+    <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #070b16;
+        --surface: #0f172a;
+        --text: #f3f7fd;
+        --text-soft: #c2cddd;
+        --muted: #a4b1c7;
+        --accent: #5ccfff;
+        --border: rgb(148 180 230 / 0.18);
+      }
+      * { box-sizing: border-box; }
+      html { scroll-padding-top: 1.25rem; -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        color: var(--text);
+        background:
+          radial-gradient(ellipse 70rem 38rem at 85% -8%, rgb(56 189 248 / 0.16), transparent 65%),
+          radial-gradient(ellipse 50rem 35rem at -10% 35%, rgb(99 102 241 / 0.13), transparent 70%),
+          var(--bg);
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+        font-size: 1.0625rem;
+        line-height: 1.7;
+        -webkit-font-smoothing: antialiased;
+        overflow-wrap: break-word;
+      }
+      a { color: var(--accent); text-decoration: underline; text-underline-offset: 0.2em; }
+      a:hover { color: #b5eaff; }
+      a:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+      .skip {
+        position: fixed; top: 0.75rem; left: 0.75rem; z-index: 10;
+        padding: 0.65rem 1rem; background: var(--surface); border-radius: 12px;
+        transform: translateY(-200%);
+      }
+      .skip:focus { transform: none; }
+      .wrap {
+        width: min(100% - 2.5rem, 52rem);
+        margin-inline: auto;
+        padding-top: calc(1.25rem + env(safe-area-inset-top));
+        padding-bottom: calc(2.5rem + env(safe-area-inset-bottom));
+      }
+      .topbar {
+        display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+        padding: 0.65rem 0.75rem 0.65rem 0.85rem;
+        border: 1px solid rgb(255 255 255 / 0.16);
+        border-top-color: rgb(255 255 255 / 0.3);
+        border-radius: 24px;
+        background: rgb(18 24 42 / 0.72);
+        -webkit-backdrop-filter: blur(16px) saturate(160%);
+        backdrop-filter: blur(16px) saturate(160%);
+        box-shadow: 0 8px 28px rgb(0 0 0 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.07);
+      }
+      .brand { display: inline-flex; align-items: center; gap: 0.6rem; color: var(--text); font-weight: 700; text-decoration: none; letter-spacing: -0.02em; }
+      .brand img { width: 32px; height: 32px; border-radius: 9px; }
+      .back {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-height: 44px; padding: 0.4rem 1rem;
+        border: 1px solid rgb(92 207 255 / 0.4); border-radius: 999px;
+        background: rgb(92 207 255 / 0.1);
+        font-size: 0.9375rem; font-weight: 600; text-decoration: none;
+      }
+      .back:hover { background: rgb(92 207 255 / 0.18); }
+      .intro { padding: clamp(2.25rem, 7vw, 4rem) 0.25rem 1.75rem; }
+      .eyebrow { margin: 0 0 0.65rem; color: var(--accent); font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+      h1 { margin: 0; font-size: clamp(2.5rem, 8vw, 4rem); line-height: 1.05; letter-spacing: -0.045em; font-weight: 700; }
+      .updated { margin: 1rem 0 0; color: var(--muted); font-size: 0.9375rem; }
+      .lead { margin: 1.25rem 0 0; max-width: 65ch; color: var(--text-soft); font-size: 1.125rem; }
+      .toc { margin-bottom: 1rem; padding: 1.1rem 1.5rem; }
+      .toc h2 { margin-bottom: 0.5rem; font-size: 1rem; letter-spacing: 0; }
+      .toc ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.15rem 1.5rem; margin: 0; padding: 0; list-style: none; }
+      .toc a { display: inline-block; padding-block: 0.25rem; text-decoration: none; font-size: 0.9375rem; }
+      .toc a:hover { text-decoration: underline; }
+      .card {
+        margin: 0 0 1rem;
+        padding: 1.75rem 2rem;
+        border: 1px solid var(--border);
+        border-top-color: rgb(255 255 255 / 0.17);
+        border-radius: 24px;
+        background: linear-gradient(145deg, rgb(255 255 255 / 0.045), transparent 45%), var(--surface);
+        box-shadow: 0 8px 28px rgb(0 0 0 / 0.2), inset 0 1px 0 rgb(255 255 255 / 0.04);
+      }
+      h2 { margin: 0 0 0.85rem; font-size: clamp(1.3rem, 3vw, 1.55rem); line-height: 1.25; letter-spacing: -0.025em; }
+      p { margin: 0 0 0.9rem; color: var(--text-soft); }
+      p:last-child, ul:last-child { margin-bottom: 0; }
+      ul { margin: 0 0 0.9rem; padding-left: 1.3rem; color: var(--text-soft); }
+      li + li { margin-top: 0.45rem; }
+      li::marker { color: var(--accent); }
+      strong { color: var(--text); font-weight: 600; }
+      code {
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 0.86em; padding: 0.12em 0.36em;
+        border: 1px solid var(--border); border-radius: 6px;
+        background: #0a1020; color: #d8efff; overflow-wrap: anywhere;
+      }
+      footer {
+        display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+        gap: 1rem; margin-top: 2rem; padding: 1.5rem 0.25rem 0;
+        border-top: 1px solid var(--border); color: var(--muted); font-size: 0.9375rem;
+      }
+      footer p { margin: 0; color: var(--muted); }
+      footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+      footer a { display: inline-flex; align-items: center; min-height: 40px; }
+      footer [aria-current="page"] { color: var(--text); }
+      @media (max-width: 560px) {
+        body { font-size: 1rem; }
+        .wrap { width: calc(100% - 1.5rem); }
+        .lead { font-size: 1.0625rem; }
+        .card { padding: 1.3rem 1.15rem; border-radius: 20px; }
+        .toc { padding: 1.1rem 1.15rem; }
+        .toc ul { grid-template-columns: 1fr; }
+        .back { padding-inline: 0.8rem; }
+      }
+      @media (max-width: 340px) {
+        .brand span { display: none; }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        html { scroll-behavior: smooth; }
+      }
+      @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+        .topbar, .card { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; border-color: rgb(148 180 230 / 0.5); }
+      }
+      @media print {
+        body { background: #fff; color: #000; }
+        .wrap { width: 100%; padding: 0; }
+        .topbar, .toc, .skip { display: none; }
+        .intro { padding-top: 0; }
+        .card { background: #fff; border: 0; border-bottom: 1px solid #ccc; box-shadow: none; padding: 0.75rem 0; break-inside: avoid; }
+        p, ul, li, strong, .updated, .eyebrow, footer p, a, code { color: #000; }
+        code { background: none; border: 0; }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="wrap">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Fitness AI home"><img src="./icon-192.png" alt="" width="32" height="32" /><span>Fitness AI</span></a>
+        <a class="back" href="./"><span aria-hidden="true">←&nbsp;</span>Back to Fitness AI</a>
+      </header>
+      <main id="main">
+        <div class="intro">
+          <p class="eyebrow">Fitness AI</p>
+          <h1>Terms of Service</h1>
+          <p class="updated">Last updated: <time datetime="2026-12-28">Dec 28, 2026</time></p>
+          <p class="lead">These terms describe the conditions for using Fitness AI, a personal fitness planning and workout logging app.</p>
+        </div>
+        <nav class="card toc" aria-labelledby="contents">
+          <h2 id="contents">Contents</h2>
+          <ul>
+            <li><a href="#purpose">Purpose and Personal Use</a></li>
+            <li><a href="#medical">Not Medical Advice</a></li>
+            <li><a href="#ai">Automated and AI-Generated Content</a></li>
+            <li><a href="#acceptable">Acceptable Use</a></li>
+            <li><a href="#third-party">Third-Party Services and Keys</a></li>
+            <li><a href="#data">Local Data and Backups</a></li>
+            <li><a href="#as-is">Software Provided As Is</a></li>
+            <li><a href="#changes">Changes and Contact</a></li>
+          </ul>
+        </nav>
+        <section class="card" id="purpose" aria-labelledby="purpose-heading">
+          <h2 id="purpose-heading">Purpose and Personal Use</h2>
+        <p>Fitness AI is a personal, non-commercial tool for fitness planning and workout logging, maintained by <a href="https://github.com/MilitantSF" rel="noreferrer">MilitantSF</a>. By accessing or using Fitness AI, you agree to these Terms of Service. If you do not agree, do not use the app.</p>
+        <p>You may use Fitness AI to create workout plans, record workouts, manage equipment, and track your own fitness progress. Commercial redistribution or resale of the app is not permitted without prior permission from the maintainer.</p>
+        </section>
+        <section class="card" id="medical" aria-labelledby="medical-heading">
+          <h2 id="medical-heading">Not Medical Advice</h2>
+        <p><strong>Fitness AI provides general strength and conditioning suggestions and is not a substitute for professional medical advice, diagnosis, or treatment.</strong> Consult a qualified healthcare professional before starting or changing an exercise program, especially if you have an injury, a medical condition, or concerns about your health.</p>
+        <p>Stop exercising and consult a qualified clinician if you experience pain, dizziness, or injury. If you experience a medical emergency, contact your local emergency services immediately.</p>
+        <p>You are responsible for exercising safely and choosing loads and activities appropriate to your abilities. Use equipment according to its instructions and use supervision or a spotter when appropriate.</p>
+        </section>
+        <section class="card" id="ai" aria-labelledby="ai-heading">
+          <h2 id="ai-heading">Automated and AI-Generated Content</h2>
+        <p>Workout plans, readiness information, and coaching responses may be incomplete, inaccurate, or unsuitable for you. Information imported from wearable devices and health apps may also be delayed or inaccurate. Review every suggestion before following it and rely on your own judgment and professional advice.</p>
+        </section>
+        <section class="card" id="acceptable" aria-labelledby="acceptable-heading">
+          <h2 id="acceptable-heading">Acceptable Use</h2>
+        <p>When using Fitness AI, you agree not to:</p>
+        <ul>
+          <li>Use the app for unlawful purposes or in a way that infringes the rights of others.</li>
+          <li>Access another person's profile, health data, or relay storage without authorization, including by using or guessing another person's token.</li>
+          <li>Disrupt, overload, or interfere with the app, its hosting, or its optional sync relay.</li>
+          <li>Upload malicious content or share another person's health information without their permission.</li>
+          <li>Misuse connected third-party services or violate their terms.</li>
+        </ul>
+        <p>You retain ownership of the data you enter or import. Access to an operated relay may be suspended if a token is compromised or the relay is abused.</p>
+        </section>
+        <section class="card" id="third-party" aria-labelledby="third-party-heading">
+          <h2 id="third-party-heading">Third-Party Services and Keys</h2>
+        <p>You are responsible for any third-party accounts, API keys, and usage fees associated with services you connect, such as the xAI Grok API, Oura Ring, or Cloudflare. These services are optional and are governed by their own terms.</p>
+        <p>Keep your API keys and sync tokens confidential. If a credential is exposed, revoke or replace it with the relevant provider. Fitness AI does not control the availability, pricing, or operation of third-party services.</p>
+        </section>
+        <section class="card" id="data" aria-labelledby="data-heading">
+          <h2 id="data-heading">Local Data and Backups</h2>
+        <p>Because your data is stored locally on your device, you are responsible for exporting periodic backups from Settings. Data may be lost if you clear browser data, remove the app, lose or replace your device, or encounter a browser or storage problem.</p>
+        <p>Protect exported backups, since they may contain personal fitness and health information. Learn more about how information is handled in the <a href="./privacy.html">Fitness AI Privacy Policy</a>.</p>
+        </section>
+        <section class="card" id="as-is" aria-labelledby="as-is-heading">
+          <h2 id="as-is-heading">Software Provided As Is</h2>
+        <p>Fitness AI is provided <strong>"as is"</strong> and "as available", without warranties of any kind, whether express or implied, including warranties of merchantability, fitness for a particular purpose, accuracy, and non-infringement, to the extent permitted by law.</p>
+        <p>To the fullest extent permitted by applicable law, the maintainer is not liable for indirect, incidental, special, consequential, or other damages arising from your use of, or inability to use, Fitness AI, including loss of data or reliance on generated suggestions. Nothing in these terms limits rights or liability that cannot be limited under applicable law.</p>
+        </section>
+        <section class="card" id="changes" aria-labelledby="changes-heading">
+          <h2 id="changes-heading">Changes and Contact</h2>
+        <p>These terms may be updated from time to time. Changes will be published on this page with a new date. If you continue to use Fitness AI after an update, the revised terms apply to your continued use. You can stop using the app at any time.</p>
+        <p>For questions about these terms, contact MilitantSF through the <a href="https://github.com/MilitantSF/ai-fitness-trainer" rel="noreferrer">Fitness AI project on GitHub</a>.</p>
+        </section>
+      </main>
+      <footer>
+        <p>Fitness AI · Maintained by MilitantSF</p>
+        <nav aria-label="Legal and app links">
+          <a href="./privacy.html">Privacy Policy</a>
+          <a href="./terms.html" aria-current="page">Terms of Service</a>
+          <a href="./">Back to Fitness AI</a>
+        </nav>
+      </footer>
+    </div>
+    <script>
+      // Repair the offline app shell if an older service worker cached this page as the app.
+      (function () {
+        if (!("serviceWorker" in navigator) || !("caches" in window)) return;
+        var running = false;
+        async function repair() {
+          if (running) return;
+          running = true;
+          try {
+            var indexUrl = new URL("./index.html", window.location.href).href;
+            var affected = [];
+            var names = await caches.keys();
+            for (var i = 0; i < names.length; i++) {
+              if (names[i].indexOf("ai-fitness-trainer-") !== 0) continue;
+              var cache = await caches.open(names[i]);
+              var key = new URL("./index.html", navigator.serviceWorker.controller
+                ? navigator.serviceWorker.controller.scriptURL : window.location.href).href;
+              var cached = await cache.match(key);
+              if (!cached) continue;
+              var html = await cached.text();
+              if (html.indexOf('<meta name="fitness-ai-document" content="legal"') !== -1) {
+                affected.push({ cache: cache, key: key });
+              }
+            }
+            if (!affected.length) return;
+            // Use an uncached URL so the older service worker cannot return its corrupted copy.
+            var response = await fetch(indexUrl + "?restore=" + Date.now(), { cache: "no-cache" })
+              .catch(function () { return null; });
+            if (!response || !response.ok) {
+              response = await affected[0].cache.match(new URL("./", indexUrl).href);
+            }
+            if (!response) return;
+            var restored = await response.clone().text();
+            if (restored.indexOf('<meta name="fitness-ai-document" content="legal"') !== -1) return;
+            if (!response.ok) return;
+            for (var j = 0; j < affected.length; j++) {
+              await affected[j].cache.put(affected[j].key, response.clone());
+            }
+          } catch (error) {
+            // The current page remains readable; the app also refreshes its cache on its next visit.
+          } finally {
+            running = false;
+          }
+        }
+        repair();
+        window.addEventListener("load", function () {
+          repair();
+          if (navigator.serviceWorker.controller) {
+            navigator.serviceWorker.getRegistration().then(function (registration) {
+              if (registration) return registration.update();
+            }).catch(function () {});
+          }
+          window.setTimeout(repair, 1000);
+        });
+      })();
+    </script>
+  </body>
+</html>

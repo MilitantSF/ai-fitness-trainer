@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#070b16" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="fitness-ai-document" content="legal" />
+    <meta name="author" content="MilitantSF" />
+    <meta name="description" content="Privacy Policy for Fitness AI." />
+    <title>Privacy Policy — Fitness AI</title>
+    <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #070b16;
+        --surface: #0f172a;
+        --text: #f3f7fd;
+        --text-soft: #c2cddd;
+        --muted: #a4b1c7;
+        --accent: #5ccfff;
+        --border: rgb(148 180 230 / 0.18);
+      }
+      * { box-sizing: border-box; }
+      html { scroll-padding-top: 1.25rem; -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        color: var(--text);
+        background:
+          radial-gradient(ellipse 70rem 38rem at 85% -8%, rgb(56 189 248 / 0.16), transparent 65%),
+          radial-gradient(ellipse 50rem 35rem at -10% 35%, rgb(99 102 241 / 0.13), transparent 70%),
+          var(--bg);
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+        font-size: 1.0625rem;
+        line-height: 1.7;
+        -webkit-font-smoothing: antialiased;
+        overflow-wrap: break-word;
+      }
+      a { color: var(--accent); text-decoration: underline; text-underline-offset: 0.2em; }
+      a:hover { color: #b5eaff; }
+      a:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+      .skip {
+        position: fixed; top: 0.75rem; left: 0.75rem; z-index: 10;
+        padding: 0.65rem 1rem; background: var(--surface); border-radius: 12px;
+        transform: translateY(-200%);
+      }
+      .skip:focus { transform: none; }
+      .wrap {
+        width: min(100% - 2.5rem, 52rem);
+        margin-inline: auto;
+        padding-top: calc(1.25rem + env(safe-area-inset-top));
+        padding-bottom: calc(2.5rem + env(safe-area-inset-bottom));
+      }
+      .topbar {
+        display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+        padding: 0.65rem 0.75rem 0.65rem 0.85rem;
+        border: 1px solid rgb(255 255 255 / 0.16);
+        border-top-color: rgb(255 255 255 / 0.3);
+        border-radius: 24px;
+        background: rgb(18 24 42 / 0.72);
+        -webkit-backdrop-filter: blur(16px) saturate(160%);
+        backdrop-filter: blur(16px) saturate(160%);
+        box-shadow: 0 8px 28px rgb(0 0 0 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.07);
+      }
+      .brand { display: inline-flex; align-items: center; gap: 0.6rem; color: var(--text); font-weight: 700; text-decoration: none; letter-spacing: -0.02em; }
+      .brand img { width: 32px; height: 32px; border-radius: 9px; }
+      .back {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-height: 44px; padding: 0.4rem 1rem;
+        border: 1px solid rgb(92 207 255 / 0.4); border-radius: 999px;
+        background: rgb(92 207 255 / 0.1);
+        font-size: 0.9375rem; font-weight: 600; text-decoration: none;
+      }
+      .back:hover { background: rgb(92 207 255 / 0.18); }
+      .intro { padding: clamp(2.25rem, 7vw, 4rem) 0.25rem 1.75rem; }
+      .eyebrow { margin: 0 0 0.65rem; color: var(--accent); font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+      h1 { margin: 0; font-size: clamp(2.5rem, 8vw, 4rem); line-height: 1.05; letter-spacing: -0.045em; font-weight: 700; }
+      .updated { margin: 1rem 0 0; color: var(--muted); font-size: 0.9375rem; }
+      .lead { margin: 1.25rem 0 0; max-width: 65ch; color: var(--text-soft); font-size: 1.125rem; }
+      .toc { margin-bottom: 1rem; padding: 1.1rem 1.5rem; }
+      .toc h2 { margin-bottom: 0.5rem; font-size: 1rem; letter-spacing: 0; }
+      .toc ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.15rem 1.5rem; margin: 0; padding: 0; list-style: none; }
+      .toc a { display: inline-block; padding-block: 0.25rem; text-decoration: none; font-size: 0.9375rem; }
+      .toc a:hover { text-decoration: underline; }
+      .card {
+        margin: 0 0 1rem;
+        padding: 1.75rem 2rem;
+        border: 1px solid var(--border);
+        border-top-color: rgb(255 255 255 / 0.17);
+        border-radius: 24px;
+        background: linear-gradient(145deg, rgb(255 255 255 / 0.045), transparent 45%), var(--surface);
+        box-shadow: 0 8px 28px rgb(0 0 0 / 0.2), inset 0 1px 0 rgb(255 255 255 / 0.04);
+      }
+      h2 { margin: 0 0 0.85rem; font-size: clamp(1.3rem, 3vw, 1.55rem); line-height: 1.25; letter-spacing: -0.025em; }
+      p { margin: 0 0 0.9rem; color: var(--text-soft); }
+      p:last-child, ul:last-child { margin-bottom: 0; }
+      ul { margin: 0 0 0.9rem; padding-left: 1.3rem; color: var(--text-soft); }
+      li + li { margin-top: 0.45rem; }
+      li::marker { color: var(--accent); }
+      strong { color: var(--text); font-weight: 600; }
+      code {
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 0.86em; padding: 0.12em 0.36em;
+        border: 1px solid var(--border); border-radius: 6px;
+        background: #0a1020; color: #d8efff; overflow-wrap: anywhere;
+      }
+      footer {
+        display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+        gap: 1rem; margin-top: 2rem; padding: 1.5rem 0.25rem 0;
+        border-top: 1px solid var(--border); color: var(--muted); font-size: 0.9375rem;
+      }
+      footer p { margin: 0; color: var(--muted); }
+      footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+      footer a { display: inline-flex; align-items: center; min-height: 40px; }
+      footer [aria-current="page"] { color: var(--text); }
+      @media (max-width: 560px) {
+        body { font-size: 1rem; }
+        .wrap { width: calc(100% - 1.5rem); }
+        .lead { font-size: 1.0625rem; }
+        .card { padding: 1.3rem 1.15rem; border-radius: 20px; }
+        .toc { padding: 1.1rem 1.15rem; }
+        .toc ul { grid-template-columns: 1fr; }
+        .back { padding-inline: 0.8rem; }
+      }
+      @media (max-width: 340px) {
+        .brand span { display: none; }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        html { scroll-behavior: smooth; }
+      }
+      @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+        .topbar, .card { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; border-color: rgb(148 180 230 / 0.5); }
+      }
+      @media print {
+        body { background: #fff; color: #000; }
+        .wrap { width: 100%; padding: 0; }
+        .topbar, .toc, .skip { display: none; }
+        .intro { padding-top: 0; }
+        .card { background: #fff; border: 0; border-bottom: 1px solid #ccc; box-shadow: none; padding: 0.75rem 0; break-inside: avoid; }
+        p, ul, li, strong, .updated, .eyebrow, footer p, a, code { color: #000; }
+        code { background: none; border: 0; }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="wrap">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Fitness AI home"><img src="./icon-192.png" alt="" width="32" height="32" /><span>Fitness AI</span></a>
+        <a class="back" href="./"><span aria-hidden="true">←&nbsp;</span>Back to Fitness AI</a>
+      </header>
+      <main id="main">
+        <div class="intro">
+          <p class="eyebrow">Fitness AI</p>
+          <h1>Privacy Policy</h1>
+          <p class="updated">Last updated: <time datetime="2026-12-28">Dec 28, 2026</time></p>
+          <p class="lead">This policy explains how Fitness AI stores, uses, and protects your fitness and health information, including when you choose to connect optional services.</p>
+        </div>
+        <nav class="card toc" aria-labelledby="contents">
+          <h2 id="contents">Contents</h2>
+          <ul>
+            <li><a href="#local-storage">Local-First Storage</a></li>
+            <li><a href="#credentials">Encrypted Credentials</a></li>
+            <li><a href="#oura">Oura Ring Integration (Optional)</a></li>
+            <li><a href="#apple-health">Apple Health and Health Auto Export Relay (Optional)</a></li>
+            <li><a href="#grok">xAI Grok API (Optional Live Mode)</a></li>
+            <li><a href="#third-party">Hosting and Third-Party Services</a></li>
+            <li><a href="#your-control">Your Control and Deletion</a></li>
+            <li><a href="#changes">Changes and Contact</a></li>
+          </ul>
+        </nav>
+        <section class="card" id="local-storage" aria-labelledby="local-storage-heading">
+          <h2 id="local-storage-heading">Local-First Storage</h2>
+        <p>All workout plans, workout logs, personal records (PRs), injuries, equipment, body composition, and health metrics are stored locally on your device in IndexedDB, in the <code>fitness-trainer</code> database. Fitness AI has no central analytics, ad trackers, or third-party telemetry.</p>
+        <p>Fitness AI does not sell your personal or health information or use it for advertising. Your data leaves your device only when you use an optional integration that requires it or when you choose to export and share a file. The app also caches its own files on your device so that it can work offline.</p>
+        </section>
+        <section class="card" id="credentials" aria-labelledby="credentials-heading">
+          <h2 id="credentials-heading">Encrypted Credentials</h2>
+        <p>API keys and OAuth and sync tokens that you supply are encrypted locally using the Web Crypto API before they are stored. Fitness AI uses AES-GCM 256-bit encryption with a non-extractable key held on your device, and redacts secrets from debug logs.</p>
+        <p>The app decrypts a credential only when it needs to authenticate a request to the corresponding service. During an Oura sign-in, temporary verification values are kept in the browser tab's session storage.</p>
+        <p>Encryption of stored credentials does not mean that all fitness and health records on your device are encrypted by Fitness AI. Protect your device with a screen lock or passcode, and do not share your sync token with anyone else.</p>
+        </section>
+        <section class="card" id="oura" aria-labelledby="oura-heading">
+          <h2 id="oura-heading">Oura Ring Integration (Optional)</h2>
+        <p>When you connect Oura via OAuth 2.0 with PKCE, Fitness AI requests the <code>daily</code> and <code>personal</code> scopes. Your device reads readiness, sleep stages, heart rate variability (HRV), lowest heart rate, and temperature deviation directly from Oura to personalize your training recommendations. The imported data is stored locally on your device.</p>
+        <p>You can disconnect Oura at any time in Settings using <strong>Disconnect Oura</strong>. This deletes the saved Oura access and refresh tokens and stops further syncing. Previously imported Oura data remains on your device until you delete your local data. You can also revoke Fitness AI's access through your Oura account.</p>
+        </section>
+        <section class="card" id="apple-health" aria-labelledby="apple-health-heading">
+          <h2 id="apple-health-heading">Apple Health and Health Auto Export Relay (Optional)</h2>
+        <p>You can import Health Auto Export JSON files directly on your device. These local imports are processed within Fitness AI and are not uploaded to the relay.</p>
+        <p>For automatic syncing, you may optionally use a token-protected Cloudflare Worker and Cloudflare Workers KV relay. Health Auto Export sends your selected health metrics and workouts from Apple Health to the relay, and Fitness AI retrieves them and stores a copy on your device.</p>
+        <p>Each user's sync token maps to an isolated storage bucket identified by a SHA-256 hash derived from that token. A valid token can read, write, or delete only the data in its own bucket. The relay merges metrics and workouts from separate uploads, retaining up to 90 days of data when it merges new uploads. Older entries are removed during subsequent uploads; if no further data is uploaded, the last stored copy may remain until it is deleted.</p>
+        <p>The relay transfers data over HTTPS. The health data itself is not separately encrypted by Fitness AI before it is stored in Cloudflare KV, and the operator of the Cloudflare account hosting the relay can access that storage.</p>
+        <p>You can clear your relay data at any time by sending a <code>DELETE</code> request to the relay's <code>/sync</code> endpoint with your own bearer token, or by asking the relay operator to delete it. Disabling the connection with <strong>Clear</strong> in Fitness AI disconnects that device but does not delete relay data.</p>
+        <p>To prevent deleted relay data from being uploaded again, disable your Health Auto Export automations before clearing the relay. Cloudflare KV changes may take a short time to propagate. Clearing the relay does not delete data already imported into Fitness AI or stored in Apple Health.</p>
+        </section>
+        <section class="card" id="grok" aria-labelledby="grok-heading">
+          <h2 id="grok-heading">xAI Grok API (Optional Live Mode)</h2>
+        <p>When you supply your own xAI API key and use Live mode, Fitness AI sends training context directly from your device to xAI's API to generate workout plans and coaching responses. This context can include your profile and training preferences, available equipment, workout plans and history, personal records, injuries and pain ratings, recovery-related trends, and the coaching messages you write.</p>
+        <p>Fitness AI sends these requests with <code>store: false</code>, expressing a preference that xAI not store the responses, and checks the zero-data-retention response header provided by xAI. Actual retention depends on xAI's policies and your xAI account configuration. Fitness AI cannot guarantee how xAI retains data, and Live mode may still operate if zero data retention is not confirmed.</p>
+        </section>
+        <section class="card" id="third-party" aria-labelledby="third-party-heading">
+          <h2 id="third-party-heading">Hosting and Third-Party Services</h2>
+        <p>Fitness AI is hosted on GitHub Pages. When you load the app, GitHub and any optional service you contact receive standard connection information, such as your IP address and request headers, as needed to deliver the service.</p>
+        <p>Optional services handle information under their own policies:</p>
+        <ul>
+          <li><a href="https://ouraring.com/privacy-policy" rel="noreferrer">Oura Privacy Policy</a></li>
+          <li><a href="https://x.ai/legal/privacy-policy" rel="noreferrer">xAI Privacy Policy</a></li>
+          <li><a href="https://www.cloudflare.com/privacypolicy/" rel="noreferrer">Cloudflare Privacy Policy</a></li>
+          <li><a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noreferrer">GitHub Privacy Statement</a></li>
+        </ul>
+        <p>Apple Health and Health Auto Export also operate under their respective providers' terms and privacy practices.</p>
+        </section>
+        <section class="card" id="your-control" aria-labelledby="your-control-heading">
+          <h2 id="your-control-heading">Your Control and Deletion</h2>
+        <p>You can export your local data or delete all local data at any time from Settings. Exported backups do not include your saved API keys or tokens. Backups can still contain sensitive health and fitness information, so store and share them carefully.</p>
+        <p>Deleting local data removes the records stored by Fitness AI on that device, including saved credentials. You can also remove the Progressive Web App from your device and clear the website's browser data to make sure no local data or cached files remain.</p>
+        <p>Deleting local data or removing the app does not delete copies in the optional Cloudflare relay, files you previously exported, or data held by third-party services. Clear the relay first if you want to remove its data, and use the relevant third-party service or file location to delete other copies.</p>
+        </section>
+        <section class="card" id="changes" aria-labelledby="changes-heading">
+          <h2 id="changes-heading">Changes and Contact</h2>
+        <p>Fitness AI is maintained by <a href="https://github.com/MilitantSF" rel="noreferrer">MilitantSF</a>. If this policy changes, the updated version will be published on this page with a new date.</p>
+        <p>For questions about this policy or to request deletion of relay data, contact MilitantSF through the <a href="https://github.com/MilitantSF/ai-fitness-trainer" rel="noreferrer">Fitness AI project on GitHub</a>. Do not include health information, API keys, or tokens in public posts or issues.</p>
+        </section>
+      </main>
+      <footer>
+        <p>Fitness AI · Maintained by MilitantSF</p>
+        <nav aria-label="Legal and app links">
+          <a href="./privacy.html" aria-current="page">Privacy Policy</a>
+          <a href="./terms.html">Terms of Service</a>
+          <a href="./">Back to Fitness AI</a>
+        </nav>
+      </footer>
+    </div>
+    <script>
+      // Repair the offline app shell if an older service worker cached this page as the app.
+      (function () {
+        if (!("serviceWorker" in navigator) || !("caches" in window)) return;
+        var running = false;
+        async function repair() {
+          if (running) return;
+          running = true;
+          try {
+            var indexUrl = new URL("./index.html", window.location.href).href;
+            var affected = [];
+            var names = await caches.keys();
+            for (var i = 0; i < names.length; i++) {
+              if (names[i].indexOf("ai-fitness-trainer-") !== 0) continue;
+              var cache = await caches.open(names[i]);
+              var key = new URL("./index.html", navigator.serviceWorker.controller
+                ? navigator.serviceWorker.controller.scriptURL : window.location.href).href;
+              var cached = await cache.match(key);
+              if (!cached) continue;
+              var html = await cached.text();
+              if (html.indexOf('<meta name="fitness-ai-document" content="legal"') !== -1) {
+                affected.push({ cache: cache, key: key });
+              }
+            }
+            if (!affected.length) return;
+            // Use an uncached URL so the older service worker cannot return its corrupted copy.
+            var response = await fetch(indexUrl + "?restore=" + Date.now(), { cache: "no-cache" })
+              .catch(function () { return null; });
+            if (!response || !response.ok) {
+              response = await affected[0].cache.match(new URL("./", indexUrl).href);
+            }
+            if (!response) return;
+            var restored = await response.clone().text();
+            if (restored.indexOf('<meta name="fitness-ai-document" content="legal"') !== -1) return;
+            if (!response.ok) return;
+            for (var j = 0; j < affected.length; j++) {
+              await affected[j].cache.put(affected[j].key, response.clone());
+            }
+          } catch (error) {
+            // The current page remains readable; the app also refreshes its cache on its next visit.
+          } finally {
+            running = false;
+          }
+        }
+        repair();
+        window.addEventListener("load", function () {
+          repair();
+          if (navigator.serviceWorker.controller) {
+            navigator.serviceWorker.getRegistration().then(function (registration) {
+              if (registration) return registration.update();
+            }).catch(function () {});
+          }
+          window.setTimeout(repair, 1000);
+        });
+      })();
+    </script>
+  </body>
+</html>

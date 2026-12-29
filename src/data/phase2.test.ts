@@ -14,6 +14,7 @@ import {
   selectPrimarySleepPeriod,
   syncOuraData
 } from "./oura.ts";
+import { DEFAULT_HAE_RELAY_URL } from "./healthAutoExportSync.ts";
 import { importHealthAutoExportJson, toCanonicalValue } from "./healthAutoExport.ts";
 import {
   getLatestHumeEntry,
@@ -50,8 +51,9 @@ describe("Phase 2 — Devices & Data", () => {
       expect(url).toContain("client_id=client-123");
       expect(url).toContain("scope=daily+personal");
 
-      const mockFetch: typeof fetch = async () =>
-        new Response(
+      const mockFetch: typeof fetch = async (input) => {
+        expect(String(input)).toBe(DEFAULT_HAE_RELAY_URL + "/oura/token");
+        return new Response(
           JSON.stringify({
             access_token: "oura-access-abc",
             refresh_token: "oura-refresh-xyz",
@@ -59,6 +61,7 @@ describe("Phase 2 — Devices & Data", () => {
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         );
+      };
 
       const res = await handleOuraOAuthCallback(d, `?code=authcode99&state=${session.state}`, {
         fetchImpl: mockFetch,
@@ -82,7 +85,7 @@ describe("Phase 2 — Devices & Data", () => {
       let firstReadinessCall = true;
       const mockFetch: typeof fetch = async (input) => {
         const url = String(input);
-        if (url.includes("/oauth/token")) {
+        if (url === DEFAULT_HAE_RELAY_URL + "/oura/token") {
           return new Response(
             JSON.stringify({
               access_token: "fresh-tok",

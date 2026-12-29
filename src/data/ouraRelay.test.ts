@@ -1,0 +1,77 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { IDBFactory } from "fake-indexeddb";
+import { FitnessDb } from "../db/client.ts";
+import { DB_NAME } from "../db/schema.ts";
+import { seedParametersAndProfile } from "../parameters/engine.ts";
+import { setSecret } from "../secrets/store.ts";
+import { DEFAULT_HAE_RELAY_URL } from "./healthAutoExportSync.ts";
+import { buildOuraAuthUrl, handleOuraOAuthCallback, refreshOuraToken, syncOuraData } from "./oura.ts";
+import { setAppSetting } from "./settingsStore.ts";
+
+describe("Oura client relay routing", () => {
+  let db: FitnessDb | null = null;
+  afterEach(() => {
+    db?.close();
+    db = null;
+  });
+
+  it.each([
+    ["", DEFAULT_HAE_RELAY_URL],
+    ["https://custom-relay.example/", "https://custom-relay.example"],
+    ["https://custom-relay.example/sync", "https://custom-relay.example"]
+  ])("routes exchange, refresh, and collection fetches for configured relay %j", async (configured, base) => {
+    db = await FitnessDb.open(DB_NAME, new IDBFactory());
+    await seedParametersAndProfile(db);
+    if (configured) await setAppSetting(db, "hae_relay_url", configured);
+
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url === base + "/oura/token") {
+        return new Response(JSON.stringify({ access_token: "access", refresh_token: "refresh", expires_in: 3600 }));
+      }
+      return new Response(JSON.stringify({ data: [] }));
+    };
+
+    const { url, session } = await buildOuraAuthUrl("client", "https://example.github.io/app/");
+    expect(url.startsWith("https://cloud.ouraring.com/oauth/authorize?")).toBe(true);
+    expect((await handleOuraOAuthCallback(db, "?code=abc&state=" + session.state, { fetchImpl, pkceSession: session })).ok).toBe(true);
+    expect((await refreshOuraToken(db, { fetchImpl })).ok).toBe(true);
+    expect((await syncOuraData(db, { fetchImpl, delayImpl: async () => {} })).ok).toBe(true);
+
+    expect(calls.slice(0, 2).map((c) => c.url)).toEqual([base + "/oura/token", base + "/oura/token"]);
+    expect(new URLSearchParams(String(calls[0]!.init?.body)).get("grant_type")).toBe("authorization_code");
+    expect(new URLSearchParams(String(calls[1]!.init?.body)).get("grant_type")).toBe("refresh_token");
+    expect(calls.slice(2).map((c) => {
+      const u = new URL(c.url);
+      return u.origin + u.pathname;
+    })).toEqual([
+      base + "/oura/v2/usercollection/daily_readiness",
+      base + "/oura/v2/usercollection/daily_sleep",
+      base + "/oura/v2/usercollection/sleep"
+    ]);
+    const first = calls[2]!;
+    expect(new Headers(first.init?.headers).get("Authorization")).toBe("Bearer access");
+    expect(new URL(first.url).searchParams.has("start_date")).toBe(true);
+    expect(calls.some((c) => c.url.includes("api.ouraring.com"))).toBe(false);
+  });
+
+  it("does not send Oura credentials to an insecure configured relay", async () => {
+    db = await FitnessDb.open(DB_NAME, new IDBFactory());
+    await seedParametersAndProfile(db);
+    await setAppSetting(db, "hae_relay_url", "http://insecure.example");
+    await setSecret(db, "oura_access_token", "access");
+    let called = false;
+    const result = await syncOuraData(db, {
+      fetchImpl: async () => {
+        called = true;
+        return new Response("{}");
+      },
+      delayImpl: async () => {}
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("https://");
+    expect(called).toBe(false);
+  });
+});

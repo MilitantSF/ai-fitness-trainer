@@ -4,11 +4,19 @@ import type { OuraDailyRecord } from "../db/schema.ts";
 import { appendDebugLog } from "../debug-log/logger.ts";
 import { getEffectiveParameters } from "../parameters/engine.ts";
 import { deleteSecret, getSecret, setSecret } from "../secrets/store.ts";
+import { DEFAULT_HAE_RELAY_URL, normalizeRelayUrl } from "./healthAutoExportSync.ts";
 import { getAppSetting, setAppSetting, type OuraConnectionStatus } from "./settingsStore.ts";
 
 export const OURA_AUTHORIZE_URL = "https://cloud.ouraring.com/oauth/authorize";
-export const OURA_TOKEN_URL = "https://api.ouraring.com/oauth/token";
-export const OURA_API_BASE = "https://api.ouraring.com/v2/usercollection";
+export const OURA_TOKEN_URL = `${DEFAULT_HAE_RELAY_URL}/oura/token`;
+export const OURA_API_BASE = `${DEFAULT_HAE_RELAY_URL}/oura/v2/usercollection`;
+
+async function getOuraRelayBase(db: FitnessDb): Promise<string> {
+  const configured = await getAppSetting<string>(db, "hae_relay_url", "");
+  const value = typeof configured === "string" ? configured.trim() : "";
+  return normalizeRelayUrl(value || DEFAULT_HAE_RELAY_URL);
+}
+
 export const OURA_SCOPES = "daily personal";
 
 const PKCE_STORAGE_KEY = "fitness_oura_pkce_v1";
@@ -191,7 +199,8 @@ export async function handleOuraOAuthCallback(
   });
 
   try {
-    const resp = await fetchFn(OURA_TOKEN_URL, {
+    const relayBase = await getOuraRelayBase(db);
+    const resp = await fetchFn(`${relayBase}/oura/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString()
@@ -253,7 +262,7 @@ export async function handleOuraOAuthCallback(
     clearStoredPkceSession();
     const corsBlocked = isLikelyCorsOrNetworkError(err);
     const msg = corsBlocked
-      ? "Direct browser call to Oura token endpoint failed (likely CORS or offline). You can use the Apple HealthKit / Health Auto Export import bridge instead."
+      ? "Oura token exchange through the relay failed (relay unreachable or offline). You can use the Apple HealthKit / Health Auto Export import bridge instead."
       : err instanceof Error
         ? err.message
         : String(err);
@@ -296,7 +305,8 @@ export async function refreshOuraToken(
   });
 
   try {
-    const resp = await fetchFn(OURA_TOKEN_URL, {
+    const relayBase = await getOuraRelayBase(db);
+    const resp = await fetchFn(`${relayBase}/oura/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString()
@@ -350,7 +360,7 @@ export async function refreshOuraToken(
   } catch (err) {
     const corsBlocked = isLikelyCorsOrNetworkError(err);
     const msg = corsBlocked
-      ? "Oura token refresh failed (likely CORS or offline). Use Apple HealthKit import if Oura blocks browser requests."
+      ? "Oura token refresh through the relay failed (relay unreachable or offline). Use Apple HealthKit import if Oura blocks browser requests."
       : err instanceof Error
         ? err.message
         : String(err);
@@ -445,7 +455,15 @@ async function fetchOuraEndpointWithRetry(
     now: Date;
   }
 ): Promise<{ ok: boolean; data: unknown[]; status: number | null; error: string | null; corsBlocked?: boolean; authFailed?: boolean; permissionError?: boolean }> {
-  const url = `${OURA_API_BASE}/${endpoint}?${query.toString()}`;
+  let url: string;
+  try {
+    const relayBase = await getOuraRelayBase(db);
+    url = `${relayBase}/oura/v2/usercollection/${encodeURIComponent(endpoint)}?${query.toString()}`;
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    await setAppSetting(db, "oura_last_error", error);
+    return { ok: false, data: [], status: null, error };
+  }
   const backoff5xx = [5000, 30000, 120000];
   let refreshedOnce = false;
   let rateLimitTries = 0;
@@ -533,7 +551,7 @@ async function fetchOuraEndpointWithRetry(
         continue;
       }
       const msg = corsBlocked
-        ? "Direct browser call to Oura API failed (CORS or offline). Use Apple HealthKit import as fallback."
+        ? "Oura API request through the relay failed (relay unreachable or offline). Use Apple HealthKit import as fallback."
         : err instanceof Error
           ? err.message
           : String(err);

@@ -370,6 +370,124 @@ async function getExport(url: URL, env: Env, keys: UserKeys): Promise<JsonObject
   return { ok: true, has_update: true, updated_at: latest.updated_at, payload: latest.payload };
 }
 
+const OURA_MAX_BODY_BYTES = 64 * 1024;
+const OURA_COLLECTION_PREFIX = "/oura/v2/usercollection/";
+const OURA_ENDPOINTS = new Set([
+  "daily_readiness",
+  "daily_sleep",
+  "sleep",
+  "daily_activity",
+  "daily_stress",
+  "heartrate",
+  "personal_info"
+]);
+
+async function readOuraFormBody(request: Request): Promise<string> {
+  const contentType = (request.headers.get("Content-Type") ?? "").split(";")[0]!.trim().toLowerCase();
+  if (contentType !== "application/x-www-form-urlencoded") {
+    throw new HttpError(415, "Oura token requests must use application/x-www-form-urlencoded.");
+  }
+  const length = request.headers.get("Content-Length");
+  if (length !== null && Number(length) > OURA_MAX_BODY_BYTES) {
+    throw new HttpError(413, "Oura token request exceeds the 64 KB limit.");
+  }
+
+  let body = "";
+  if (request.body) {
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > OURA_MAX_BODY_BYTES) {
+          await reader.cancel();
+          throw new HttpError(413, "Oura token request exceeds the 64 KB limit.");
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    try {
+      body = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      throw new HttpError(400, "Oura token request body must be valid UTF-8.");
+    }
+  }
+
+  // An empty form is forwarded so Oura can return its own missing-parameter error.
+  if (body.length > 0) {
+    const grants = new URLSearchParams(body).getAll("grant_type");
+    if (grants.length !== 1 || (grants[0] !== "authorization_code" && grants[0] !== "refresh_token")) {
+      throw new HttpError(400, "Unsupported OAuth grant type.");
+    }
+  }
+  return body;
+}
+
+async function forwardToOura(
+  target: string,
+  init: { method: "GET" | "POST"; headers: Record<string, string>; body?: string },
+  cors: Record<string, string>
+): Promise<Response> {
+  try {
+    // Tokens and health data pass through memory only; never store or log them.
+    const upstream = await fetch(target, {
+      method: init.method,
+      headers: init.headers,
+      ...(init.body !== undefined ? { body: init.body } : {}),
+      redirect: "manual"
+    });
+    const text = await upstream.text();
+    const headers: Record<string, string> = {
+      ...cors,
+      "Cache-Control": "no-store",
+      "Content-Type": "application/json; charset=utf-8"
+    };
+    const retryAfter = upstream.headers.get("Retry-After");
+    if (retryAfter !== null) {
+      headers["Retry-After"] = retryAfter;
+      if (cors["Access-Control-Allow-Origin"]) headers["Access-Control-Expose-Headers"] = "Retry-After";
+    }
+
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return new Response(JSON.stringify({ ok: false, error: "Oura returned an unexpected redirect." }), {
+        status: 502,
+        headers
+      });
+    }
+    if (upstream.status === 204 || upstream.status === 205) {
+      return new Response(null, { status: upstream.status, headers });
+    }
+
+    let validJson = false;
+    try {
+      JSON.parse(text);
+      validJson = true;
+    } catch {
+      // Preserve Oura's status while ensuring the client receives JSON.
+    }
+    return new Response(
+      validJson ? text : JSON.stringify({ ok: false, error: "Oura returned a non-JSON response." }),
+      { status: upstream.status, headers }
+    );
+  } catch {
+    return new Response(JSON.stringify({ ok: false, error: "The relay could not reach Oura." }), {
+      status: 502,
+      headers: { ...cors, "Cache-Control": "no-store", "Content-Type": "application/json; charset=utf-8" }
+    });
+  }
+}
+
 async function handle(request: Request, env: Env): Promise<Response> {
   const cors = corsHeaders(request, env);
   const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
@@ -390,6 +508,52 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
 
     const path = url.pathname;
+
+    if (path === "/oura" || path.startsWith("/oura/")) {
+      if (origin && !cors["Access-Control-Allow-Origin"]) {
+        return json({ ok: false, error: "Origin not allowed." }, 403);
+      }
+
+      if (path === "/oura/token") {
+        if (request.method !== "POST") {
+          return json({ ok: false, error: "Method not allowed." }, 405, { Allow: "POST, OPTIONS" });
+        }
+        const body = await readOuraFormBody(request);
+        return await forwardToOura(
+          "https://api.ouraring.com/oauth/token",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              Accept: "application/json"
+            },
+            body
+          },
+          cors
+        );
+      }
+
+      if (path.startsWith(OURA_COLLECTION_PREFIX)) {
+        const endpoint = path.slice(OURA_COLLECTION_PREFIX.length);
+        if (!OURA_ENDPOINTS.has(endpoint)) return json({ ok: false, error: "Not found." }, 404);
+        if (request.method !== "GET") {
+          return json({ ok: false, error: "Method not allowed." }, 405, { Allow: "GET, OPTIONS" });
+        }
+        const authorization = request.headers.get("Authorization") ?? "";
+        if (!/^Bearer[ ]+\S+$/i.test(authorization)) {
+          throw new HttpError(401, "Missing or invalid Oura access token.");
+        }
+        const target = new URL("https://api.ouraring.com/v2/usercollection/" + endpoint);
+        target.search = url.searchParams.toString();
+        return await forwardToOura(
+          target.toString(),
+          { method: "GET", headers: { Authorization: authorization, Accept: "application/json" } },
+          cors
+        );
+      }
+
+      return json({ ok: false, error: "Not found." }, 404);
+    }
     if (path === "/health") {
       if (request.method !== "GET") return json({ ok: false, error: "Method not allowed." }, 405, { Allow: "GET, OPTIONS" });
       return json({ ok: true, service: "fitness-ai-health-relay" });

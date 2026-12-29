@@ -1,4 +1,5 @@
 import { FitnessDb, reqPromise } from "../db/client.ts";
+import { DEFAULT_HAE_RELAY_URL } from "../data/healthAutoExportSync.ts";
 import { advanceDataEpoch } from "../db/dataEpoch.ts";
 import { waitForHealthAutoExportImports } from "../data/healthAutoExport.ts";
 import { formatIsoWithOffset, formatTrainingDate } from "../db/dates.ts";
@@ -248,7 +249,7 @@ export async function restoreFromBackupJson(
     .find((record) => record.question_key === "__setting__:hae_relay_url");
 
   // A preserved device token must never be sent automatically to a different restored relay.
-  if (previousRelay?.answer !== restoredRelay?.answer) {
+  if ((previousRelay?.answer || DEFAULT_HAE_RELAY_URL) !== (restoredRelay?.answer || DEFAULT_HAE_RELAY_URL)) {
     await db.delete("secrets", "hae_relay_token");
   }
 

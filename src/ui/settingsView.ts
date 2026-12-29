@@ -403,7 +403,7 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     <div class="card">
       <div class="card-head">
         <h2>Apple Health</h2>
-        ${connectionChip("apple-health", integrations.hae_last_import !== null || Boolean(integrations.hae_relay_url && secretSet.has("hae_relay_token")))}
+        ${connectionChip("apple-health", integrations.hae_last_import !== null || secretSet.has("hae_relay_token"))}
       </div>
       <p>Sync weight, sleep, HRV, resting HR, and workouts from Health Auto Export automatically, or import a JSON file.</p>
       <dl class="kv-grid" style="margin-top:8px">

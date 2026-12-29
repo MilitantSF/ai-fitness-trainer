@@ -15,6 +15,7 @@ import { renderSettingsView } from "../ui/settingsView.ts";
 import type { AppState } from "../ui/state.ts";
 import {
   clearHealthAutoExportRelay,
+  DEFAULT_HAE_RELAY_URL,
   normalizeRelayUrl,
   saveAndTestHealthAutoExportRelay,
   syncHealthAutoExportFromRelay,
@@ -124,14 +125,42 @@ describe("Health Auto Export automatic sync", () => {
     });
   });
 
-  it("does nothing when the URL or token is missing", async () => {
+  it("does nothing when the token is missing", async () => {
     expect(await syncHealthAutoExportFromRelay(db)).toEqual({ status: "unconfigured" });
     await setAppSetting(db, "hae_relay_url", BASE);
     expect(await syncHealthAutoExportFromRelay(db)).toEqual({ status: "unconfigured" });
-    await setAppSetting(db, "hae_relay_url", "");
-    await setSecret(db, "hae_relay_token", TOKEN);
-    expect(await syncHealthAutoExportFromRelay(db)).toEqual({ status: "unconfigured" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("pre-fills and uses the default relay when unset, while custom URLs override it", async () => {
+    const expectedDefault = "https://fitness-ai-health-relay.militantsf.workers.dev";
+    expect(DEFAULT_HAE_RELAY_URL).toBe(expectedDefault);
+    const initial = await renderSettingsView(state());
+    expect(initial).toContain('value="' + expectedDefault + '"');
+    expect(initial).not.toContain('data-action="hae-relay-clear"');
+
+    await upload();
+    await setSecret(db, "hae_relay_token", TOKEN);
+    expect((await syncHealthAutoExportFromRelay(db, { force: true })).status).toBe("synced");
+    expect(String(fetchMock.mock.calls.at(-1)![0])).toBe(expectedDefault + "/sync");
+
+    await setAppSetting(db, "hae_relay_url", "");
+    expect((await syncHealthAutoExportFromRelay(db, { force: true })).status).toBe("synced");
+    expect(String(fetchMock.mock.calls.at(-1)![0])).toBe(expectedDefault + "/sync");
+
+    await setAppSetting(db, "hae_relay_url", BASE);
+    const custom = await renderSettingsView(state());
+    expect(custom).toContain('value="' + BASE + '"');
+    expect(custom).not.toContain('value="' + expectedDefault + '"');
+    expect((await syncHealthAutoExportFromRelay(db, { force: true })).status).toBe("synced");
+    expect(String(fetchMock.mock.calls.at(-1)![0])).toBe(BASE + "/sync");
+
+    await clearHealthAutoExportRelay(db);
+    expect(await renderSettingsView(state())).toContain('value="' + expectedDefault + '"');
+    expect(await syncHealthAutoExportFromRelay(db)).toEqual({ status: "unconfigured" });
+
+    expect((await saveAndTestHealthAutoExportRelay(db, DEFAULT_HAE_RELAY_URL, TOKEN)).ok).toBe(true);
+    expect((await loadIntegrationSettings(db)).hae_relay_url).toBe(expectedDefault);
   });
 
   it("tests the authenticated connection with a lightweight request", async () => {

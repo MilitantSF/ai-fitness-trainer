@@ -6,6 +6,7 @@ import { deleteSecret, getSecret, setSecret } from "../secrets/store.ts";
 import { importHealthAutoExportJson, type HaeImportResult } from "./healthAutoExport.ts";
 import { getAppSetting, setAppSetting } from "./settingsStore.ts";
 
+export const DEFAULT_HAE_RELAY_URL = "https://fitness-ai-health-relay.militantsf.workers.dev";
 export const HAE_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -190,18 +191,20 @@ async function runSync(db: FitnessDb, options: { force?: boolean; now?: Date }):
 
   const checkConfiguration = async (baseUrl: string, token: string) => {
     if (generation(db) !== gen) throw new ConfigurationChanged();
-    const [currentUrl, currentToken] = await Promise.all([
+    const [storedCurrentUrl, currentToken] = await Promise.all([
       getAppSetting<string>(db, "hae_relay_url", ""),
       getSecret(db, "hae_relay_token")
     ]);
+    const currentUrl = storedCurrentUrl || DEFAULT_HAE_RELAY_URL;
     if (generation(db) !== gen || currentUrl !== baseUrl || currentToken?.value !== token) {
       throw new ConfigurationChanged();
     }
   };
 
   try {
-    const rawUrl = await getAppSetting<string>(db, "hae_relay_url", "");
-    if (!rawUrl || typeof rawUrl !== "string") return { status: "unconfigured" };
+    const storedUrl = await getAppSetting<string>(db, "hae_relay_url", "");
+    if (storedUrl && typeof storedUrl !== "string") return { status: "unconfigured" };
+    const rawUrl = storedUrl || DEFAULT_HAE_RELAY_URL;
     const secret = await getSecret(db, "hae_relay_token");
     if (!secret?.value) return { status: "unconfigured" };
 
@@ -332,7 +335,7 @@ export async function saveAndTestHealthAutoExportRelay(
   let token: string;
   try {
     base = normalizeRelayUrl(relayUrl);
-    const previousUrl = await getAppSetting<string>(db, "hae_relay_url", "");
+    const previousUrl = (await getAppSetting<string>(db, "hae_relay_url", "")) || DEFAULT_HAE_RELAY_URL;
     const saved = await getSecret(db, "hae_relay_token");
     if (!enteredToken.trim() && saved && previousUrl && previousUrl !== base) {
       throw new RelayError("Enter the sync token again to use a different relay URL.");

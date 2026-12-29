@@ -1,3 +1,4 @@
+import { DEFAULT_HAE_RELAY_URL } from "../data/healthAutoExportSync.ts";
 import type { FitnessDb } from "../db/client.ts";
 import type { IntegrationSettings } from "../data/settingsStore.ts";
 import { escapeHtml } from "./state.ts";
@@ -35,9 +36,9 @@ export function renderHealthRelayStatus(db: FitnessDb, integrations: Integration
 
 export function renderHealthRelaySettings(db: FitnessDb, integrations: IntegrationSettings, hasToken: boolean): string {
   const ui = healthRelayUiState(db);
-  const savedUrl = integrations.hae_relay_url || "";
-  const configured = Boolean(savedUrl || hasToken);
-  const connected = Boolean(savedUrl && hasToken);
+  const savedUrl = integrations.hae_relay_url || DEFAULT_HAE_RELAY_URL;
+  const configured = Boolean(integrations.hae_relay_url || hasToken);
+  const connected = hasToken;
   const disabled = ui.busy ? "disabled" : "";
   const exportUrl = savedUrl
     ? `${savedUrl}/sync`

@@ -1,3 +1,4 @@
+import { DEFAULT_HAE_RELAY_URL } from "../../data/healthAutoExportSync.ts";
 import {
   clearHealthAutoExportRelay,
   normalizeRelayUrl,
@@ -43,7 +44,7 @@ export function wireHealthRelayHandlers({ root, state, render }: HandlerContext)
       const result = await saveAndTestHealthAutoExportRelay(state.db, url, token);
       if (result.ok) ui.draftUrl = null;
       else {
-        const saved = await getAppSetting<string>(state.db, "hae_relay_url", "");
+        const saved = (await getAppSetting<string>(state.db, "hae_relay_url", "")) || DEFAULT_HAE_RELAY_URL;
         try {
           if (saved && normalizeRelayUrl(url) === saved) ui.draftUrl = null;
         } catch {
@@ -58,7 +59,7 @@ export function wireHealthRelayHandlers({ root, state, render }: HandlerContext)
     const url = urlInput?.value ?? "";
     const token = tokenInput?.value ?? "";
     void run("Syncing Apple Health…", async () => {
-      const saved = await getAppSetting<string>(state.db, "hae_relay_url", "");
+      const saved = (await getAppSetting<string>(state.db, "hae_relay_url", "")) || DEFAULT_HAE_RELAY_URL;
       let normalized = "";
       try { normalized = normalizeRelayUrl(url); } catch { /* reported below */ }
       if (token.trim() || normalized !== saved) {

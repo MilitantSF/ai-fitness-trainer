@@ -14,7 +14,7 @@ import { renderHomeView } from "./ui/homeView.ts";
 import { renderOnboardingProgress, renderOnboardingView } from "./ui/onboardingView.ts";
 import { renderSettingsView } from "./ui/settingsView.ts";
 import { handleOuraOAuthCallback, syncOuraData } from "./data/oura.ts";
-import { syncHealthAutoExportFromRelay } from "./data/healthAutoExportSync.ts";
+import { DEFAULT_HAE_RELAY_URL, syncHealthAutoExportFromRelay } from "./data/healthAutoExportSync.ts";
 import { loadIntegrationSettings } from "./data/settingsStore.ts";
 import { healthRelayUiState, renderHealthRelayStatus } from "./ui/healthRelayView.ts";
 import { formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
@@ -233,7 +233,7 @@ async function bootstrap(): Promise<void> {
           if (healthRelayUiState(state.db).busy || state.humeEditorOpen) return;
           const integrations = await loadIntegrationSettings(state.db);
           const url = root.querySelector<HTMLInputElement>("#hae-relay-url");
-          if (url && url.value !== (integrations.hae_relay_url ?? "")) return;
+          if (url && url.value !== (integrations.hae_relay_url || DEFAULT_HAE_RELAY_URL)) return;
           if (Array.from(root.querySelectorAll<HTMLInputElement>("main input")).some((input) =>
             input.id !== "hae-relay-url" && input.type !== "file" && input.value !== input.defaultValue
           )) return;

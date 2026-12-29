@@ -1,5 +1,11 @@
 # Fitness AI health relay
 
+Live relay: https://fitness-ai-health-relay.militantsf.workers.dev
+
+Health Auto Export endpoint: https://fitness-ai-health-relay.militantsf.workers.dev/sync
+
+Fitness AI pre-fills this relay URL. Each person only needs to enter their own token.
+
 Private Cloudflare Worker that relays Health Auto Export data from Apple Health to Fitness AI.
 
 Requires Node.js and a Cloudflare account. Run these commands from the `cloudflare-worker` directory.
@@ -11,7 +17,7 @@ Requires Node.js and a Cloudflare account. Run these commands from the `cloudfla
    - If Wrangler offers to add the namespace to `wrangler.toml`, accept. Otherwise, copy the returned `id` into the existing `[[kv_namespaces]]` block as `id = "..."`. Keep only one `HEALTH_SYNC_KV` binding.
 3. **Set user tokens:** generate a different token for each person with `openssl rand -hex 32` and save each one in your password manager. Run `npx wrangler secret put SYNC_TOKENS` and paste a single-line JSON object:
    ```json
-   {"primary":"<token-1>","wife":"<token-2>"}
+   {"primary":"<token-1>","partner":"<token-2>"}
    ```
    If Wrangler asks to create the Worker because it is not deployed yet, confirm.
 4. **Deploy:** `npx wrangler deploy`. Copy the printed `https://fitness-ai-health-relay.<your-subdomain>.workers.dev` URL.
@@ -22,7 +28,7 @@ Everyone uses the same Worker URL, but each person must have their own unique to
 
 `SYNC_TOKENS` accepts:
 
-- A JSON object mapping labels to tokens (recommended): `{"primary":"<token-1>","wife":"<token-2>"}`
+- A JSON object mapping labels to tokens (recommended): `{"primary":"<token-1>","partner":"<token-2>"}`
 - A JSON array: `["<token-1>","<token-2>"]`
 - A comma-separated or newline-separated list: `<token-1>,<token-2>`
 
@@ -56,7 +62,7 @@ Each person follows these steps with the same Worker URL and only their own toke
    - Data Type: **Health Metrics**. Select the metrics you need and use daily or hourly grouping.
    - Save and enable the automation, then tap **Run Now**.
    - To include workouts, create a second **Workouts** automation with the same URL and header.
-2. In Fitness AI, open **Settings → Integrations & Private Keys → Apple Health → Automatic Sync Relay**. Enter the Worker URL and the same token, then tap **Save & Test**.
+2. In Fitness AI, open **Settings → Integrations & Private Keys → Apple Health → Automatic Sync Relay**. The default Worker URL is already filled in. Enter the same token, then tap **Save & Test**.
 
 ## Behavior
 

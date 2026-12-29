@@ -21,7 +21,7 @@ async function getOuraRelayBase(db: FitnessDb): Promise<string> {
  * Shared public Oura App ID (a Client ID is not a secret). Leave empty to ask each user for
  * the App ID they were given; set it to make Connect Oura Ring a one-tap sign-in.
  */
-export const DEFAULT_OURA_CLIENT_ID = "";
+export const DEFAULT_OURA_CLIENT_ID = "898d2bd1-1838-4f51-8bf4-e3f743334682";
 
 export const OURA_SCOPES = "daily personal";
 

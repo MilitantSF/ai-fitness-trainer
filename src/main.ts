@@ -18,6 +18,8 @@ import { DEFAULT_HAE_RELAY_URL, syncHealthAutoExportFromRelay } from "./data/hea
 import { loadIntegrationSettings } from "./data/settingsStore.ts";
 import { healthRelayUiState, renderHealthRelayStatus } from "./ui/healthRelayView.ts";
 import { formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
+import { captureRenderSnapshot, installBetaSessionCapture, recordBetaSessionEvent } from "./beta/sessionEvents.ts";
+import { runMidnightBetaSnapshot } from "./beta/snapshots.ts";
 import { initialLaunchTab } from "./ui/launchTab.ts";
 import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/profileInteractions.ts";
 import { wireSplitSelector } from "./ui/profileForm.ts";
@@ -59,6 +61,8 @@ async function bootstrap(): Promise<void> {
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 
   const db = await FitnessDb.open();
+  installBetaSessionCapture(db);
+  recordBetaSessionEvent({ category: "ui_state", name: "app_boot", detail: {} });
   await seedParametersAndProfile(db);
   await pruneDebugLog(db);
   await ensureDailySnapshot(db);
@@ -144,7 +148,9 @@ async function bootstrap(): Promise<void> {
   const refreshIfDateChanged = async () => {
     const today = formatTrainingDate(new Date());
     scheduleMidnightRefresh();
+    void runMidnightBetaSnapshot(state.db).catch(() => undefined);
     if (today === renderedDate) return;
+    recordBetaSessionEvent({ category: "calendar", name: "date_rollover", detail: { from: renderedDate, to: today } });
     renderedDate = today;
     await syncCurrentTrainingDay(state.db);
     await render(root, state);
@@ -161,6 +167,7 @@ async function bootstrap(): Promise<void> {
   window.addEventListener("focus", () => void refreshIfDateChanged());
   window.addEventListener("pageshow", () => void refreshIfDateChanged());
   scheduleMidnightRefresh();
+  void runMidnightBetaSnapshot(db).catch(() => undefined);
 
   state.swStatus = await registerServiceWorker((applyUpdate) => {
     state.waitingSwUpdate = applyUpdate;
@@ -417,6 +424,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
   wirePriorityBricks(root);
   wireMusclePicker(root);
   wireWorkoutMovementFocus(root, state);
+  captureRenderSnapshot(root, state);
 }
 
 /** Updates the header rest timer in place, without a full render. */

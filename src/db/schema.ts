@@ -86,7 +86,8 @@ import {
 import type { CooldownMovement, WarmupMovement } from "../plans/types.ts";
 
 export const DB_NAME = "fitness-trainer";
-export const DB_VERSION = 1;
+/** v2 adds the local beta capture stores (grok_workout_captures, beta_session_events, beta_export_bundles). */
+export const DB_VERSION = 2;
 
 export const INTERNAL_CRYPTO_KEY_RECORD_NAME = "__webcrypto_aes_gcm_key__";
 
@@ -603,6 +604,62 @@ export interface BackupSnapshotRecord {
   size_bytes: number;
 }
 
+/** Local beta capture of one Grok workout generation (success, rejected, or failed). Never leaves the device except in a user-shared beta report. */
+export interface GrokWorkoutCaptureRecord {
+  id: string;
+  created_at: string;
+  day: string;
+  attempt_no: number;
+  kind: "initial" | "repair";
+  model: string;
+  http_status: number | null;
+  latency_ms: number | null;
+  context_snapshot: unknown;
+  raw_output: string | null;
+  parsed_workout: unknown | null;
+  validation_summary: {
+    outcome: "validated" | "rejected" | "error" | "parse_failed";
+    passed: boolean;
+    error_class: string | null;
+    error_message: string | null;
+    blocking_errors: unknown[];
+    warnings: unknown[];
+    normalizations: string[];
+  };
+}
+
+export type BetaSessionEventCategory =
+  | "navigation"
+  | "ui_state"
+  | "notice"
+  | "error"
+  | "widget"
+  | "screen"
+  | "calendar"
+  | "interaction";
+
+/** One timestamped entry in the local beta session replay. */
+export interface BetaSessionEventRecord {
+  id: string;
+  created_at: string;
+  category: BetaSessionEventCategory;
+  name: string;
+  detail: unknown;
+}
+
+export type BetaBundleTrigger = "midnight" | "post_workout" | "manual";
+
+/** A saved, dated beta report snapshot. */
+export interface BetaExportBundleRecord {
+  id: string;
+  date: string;
+  trigger: BetaBundleTrigger;
+  created_at: string;
+  filename: string;
+  bundle_json: string;
+  summary: Record<string, number>;
+}
+
 export interface SecretCiphertextRecord {
   name: SecretName;
   ciphertext: ArrayBuffer;
@@ -652,6 +709,9 @@ export interface StoreRecordMap {
   validator_flags: ValidatorFlagRecord;
   debug_log: DebugLogRecord;
   backup_snapshots: BackupSnapshotRecord;
+  grok_workout_captures: GrokWorkoutCaptureRecord;
+  beta_session_events: BetaSessionEventRecord;
+  beta_export_bundles: BetaExportBundleRecord;
   secrets: SecretStoreRecord;
 }
 
@@ -886,7 +946,31 @@ export const STORE_SPECS: readonly StoreSpec[] = [
       { name: "created_at", keyPath: "created_at" }
     ]
   },
-  { name: "secrets", keyPath: "name", autoIncrement: false }
+  { name: "secrets", keyPath: "name", autoIncrement: false },
+  {
+    name: "grok_workout_captures",
+    keyPath: "id",
+    autoIncrement: false,
+    indexes: [{ name: "created_at", keyPath: "created_at" }]
+  },
+  {
+    name: "beta_session_events",
+    keyPath: "id",
+    autoIncrement: false,
+    indexes: [
+      { name: "created_at", keyPath: "created_at" },
+      { name: "category", keyPath: "category" }
+    ]
+  },
+  {
+    name: "beta_export_bundles",
+    keyPath: "id",
+    autoIncrement: false,
+    indexes: [
+      { name: "created_at", keyPath: "created_at" },
+      { name: "date", keyPath: "date" }
+    ]
+  }
 ] as const;
 
 export const ALL_STORE_NAMES: readonly StoreName[] = STORE_SPECS.map((s) => s.name);

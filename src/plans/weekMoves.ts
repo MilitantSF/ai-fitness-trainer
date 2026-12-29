@@ -1,3 +1,4 @@
+import { recordBetaSessionEvent } from "../beta/sessionEvents.ts";
 import { addDaysIso } from "../db/dates.ts";
 import type { FitnessDb } from "../db/client.ts";
 import { COVERAGE_GROUPS, type CoverageGroup } from "../db/enums.ts";
@@ -352,6 +353,11 @@ export async function commitWeekMoves(db: FitnessDb, moves: readonly StagedMove[
   const replay = replayMoves(opened, moves);
   if (replay.needsApproval) throw new Error(WEEK_CHANGED);
   await saveReplay(db, opened, replay);
+  recordBetaSessionEvent({
+    category: "calendar",
+    name: "week_moves_committed",
+    detail: { moves: moves.map((m) => ({ from: m.from, to: m.to })), changed: replay.changed, missed_rescheduled: moves.filter((m) => opened.missed.has(m.from)).map((m) => ({ from: m.from, to: m.to })) }
+  }, db);
   const changed = replay.days.filter((d) => replay.changed.includes(d.date));
   return { changed, today: changed.find((d) => d.date === today) ?? null };
 }
@@ -367,6 +373,11 @@ export async function moveWorkoutDay(
   const replay = replayMoves(opened, [input]);
   const dayAt = (date: string) => replay.days.find((d) => d.date === date)!;
   if (!replay.needsApproval) await saveReplay(db, opened, replay);
+  recordBetaSessionEvent({
+    category: "calendar",
+    name: replay.needsApproval ? "workout_move_needs_approval" : "workout_moved",
+    detail: { from, to, missed: opened.missed.has(from), warnings: replay.lastCheck }
+  }, db);
   return {
     saved: !replay.needsApproval,
     check: replay.lastCheck,

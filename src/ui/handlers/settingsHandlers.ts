@@ -1,3 +1,5 @@
+import { listBetaBundles, saveManualBetaBundle, setBetaAutoExportSetting } from "../../beta/snapshots.ts";
+import { recordBetaSessionEvent } from "../../beta/sessionEvents.ts";
 import { exportBackupJson, restoreFromBackupJson, shareOrDownloadBackup } from "../../backup/backup.ts";
 import { resetAllAppData } from "../../backup/reset.ts";
 import { importHealthAutoExportJson } from "../../data/healthAutoExport.ts";
@@ -270,6 +272,50 @@ export function wireSettingsHandlers(ctx: HandlerContext): void {
       }
     }
     await render(root, state);
+  });
+
+  // Beta report: live export, saved bundles, auto-export toggles
+  root.querySelector<HTMLButtonElement>('[data-action="export-beta-report"]')?.addEventListener("click", async () => {
+    try {
+      const saved = await saveManualBetaBundle(state.db);
+      recordBetaSessionEvent({ category: "interaction", name: "beta_report_exported", detail: { trigger: "manual" } });
+      const mode = await shareOrDownloadBackup(saved.bundle_json, saved.filename);
+      state.notice = { type: "ok", text: `Beta report ${mode}.` };
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
+        state.notice = { type: "error", text: err instanceof Error ? err.message : "Beta report export failed." };
+      }
+    }
+    await render(root, state);
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="share-beta-bundle"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const bundle = (await listBetaBundles(state.db)).find((b) => b.id === btn.dataset.bundleId);
+        if (!bundle) throw new Error("That saved beta report is no longer available.");
+        const mode = await shareOrDownloadBackup(bundle.bundle_json, bundle.filename);
+        state.notice = { type: "ok", text: `Saved beta report ${mode}.` };
+      } catch (err) {
+        if (!(err instanceof DOMException && err.name === "AbortError")) {
+          state.notice = { type: "error", text: err instanceof Error ? err.message : "Beta report export failed." };
+        }
+      }
+      await render(root, state);
+    });
+  });
+
+  root.querySelectorAll<HTMLInputElement>('[data-action="toggle-beta-auto"]').forEach((input) => {
+    input.addEventListener("change", async () => {
+      const which = input.dataset.betaToggle === "post_workout" ? "post_workout" : "midnight";
+      await setBetaAutoExportSetting(state.db, which, input.checked);
+      recordBetaSessionEvent({ category: "interaction", name: "settings_saved", detail: { setting: "beta_" + which + "_auto_export", on: input.checked } });
+      state.notice = {
+        type: "ok",
+        text: `${which === "midnight" ? "Daily midnight" : "Post-workout"} auto-export turned ${input.checked ? "on" : "off"}.`
+      };
+      await render(root, state);
+    });
   });
 
   // Phase 2: Oura Ring connect / sync / disconnect

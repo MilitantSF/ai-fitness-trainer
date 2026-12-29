@@ -1,3 +1,4 @@
+import { listBetaBundles, loadBetaAutoExportSettings } from "../beta/snapshots.ts";
 import { listBackupSnapshots } from "../backup/backup.ts";
 import { SECRET_NAMES } from "../db/enums.ts";
 import { listDebugLogs } from "../debug-log/logger.ts";
@@ -110,6 +111,26 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     layout: profile?.weekday_layout
   });
   const dailySnapshots = snapshots.filter((s) => s.kind === "daily");
+  const [betaBundles, betaAuto] = await Promise.all([listBetaBundles(state.db), loadBetaAutoExportSettings(state.db)]);
+  const betaBundleRows =
+    betaBundles.length === 0
+      ? '<p class="muted">No saved beta reports yet.</p>'
+      : '<ul class="beta-bundle-list">' +
+        betaBundles
+          .map((b) => {
+            const label = b.trigger === "midnight" ? "Daily midnight" : b.trigger === "post_workout" ? "After workout" : "Manual";
+            const counts = b.summary ?? {};
+            return (
+              '<li class="beta-bundle-row"><div><strong>' + escapeHtml(b.date) + '</strong> · ' + label +
+              '<br><span class="muted">' + escapeHtml(b.created_at) + ' · ' + String(counts.grok_workout_captures ?? 0) + ' Grok captures · ' +
+              String(counts.beta_session_events ?? 0) + ' events</span></div>' +
+              '<button type="button" class="btn small" data-action="share-beta-bundle" data-bundle-id="' + escapeHtml(b.id) + '">Share / Download</button></li>'
+            );
+          })
+          .join("") +
+        "</ul>";
+  const betaToggle = (which: string, label: string, on: boolean) =>
+    '<label class="beta-toggle"><input type="checkbox" data-action="toggle-beta-auto" data-beta-toggle="' + which + '"' + (on ? " checked" : "") + '> <span>' + label + '</span></label>';
   const secretSet = new Set(storedSecrets);
 
   const secretRows = SECRET_NAMES.map(
@@ -450,6 +471,21 @@ export async function renderSettingsView(state: AppState): Promise<string> {
       <details class="fold" data-persist-open="snapshots">
         <summary><span>Local Snapshots</span><span class="fold-count">${dailySnapshots.length} of 14 daily · ${snapshots.length} total</span></summary>
         <div class="mono-list">${escapeHtml(snapshotLines)}</div>
+      </details>
+    </div>
+    <div class="card" data-beta-report>
+      <h2>Beta Report</h2>
+      <p>Shares one file with Grok workout outputs, the session replay, activity logs, errors, and workout feedback for review. Private keys and tokens are removed. Everything stays on this phone until you share it.</p>
+      <div class="btn-row">
+        <button type="button" class="btn primary" data-action="export-beta-report">Export Beta Report</button>
+      </div>
+      <div class="beta-toggles">
+        ${betaToggle("midnight", "Daily midnight auto-export", betaAuto.midnight)}
+        ${betaToggle("post_workout", "Post-workout auto-export", betaAuto.postWorkout)}
+      </div>
+      <details class="fold" data-persist-open="beta-bundles">
+        <summary><span>Saved Beta Reports</span><span class="fold-count">${betaBundles.length}</span></summary>
+        ${betaBundleRows}
       </details>
     </div>
     <div class="card">

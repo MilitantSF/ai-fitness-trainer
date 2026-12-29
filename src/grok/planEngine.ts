@@ -40,6 +40,8 @@ import { renderPromptP2 } from "./prompt.ts";
 import { buildGrokRequestPayload, type GrokRequestPayload } from "./requestBuilder.ts";
 import { validateGrokResponse, type ValidationContext, type ValidationResult } from "./validators.ts";
 import { ensureOpeningWarmup, ensureSessionPhases, normalizeLiveResponseOrder, normalizeWholeNumberRpe } from "./normalize.ts";
+import { captureGrokWorkoutGeneration } from "../beta/grokCapture.ts";
+import { recordBetaSessionEvent } from "../beta/sessionEvents.ts";
 
 export interface DailyPlanResolution {
   planRecord: WorkoutPlanRecord;
@@ -298,6 +300,15 @@ export async function generateLiveDailyPlan(
         created_at: formatIsoWithOffset(now)
       };
       await db.add("grok_runs", runRec);
+      recordBetaSessionEvent({ category: "interaction", name: "grok_generation_failed", detail: { day: currentTrainingDay, attempt: currentAttempt, error_class: callRes.errorClass, http_status: callRes.httpStatus } }, db);
+      await captureGrokWorkoutGeneration(db, {
+        request: reqPayload,
+        call: callRes,
+        validation: null,
+        attemptNo: currentAttempt,
+        kind: "initial",
+        now
+      });
       continue;
     }
 
@@ -325,6 +336,21 @@ export async function generateLiveDailyPlan(
       created_at: formatIsoWithOffset(now)
     };
     await db.add("grok_runs", runRec);
+    await captureGrokWorkoutGeneration(db, {
+      request: reqPayload,
+      call: callRes,
+      validation,
+      attemptNo: currentAttempt,
+      kind: "initial",
+      now
+    });
+    if (validation.blockingErrors.length > 0 || validation.advisoryFlags.length > 0) {
+      recordBetaSessionEvent({
+        category: "calendar",
+        name: "guardrail_warnings",
+        detail: { day: currentTrainingDay, attempt: currentAttempt, valid: validation.valid, blocking: validation.blockingErrors, advisory: validation.advisoryFlags }
+      }, db);
+    }
 
     // One-shot validation repair retry: feed the exact blocking validator errors (and the
     // rejected JSON) back to Grok so transient structural slips self-heal before fallback.
@@ -385,6 +411,14 @@ export async function generateLiveDailyPlan(
         parameters_version: reqPayload.parameters.version,
         flag_response: repairValidation?.normalizedResponse?.flag_response ?? null,
         created_at: formatIsoWithOffset(now)
+      });
+      await captureGrokWorkoutGeneration(db, {
+        request: reqPayload,
+        call: repairRes,
+        validation: repairValidation,
+        attemptNo: repairAttempt,
+        kind: "repair",
+        now
       });
       if (repairValidation) {
         validation = repairValidation;
@@ -810,6 +844,7 @@ export async function addUserDayOverride(
   };
   const id = Number(await db.add("user_day_overrides", rec));
   rec.id = id;
+  recordBetaSessionEvent({ category: "calendar", name: "day_override_added", detail: { kind: rec.kind, date: rec.date, target_muscle_groups: rec.target_muscle_groups } }, db);
   await dropUnstartedPlans(db, input.date);
   return rec;
 }

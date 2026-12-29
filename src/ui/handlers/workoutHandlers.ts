@@ -1,4 +1,6 @@
 import type { LoggedSetRecord } from "../../db/schema.ts";
+import { recordBetaSessionEvent } from "../../beta/sessionEvents.ts";
+import { runPostWorkoutBetaSnapshot } from "../../beta/snapshots.ts";
 import { toWholeRpe } from "../../rpe.ts";
 import type { LoadBasis, StopReason } from "../../db/enums.ts";
 import { addMovementToSession, finishWorkoutSession, loadWorkoutSession, setPhaseMovement, toggleSessionCardioDone, syncSessionToCatalog, updateLoggedMovement, upsertLoggedSet } from "../../logging/logger.ts";
@@ -332,6 +334,8 @@ export function wireWorkoutHandlers(ctx: HandlerContext): void {
       notes: notesRaw || null
     });
 
+    recordBetaSessionEvent({ category: "interaction", name: "workout_completed", detail: { date: state.activeSession.log.date, kind: state.activeSession.log.kind } });
+    void runPostWorkoutBetaSnapshot(state.db);
     state.activeSession = null;
     state.showStopEarlyForm = false;
     state.pendingWorkoutExport = true;

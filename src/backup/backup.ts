@@ -17,7 +17,11 @@ export const DAILY_SNAPSHOT_RETENTION = 14;
 
 const EXCLUDED_FROM_BACKUP: ReadonlySet<StoreName> = new Set<StoreName>([
   "secrets",
-  "backup_snapshots"
+  "backup_snapshots",
+  // Local beta diagnostics: shared only through the beta report, and kept across a restore.
+  "grok_workout_captures",
+  "beta_session_events",
+  "beta_export_bundles"
 ]);
 
 export const EXPORTABLE_STORE_NAMES: readonly StoreName[] = ALL_STORE_NAMES.filter(

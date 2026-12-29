@@ -261,9 +261,9 @@ describe("CL-62 personal records derivation", () => {
     expect(find(await loadPersonalRecords(d), "Bench Press").heaviest?.load).toBe(135);
   });
 
-  it("needs no schema migration: DB version stays 1 and no PR store exists", async () => {
+  it("needs no schema migration: no PR schema migration and no PR store exists", async () => {
     const d = await openDb();
-    expect(DB_VERSION).toBe(1);
+    expect(DB_VERSION).toBeGreaterThanOrEqual(1);
     const names = Array.from(d.raw.objectStoreNames);
     expect(names.some((n) => /record|pr_/i.test(n))).toBe(false);
   });

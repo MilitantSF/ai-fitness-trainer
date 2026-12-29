@@ -1,7 +1,11 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import worker, { type Env } from "./index.ts";
 
 const TOKEN = "test-relay-token-123456789";
+const PREFIX = "u:" + createHash("sha256").update(TOKEN).digest("hex").slice(0, 32);
+const LATEST = PREFIX + ":latest";
+const META = PREFIX + ":meta";
 const ORIGIN = "https://militantsf.github.io";
 
 describe("Health Auto Export Cloudflare relay", () => {
@@ -91,8 +95,8 @@ describe("Health Auto Export Cloudflare relay", () => {
       workouts_count: 1
     });
     expect(new Date(saved.updated_at).toISOString()).toBe(saved.updated_at);
-    expect(JSON.parse(store.get("latest")!)).toEqual({ updated_at: saved.updated_at, payload });
-    expect(JSON.parse(store.get("meta")!)).toEqual({ updated_at: saved.updated_at });
+    expect(JSON.parse(store.get(LATEST)!)).toEqual({ updated_at: saved.updated_at, payload });
+    expect(JSON.parse(store.get(META)!)).toEqual({ updated_at: saved.updated_at });
 
     for (const path of ["/sync", "/"]) {
       const result = await call("GET", path);
@@ -139,7 +143,7 @@ describe("Health Auto Export Cloudflare relay", () => {
       reads.length = 0;
       const response = await call("GET", "/sync?since=" + encodeURIComponent(since));
       expect(await response.json()).toEqual({ ok: true, has_update: false, updated_at: saved.updated_at });
-      expect(reads).toEqual(["meta"]);
+      expect(reads).toEqual([META]);
     }
 
     const older = new Date(Date.parse(saved.updated_at) - 1).toISOString();
@@ -150,7 +154,7 @@ describe("Health Auto Export Cloudflare relay", () => {
 
   it("recovers data if the metadata write is missing", async () => {
     await call("POST", "/sync", { body: payload });
-    store.delete("meta");
+    store.delete(META);
     expect(await (await call("GET")).json()).toMatchObject({ has_update: true, payload });
   });
 

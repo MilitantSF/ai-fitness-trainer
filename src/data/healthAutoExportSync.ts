@@ -77,7 +77,7 @@ async function logRelay(
 
 function httpMessage(status: number): string {
   if (status === 401 || status === 403) return "The relay rejected the sync token. Check the token and try again.";
-  if (status === 503) return "The relay is unavailable or its SYNC_TOKEN secret is not configured.";
+  if (status === 503) return "The relay is unavailable or its SYNC_TOKENS or SYNC_TOKEN secret is not configured correctly.";
   if (status === 404) return "Relay endpoint not found. Check the relay URL.";
   return `The relay returned an error (HTTP ${status}).`;
 }

@@ -7,6 +7,7 @@ interface KVNamespaceBinding {
 export interface Env {
   HEALTH_SYNC_KV: KVNamespaceBinding;
   SYNC_TOKEN?: string;
+  SYNC_TOKENS?: string;
   ALLOWED_ORIGIN?: string;
 }
 
@@ -53,23 +54,76 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
   return headers;
 }
 
-async function authenticate(request: Request, env: Env): Promise<void> {
-  if (!env.SYNC_TOKEN) {
+interface UserKeys {
+  latest: string;
+  meta: string;
+}
+
+function configuredTokens(env: Env): string[] {
+  const tokens: string[] = [];
+  const raw = env.SYNC_TOKENS?.trim() ?? "";
+  if (raw) {
+    if (raw.startsWith("{") || raw.startsWith("[") || raw.startsWith('"')) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        throw new HttpError(503, "The relay sync tokens are not configured correctly.");
+      }
+      if (!isObject(parsed) && !Array.isArray(parsed)) {
+        throw new HttpError(503, "The relay sync tokens are not configured correctly.");
+      }
+      const values = Array.isArray(parsed) ? parsed : Object.values(parsed);
+      const seen = new Set<string>();
+      for (const value of values) {
+        if (typeof value !== "string") {
+          throw new HttpError(503, "The relay sync tokens are not configured correctly.");
+        }
+        const token = value.trim();
+        if (!token) continue;
+        // Two different user labels must never share the same token and health data.
+        if (isObject(parsed) && seen.has(token)) {
+          throw new HttpError(503, "The relay sync tokens are not configured correctly.");
+        }
+        seen.add(token);
+        tokens.push(token);
+      }
+    } else {
+      for (const entry of raw.split(/[,\r\n]+/)) {
+        const token = entry.trim();
+        if (token) tokens.push(token);
+      }
+    }
+  }
+  if (env.SYNC_TOKEN?.trim()) tokens.push(env.SYNC_TOKEN);
+  return Array.from(new Set(tokens));
+}
+
+async function authenticate(request: Request, env: Env): Promise<UserKeys> {
+  const tokens = configuredTokens(env);
+  if (tokens.length === 0) {
     throw new HttpError(503, "The relay sync token is not configured.");
   }
   const header = request.headers.get("Authorization") ?? "";
   const match = /^Bearer[ ]+(\S+)$/i.exec(header);
   if (!match?.[1]) throw new HttpError(401, "Missing or invalid sync token.");
 
-  const [provided, expected] = await Promise.all([
-    crypto.subtle.digest("SHA-256", encoder.encode(match[1])),
-    crypto.subtle.digest("SHA-256", encoder.encode(env.SYNC_TOKEN))
-  ]);
-  const a = new Uint8Array(provided);
-  const b = new Uint8Array(expected);
-  let difference = 0;
-  for (let i = 0; i < a.length; i++) difference |= (a[i] ?? 0) ^ (b[i] ?? 0);
-  if (difference !== 0) throw new HttpError(401, "Missing or invalid sync token.");
+  const a = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(match[1])));
+  const expected = await Promise.all(
+    tokens.map(async (token) => new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(token))))
+  );
+  let authenticated = 0;
+  for (const b of expected) {
+    let difference = 0;
+    for (let i = 0; i < a.length; i++) difference |= (a[i] ?? 0) ^ (b[i] ?? 0);
+    // Avoid ending the comparison early when a matching token is found.
+    authenticated |= Number(difference === 0);
+  }
+  if (!authenticated) throw new HttpError(401, "Missing or invalid sync token.");
+
+  // The storage namespace is derived only from the authenticated token's SHA-256 hash.
+  const hex = Array.from(a.slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return { latest: "u:" + hex + ":latest", meta: "u:" + hex + ":meta" };
 }
 
 async function readJsonBody(request: Request): Promise<unknown> {
@@ -229,8 +283,8 @@ function mergeExports(
   return { data: { metrics, workouts: Array.from(workouts.values()) } };
 }
 
-async function readLatest(env: Env): Promise<StoredExport | null> {
-  return (await env.HEALTH_SYNC_KV.get("latest", "json")) as StoredExport | null;
+async function readLatest(env: Env, keys: UserKeys): Promise<StoredExport | null> {
+  return (await env.HEALTH_SYNC_KV.get(keys.latest, "json")) as StoredExport | null;
 }
 
 // Serialize writes within one Worker isolate. KV is eventually consistent across regions.
@@ -247,7 +301,7 @@ function nextTimestamp(previous: string | undefined): string {
   return new Date(!Number.isNaN(prev) && prev >= now ? prev + 1 : now).toISOString();
 }
 
-async function storeExport(request: Request, env: Env): Promise<JsonObject> {
+async function storeExport(request: Request, env: Env, keys: UserKeys): Promise<JsonObject> {
   const incoming = validatePayload(await readJsonBody(request));
   const metricsCount = incoming.metrics.reduce<number>(
     (count, group) => count + (isObject(group) && Array.isArray(group.data) ? group.data.length : 0),
@@ -255,7 +309,7 @@ async function storeExport(request: Request, env: Env): Promise<JsonObject> {
   );
 
   return serialized(async () => {
-    const previous = await readLatest(env);
+    const previous = await readLatest(env, keys);
 
     // An empty export must not change or replace previously stored health data.
     if (previous && incoming.metrics.length === 0 && incoming.workouts.length === 0) {
@@ -283,8 +337,8 @@ async function storeExport(request: Request, env: Env): Promise<JsonObject> {
       }
     }
 
-    await env.HEALTH_SYNC_KV.put("latest", serializedValue);
-    await env.HEALTH_SYNC_KV.put("meta", JSON.stringify({ updated_at: updatedAt }));
+    await env.HEALTH_SYNC_KV.put(keys.latest, serializedValue);
+    await env.HEALTH_SYNC_KV.put(keys.meta, JSON.stringify({ updated_at: updatedAt }));
     return {
       ok: true,
       updated_at: updatedAt,
@@ -294,7 +348,7 @@ async function storeExport(request: Request, env: Env): Promise<JsonObject> {
   });
 }
 
-async function getExport(url: URL, env: Env): Promise<JsonObject> {
+async function getExport(url: URL, env: Env, keys: UserKeys): Promise<JsonObject> {
   const since = url.searchParams.get("since");
   let sinceMs: number | null = null;
   if (since !== null && since !== "") {
@@ -302,13 +356,13 @@ async function getExport(url: URL, env: Env): Promise<JsonObject> {
     if (Number.isNaN(sinceMs)) throw new HttpError(400, "The since parameter must be an ISO timestamp.");
   }
 
-  const meta = (await env.HEALTH_SYNC_KV.get("meta", "json")) as { updated_at: string } | null;
+  const meta = (await env.HEALTH_SYNC_KV.get(keys.meta, "json")) as { updated_at: string } | null;
   if (meta && sinceMs !== null && Date.parse(meta.updated_at) <= sinceMs) {
     return { ok: true, has_update: false, updated_at: meta.updated_at };
   }
 
   // Fall back to latest if a metadata write was interrupted.
-  const latest = await readLatest(env);
+  const latest = await readLatest(env, keys);
   if (!latest) return { ok: true, has_update: false, updated_at: null };
   if (sinceMs !== null && Date.parse(latest.updated_at) <= sinceMs) {
     return { ok: true, has_update: false, updated_at: latest.updated_at };
@@ -345,14 +399,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return json({ ok: false, error: "Not found." }, 404);
     }
 
-    await authenticate(request, env);
+    const keys = await authenticate(request, env);
 
-    if (request.method === "POST") return json(await storeExport(request, env));
-    if (request.method === "GET") return json(await getExport(url, env));
+    if (request.method === "POST") return json(await storeExport(request, env, keys));
+    if (request.method === "GET") return json(await getExport(url, env, keys));
     if (request.method === "DELETE" && path !== "/") {
       await serialized(async () => {
-        await env.HEALTH_SYNC_KV.delete("latest");
-        await env.HEALTH_SYNC_KV.delete("meta");
+        await env.HEALTH_SYNC_KV.delete(keys.latest);
+        await env.HEALTH_SYNC_KV.delete(keys.meta);
       });
       return json({ ok: true, cleared: true });
     }

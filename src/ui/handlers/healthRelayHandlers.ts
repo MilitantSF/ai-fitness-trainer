@@ -1,6 +1,10 @@
 import { DEFAULT_HAE_RELAY_URL } from "../../data/healthAutoExportSync.ts";
 import {
   clearHealthAutoExportRelay,
+  generateAndRegisterSyncToken,
+  getSavedSyncCode,
+  syncCodeHeaderValue,
+  testSavedHealthAutoExportConnection,
   normalizeRelayUrl,
   saveAndTestHealthAutoExportRelay,
   syncHealthAutoExportFromRelay
@@ -33,6 +37,8 @@ async function copyText(text: string): Promise<boolean> {
     return false;
   }
 }
+
+const MASKED_SYNC_CODE = "••••••••••••";
 
 export function wireHealthRelayHandlers(ctx: HandlerContext): void {
   const { root } = ctx;
@@ -133,9 +139,58 @@ function wireRelayForm(form: HTMLFormElement, { root, state, render }: HandlerCo
       } else if (result.status === "error") {
         state.notice = { type: "error", text: result.message };
       } else if (result.status === "unconfigured") {
-        state.notice = { type: "warn", text: "Paste your personal sync token and tap Save & Test first." };
+        state.notice = { type: "warn", text: "Tap Create my sync code first." };
       }
     });
+  });
+
+  form.querySelector<HTMLButtonElement>('[data-action="hae-create-sync-code"]')?.addEventListener("click", () => {
+    void run("Creating your sync code…", async () => {
+      const result = await generateAndRegisterSyncToken(state.db);
+      state.notice = { type: result.ok ? "ok" : "error", text: result.message };
+    });
+  });
+
+  form.querySelector<HTMLButtonElement>('[data-action="hae-relay-test"]')?.addEventListener("click", () => {
+    void run("Testing connection…", async () => {
+      const result = await testSavedHealthAutoExportConnection(state.db);
+      state.notice = { type: result.ok ? "ok" : "error", text: result.message };
+    });
+  });
+
+  const codeDisplay = form.querySelector<HTMLElement>("[data-hae-sync-code-display]");
+  form.querySelector<HTMLButtonElement>('[data-action="hae-sync-code-toggle"]')?.addEventListener("click", (ev) => {
+    const button = ev.currentTarget as HTMLButtonElement;
+    void (async () => {
+      if (!codeDisplay) return;
+      const shown = button.getAttribute("aria-pressed") === "true";
+      if (shown) {
+        codeDisplay.textContent = MASKED_SYNC_CODE;
+        codeDisplay.setAttribute("aria-label", "Sync code hidden");
+        button.setAttribute("aria-pressed", "false");
+        button.textContent = "Show";
+        return;
+      }
+      const token = await getSavedSyncCode(state.db);
+      if (!token) return;
+      codeDisplay.textContent = syncCodeHeaderValue(token);
+      codeDisplay.setAttribute("aria-label", "Sync code header value");
+      button.setAttribute("aria-pressed", "true");
+      button.textContent = "Hide";
+    })();
+  });
+
+  form.querySelector<HTMLButtonElement>('[data-action="hae-sync-code-copy"]')?.addEventListener("click", (ev) => {
+    const button = ev.currentTarget as HTMLButtonElement;
+    void (async () => {
+      const token = await getSavedSyncCode(state.db);
+      const ok = token ? await copyText(syncCodeHeaderValue(token)) : false;
+      const original = "Copy";
+      button.textContent = ok ? "Copied" : "Copy failed";
+      window.setTimeout(() => {
+        button.textContent = original;
+      }, 1600);
+    })();
   });
 
   form.querySelector<HTMLButtonElement>('[data-action="hae-relay-clear"]')?.addEventListener("click", () => {

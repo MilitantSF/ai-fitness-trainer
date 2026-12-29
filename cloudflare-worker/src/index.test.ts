@@ -74,7 +74,8 @@ describe("Health Auto Export Cloudflare relay", () => {
       }
     }
     expect(store.size).toBe(0);
-    expect(reads).toEqual([]);
+    // Unknown tokens may only check the self-registration list, never stored health data.
+    expect(reads.every((key) => key.startsWith("reg:"))).toBe(true);
   });
 
   it("returns 503 when the Worker secret is not configured", async () => {

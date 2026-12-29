@@ -372,7 +372,7 @@ describe("Health Auto Export automatic sync", () => {
     await syncHealthAutoExportFromRelay(db, { now: T0 });
     const html = await renderSettingsView(state());
     expect(html).toContain(`value="${BASE}"`);
-    expect(html).toMatch(/id="hae-relay-token"[^>]*placeholder="Sync token \(saved\)"/s);
+    expect(html).toMatch(/id="hae-relay-token"[^>]*placeholder="Sync code \(saved\)"/s);
     expect(html).toMatch(/id="hae-relay-token"|type="password"/);
     expect(html).toContain('data-action="hae-relay-clear"');
     expect(html).toContain(">Disconnect<");

@@ -1,7 +1,7 @@
 interface KVNamespaceBinding {
   get(key: string): Promise<string | null>;
   get(key: string, type: "json"): Promise<unknown>;
-  put(key: string, value: string): Promise<void>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
 }
 
@@ -103,9 +103,6 @@ function configuredTokens(env: Env): string[] {
 
 async function authenticate(request: Request, env: Env): Promise<UserKeys> {
   const tokens = configuredTokens(env);
-  if (tokens.length === 0) {
-    throw new HttpError(503, "The relay sync token is not configured.");
-  }
   const header = request.headers.get("Authorization") ?? "";
   const match = /^Bearer[ ]+(\S+)$/i.exec(header);
   if (!match?.[1]) throw new HttpError(401, "Missing or invalid sync token.");
@@ -121,11 +118,101 @@ async function authenticate(request: Request, env: Env): Promise<UserKeys> {
     // Avoid ending the comparison early when a matching token is found.
     authenticated |= Number(difference === 0);
   }
-  if (!authenticated) throw new HttpError(401, "Missing or invalid sync token.");
+  if (!authenticated) {
+    // Self-registered users: the phone registers only the SHA-256 of its token.
+    const fullHex = Array.from(a, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const registration = await env.HEALTH_SYNC_KV.get(REGISTERED_PREFIX + fullHex);
+    if (registration !== null && registration !== undefined) authenticated = 1;
+  }
+  if (!authenticated) {
+    if (tokens.length === 0) throw new HttpError(503, "The relay sync token is not configured.");
+    throw new HttpError(401, "Missing or invalid sync token.");
+  }
 
   // The storage namespace is derived only from the authenticated token's SHA-256 hash.
   const hex = Array.from(a.slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
   return { latest: "u:" + hex + ":latest", meta: "u:" + hex + ":meta" };
+}
+
+const REGISTERED_PREFIX = "reg:";
+const REGISTER_COUNT_KEY = "regcount:total";
+const REGISTER_IP_PREFIX = "regip:";
+/** Maximum self-registered users. */
+export const MAX_SELF_REGISTERED_USERS = 25;
+/** Maximum new registrations per IP address per 24 hours. */
+export const MAX_REGISTRATIONS_PER_IP_PER_DAY = 5;
+const REGISTER_WINDOW_SECONDS = 24 * 60 * 60;
+const MAX_REGISTER_BODY_BYTES = 4096;
+
+function registrationOriginAllowed(origin: string | null, env: Env): boolean {
+  if (!origin) return false;
+  const configured = env.ALLOWED_ORIGIN?.trim() || DEFAULT_ORIGIN;
+  if (configured !== "*" && origin === configured) return true;
+  return /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin);
+}
+
+function parseCount(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value)) return Math.max(0, Math.floor(value));
+  if (typeof value === "string") {
+    const n = Number(value);
+    if (Number.isFinite(n)) return Math.max(0, Math.floor(n));
+  }
+  if (isObject(value) && typeof value.count === "number") return Math.max(0, Math.floor(value.count));
+  return 0;
+}
+
+async function readSmallJsonBody(request: Request): Promise<unknown> {
+  const length = request.headers.get("Content-Length");
+  if (length !== null && Number(length) > MAX_REGISTER_BODY_BYTES) throw new HttpError(413, "Request body is too large.");
+  if (!request.body) throw new HttpError(400, "Request body must be valid JSON.");
+  const text = await request.text();
+  if (encoder.encode(text).byteLength > MAX_REGISTER_BODY_BYTES) throw new HttpError(413, "Request body is too large.");
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new HttpError(400, "Request body must be valid JSON.");
+  }
+}
+
+/**
+ * Self-service registration. The phone generates its own token and sends only
+ * its SHA-256 hash, so the raw token never reaches the relay until it is used
+ * as a Bearer header on /sync. Nothing secret is returned or logged.
+ */
+async function handleRegister(request: Request, env: Env): Promise<JsonObject> {
+  if (!registrationOriginAllowed(request.headers.get("Origin"), env)) {
+    throw new HttpError(403, "Origin not allowed.");
+  }
+  if (request.method !== "POST") throw new HttpError(405, "Method not allowed.");
+
+  const body = await readSmallJsonBody(request);
+  const tokenHash = isObject(body) ? body.token_hash : undefined;
+  if (typeof tokenHash !== "string" || !/^[0-9a-f]{64}$/.test(tokenHash)) {
+    throw new HttpError(400, "token_hash must be a 64-character lowercase hex SHA-256 hash.");
+  }
+
+  return serialized(async () => {
+    const kv = env.HEALTH_SYNC_KV;
+    const regKey = REGISTERED_PREFIX + tokenHash;
+    if ((await kv.get(regKey)) !== null) return { ok: true };
+
+    const ip = (request.headers.get("CF-Connecting-IP") ?? "unknown").trim() || "unknown";
+    const ipKey = REGISTER_IP_PREFIX + (await sha256Hex(ip)).slice(0, 32);
+    const ipCount = parseCount(await kv.get(ipKey));
+    if (ipCount >= MAX_REGISTRATIONS_PER_IP_PER_DAY) {
+      throw new HttpError(429, "Too many new sync codes were created from this network today. Please try again tomorrow.");
+    }
+
+    const total = parseCount(await kv.get(REGISTER_COUNT_KEY));
+    if (total >= MAX_SELF_REGISTERED_USERS) {
+      throw new HttpError(503, "New sign-ups are full right now.");
+    }
+
+    await kv.put(regKey, JSON.stringify({ created_at: new Date().toISOString() }));
+    await kv.put(REGISTER_COUNT_KEY, JSON.stringify(total + 1));
+    await kv.put(ipKey, JSON.stringify(ipCount + 1), { expirationTtl: REGISTER_WINDOW_SECONDS });
+    return { ok: true };
+  });
 }
 
 async function readJsonBody(request: Request): Promise<unknown> {
@@ -762,6 +849,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
       return json({ ok: false, error: "Not found." }, 404);
     }
+    if (path === "/register" || path === "/register/") {
+      if (request.method !== "POST") {
+        if (!registrationOriginAllowed(origin, env)) return json({ ok: false, error: "Origin not allowed." }, 403);
+        return json({ ok: false, error: "Method not allowed." }, 405, { Allow: "POST, OPTIONS" });
+      }
+      return json(await handleRegister(request, env));
+    }
+
     if (path === "/health") {
       if (request.method !== "GET") return json({ ok: false, error: "Method not allowed." }, 405, { Allow: "GET, OPTIONS" });
       return json({ ok: true, service: "fitness-ai-health-relay" });

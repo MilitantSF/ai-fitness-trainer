@@ -146,7 +146,7 @@ describe("Multi-user health relay isolation", () => {
   ])("fails closed for missing or invalid configuration %#", async (config) => {
     env.SYNC_TOKENS = (config as { SYNC_TOKENS?: string }).SYNC_TOKENS;
     expect((await call("GET", A)).status).toBe(503);
-    expect(access).toEqual([]);
+    expect(access.every((key) => key.startsWith("reg:"))).toBe(true);
   });
 
   it("never exposes old shared data or data belonging to a revoked token", async () => {

@@ -85,6 +85,38 @@ export function renderHealthRelaySettings(
   const configured = Boolean(hasToken);
   const disabled = ui.busy ? "disabled" : "";
   const exportUrl = `${savedUrl}/sync`;
+  const headerHint = configured
+    ? "Copy your header value with the <strong>Copy</strong> button under <em>Your sync code</em> below."
+    : "After you create your sync code, use the <strong>Copy</strong> button under <em>Your sync code</em> to copy your header value.";
+
+  const manualForm = `
+        <label for="${prefix}-relay-token">Sync Code</label>
+        <input id="${prefix}-relay-token" type="password" name="hae_relay_token"
+          placeholder="${hasToken ? "Sync code (saved)" : "Paste your sync code"}"
+          autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="new-password" ${disabled} />
+        <div class="btn-row">
+          <button type="submit" class="btn small" ${disabled}>Save &amp; Test</button>
+        </div>`;
+
+  const codeBlock = configured
+    ? `
+      <div class="hae-sync-code" data-hae-sync-code>
+        <span class="copy-label">Your sync code</span>
+        <div class="copy-row">
+          <span class="copy-label">Header value</span>
+          <code id="${prefix}-sync-code" data-hae-sync-code-display aria-label="Sync code hidden">••••••••••••</code>
+          <button type="button" class="btn small" data-action="hae-sync-code-toggle" aria-pressed="false" ${disabled}>Show</button>
+          <button type="button" class="btn small" data-action="hae-sync-code-copy" ${disabled}>Copy</button>
+        </div>
+        <p class="widget-hint">Tap <strong>Copy</strong> to copy the header value (<code>Bearer</code> followed by your code), then paste it as the header Value in Health Auto Export.</p>
+      </div>`
+    : `
+      <div class="hae-sync-code" data-hae-sync-code>
+        <p>Fitness AI creates your private sync code for you. Tap the button, then copy the code into Health Auto Export.</p>
+        <div class="btn-row">
+          <button type="button" class="btn primary" data-action="hae-create-sync-code" ${disabled}>Create my sync code</button>
+        </div>
+      </div>`;
 
   return `
     <section class="hae-relay" aria-labelledby="${prefix}-relay-title">
@@ -94,6 +126,9 @@ export function renderHealthRelaySettings(
         <summary>Step-by-step setup</summary>
         <ol class="hae-steps">
           <li>
+            <strong>Create your sync code in Fitness AI.</strong> Tap <strong>Create my sync code</strong> below. Fitness AI makes a private code just for you and saves it on this phone. If you already have a sync code, open <em>I already have a sync code</em> below and paste it instead.
+          </li>
+          <li>
             <strong>Download Health Auto Export.</strong> On your iPhone, install <em>Health Auto Export – JSON+CSV</em> from the App Store and open it. When it asks, allow access to Apple Health and turn on every category it requests.
           </li>
           <li>
@@ -101,8 +136,8 @@ export function renderHealthRelaySettings(
             <ul>
               <li>Name it <em>Health Metrics</em>.</li>
               <li>Data Type: <em>Health Metrics</em>. Select weight, body fat percentage, sleep, heart rate variability (HRV), resting heart rate, and steps.</li>
-              <li>Paste this URL into the automation's URL field:${copyRow("URL", exportUrl, `${prefix}-copy-url-1`)}</li>
-              <li>Add a header with Name <code>Authorization</code> and Value <code>Bearer </code> followed by your personal sync token (type the word Bearer, a space, then the token).</li>
+              <li>Paste this URL into the automation's URL field:${copyRow("Sync URL", exportUrl, `${prefix}-copy-url-1`)}</li>
+              <li>Add a header with Name <code>Authorization</code>. ${headerHint}</li>
               <li>Copy the header name:${copyRow("Header name", "Authorization", `${prefix}-copy-header-name`)}</li>
               <li>Export Format: <em>JSON</em>. Date Range: <em>Default</em>. Grouping / Summarize: <em>Days</em> (daily).</li>
               <li>Turn the automation on and save it.</li>
@@ -112,27 +147,26 @@ export function renderHealthRelaySettings(
             <strong>Create Automation 2 — Workouts.</strong> Add a second, separate <em>REST API</em> automation.
             <ul>
               <li>Name it <em>Workouts</em> and set Data Type to <em>Workouts</em>.</li>
-              <li>Use the same URL and the same <code>Authorization</code> header as Automation 1.</li>
-              <li>URL:${copyRow("URL", exportUrl, `${prefix}-copy-url-2`)}</li>
+              <li>Use the same Sync URL and the same <code>Authorization</code> header value as Automation 1.</li>
+              <li>Sync URL:${copyRow("Sync URL", exportUrl, `${prefix}-copy-url-2`)}</li>
               <li>Export Format: <em>JSON</em>. Turn it on and save it.</li>
             </ul>
           </li>
-          <li>
-            <strong>Connect Fitness AI.</strong> Come back here, paste your personal sync token in the box below, and tap <strong>Save &amp; Test</strong>. In Health Auto Export, open each automation and tap <em>Manual Export</em> / <em>Run</em> once. The first uploads can take about a minute to appear; then tap <strong>Sync Now</strong>.
-          </li>
         </ol>
+        <p>Then, in Health Auto Export, open each automation and tap <em>Manual Export</em> / <em>Run</em> once. Come back here and tap <strong>Test connection</strong>. The first uploads can take about a minute to appear; if nothing shows yet, wait a minute and tap <strong>Sync Now</strong>.</p>
         <p class="widget-hint">Keep Background App Refresh on for Health Auto Export so uploads continue automatically.</p>
       </details>
       <form data-form="hae-relay" autocomplete="off">
-        <label for="${prefix}-relay-token">Personal Sync Token</label>
-        <input id="${prefix}-relay-token" type="password" name="hae_relay_token"
-          placeholder="${hasToken ? "Sync token (saved)" : "Paste your personal sync token"}"
-          autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="new-password" ${disabled} />
-        <div class="btn-row">
-          <button type="submit" class="btn small primary" ${disabled}>Save &amp; Test</button>
-          <button type="button" class="btn small" data-action="hae-relay-sync" ${configured && !ui.busy ? "" : "disabled"}>Sync Now</button>
-          ${configured ? `<button type="button" class="btn small danger" data-action="hae-relay-clear" ${disabled}>Disconnect</button>` : ""}
-        </div>
+        ${codeBlock}
+        ${configured ? `<div class="btn-row">
+          <button type="button" class="btn small primary" data-action="hae-relay-test" ${disabled}>Test connection</button>
+          <button type="button" class="btn small" data-action="hae-relay-sync" ${ui.busy ? "disabled" : ""}>Sync Now</button>
+          <button type="button" class="btn small danger" data-action="hae-relay-clear" ${disabled}>Disconnect</button>
+        </div>` : ""}
+        <details class="fold hae-manual-code" data-hae-manual-code>
+          <summary>I already have a sync code</summary>
+          ${manualForm}
+        </details>
         <details class="fold hae-advanced" data-hae-advanced>
           <summary>Advanced</summary>
           <label for="${prefix}-relay-url">Sync Service URL</label>

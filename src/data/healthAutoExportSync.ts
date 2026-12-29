@@ -63,13 +63,14 @@ async function logRelay(
   db: FitnessDb,
   status: number | null,
   started: number,
-  metadata: Record<string, unknown>
+  metadata: Record<string, unknown>,
+  endpoint = "GET /sync"
 ): Promise<void> {
   try {
     // Only metadata is logged; health readings and request headers never are.
     await appendDebugLog(db, {
       service: "health-auto-export-relay",
-      endpoint: "GET /sync",
+      endpoint,
       http_status: status,
       latency_ms: Math.max(0, Date.now() - started),
       zdr_header: null,
@@ -377,6 +378,156 @@ export async function saveAndTestHealthAutoExportRelay(
   const synced = await syncHealthAutoExportFromRelay(db, { force: true });
   if (synced.status === "error") {
     return { ok: false, message: `Connected, but the first sync failed: ${synced.message}` };
+  }
+  return result;
+}
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** The exact header value to paste into Health Auto Export. */
+export function syncCodeHeaderValue(token: string): string {
+  return `Bearer ${token.trim()}`;
+}
+
+/** Returns the saved Apple Health sync code, or null when none is saved. */
+export async function getSavedSyncCode(db: FitnessDb): Promise<string | null> {
+  const saved = await getSecret(db, "hae_relay_token");
+  return saved?.value ? saved.value : null;
+}
+
+function registerMessage(status: number, serverMessage: unknown): string {
+  if (status === 503 && typeof serverMessage === "string" && /full/i.test(serverMessage)) {
+    return "New sign-ups are full right now. Please try again later, or use a sync code you already have.";
+  }
+  if (status === 429) return "Too many new sync codes were created from this network today. Please try again tomorrow.";
+  if (status === 403) return "Sync codes can't be created from this address. Open Fitness AI from its usual Home Screen icon and try again.";
+  if (status === 404) return "Creating a sync code isn't available right now. Please try again later.";
+  if (status === 503) return "Apple Health sync is temporarily unavailable. Please try again later.";
+  return `Your sync code could not be created (code ${status}). Please try again later.`;
+}
+
+/**
+ * Creates this phone's own Apple Health sync code and registers it, so nobody has to hand out codes.
+ * The phone generates a random token, sends only its SHA-256 hash to be registered, then saves the
+ * token in the same encrypted storage a manually entered token uses and runs the connection test.
+ */
+export async function generateAndRegisterSyncToken(
+  db: FitnessDb
+): Promise<{ ok: boolean; message: string }> {
+  const existing = await getSavedSyncCode(db);
+  if (existing) {
+    return { ok: false, message: "This phone already has a sync code. Disconnect Apple Health first if you want a new one." };
+  }
+
+  let base: string;
+  try {
+    const storedUrl = await getAppSetting<string>(db, "hae_relay_url", "");
+    base = normalizeRelayUrl(storedUrl || DEFAULT_HAE_RELAY_URL);
+  } catch {
+    base = DEFAULT_HAE_RELAY_URL;
+  }
+
+  let token: string;
+  let tokenHash: string;
+  try {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    token = toHex(bytes);
+    tokenHash = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))));
+  } catch {
+    return { ok: false, message: "Could not create a secure sync code on this device." };
+  }
+
+  const started = Date.now();
+  let status: number | null = null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    let response: Response;
+    try {
+      response = await fetch(base + "/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token_hash: tokenHash }),
+        cache: "no-store",
+        credentials: "omit",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        signal: controller.signal
+      });
+    } catch {
+      throw new RelayError(
+        controller.signal.aborted
+          ? "Creating your sync code took too long. Try again."
+          : "Could not reach Apple Health sync to create your sync code. Check your internet connection and try again."
+      );
+    }
+    status = response.status;
+    let body: unknown = null;
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
+    if (!response.ok) {
+      throw new RelayError(registerMessage(response.status, isObject(body) ? body.error : undefined));
+    }
+    if (!isObject(body) || body.ok !== true) {
+      throw new RelayError("This address did not respond like the Fitness AI sync service. Check the Sync Service URL under Advanced.");
+    }
+    await logRelay(db, status, started, { registered: true }, "POST /register");
+  } catch (error) {
+    const message = error instanceof RelayError ? error.message : "Your sync code could not be created. Please try again.";
+    await logRelay(db, status, started, { error: message }, "POST /register");
+    return { ok: false, message };
+  } finally {
+    clearTimeout(timer);
+  }
+
+  try {
+    await stopPendingSync(db);
+    await setSecret(db, "hae_relay_token", token);
+    await setAppSetting(db, "hae_relay_url", base);
+    await setAppSetting(db, "hae_last_synced_at", null);
+    await setAppSetting(db, "hae_last_checked_at", null);
+  } catch {
+    return { ok: false, message: "Your sync code was created but could not be saved securely on this device. Tap Create my sync code again." };
+  }
+
+  const result = await testHealthAutoExportRelay(db, base, token);
+  await setAppSetting(
+    db,
+    "hae_last_sync_status",
+    result.ok ? result.message : `Connection test failed: ${result.message}`
+  );
+  if (!result.ok) {
+    return { ok: false, message: `Your sync code was created and saved, but the connection test failed: ${result.message}` };
+  }
+  return {
+    ok: true,
+    message: "Your sync code is ready. Copy it into Health Auto Export using the steps below."
+  };
+}
+
+/** Re-runs the connection test with the saved sync code (the "Test connection" button). */
+export async function testSavedHealthAutoExportConnection(
+  db: FitnessDb
+): Promise<{ ok: boolean; message: string }> {
+  const token = await getSavedSyncCode(db);
+  if (!token) return { ok: false, message: "Create your sync code first." };
+  const url = (await getAppSetting<string>(db, "hae_relay_url", "")) || DEFAULT_HAE_RELAY_URL;
+  const result = await testHealthAutoExportRelay(db, url, token);
+  await setAppSetting(
+    db,
+    "hae_last_sync_status",
+    result.ok ? result.message : `Connection test failed: ${result.message}`
+  );
+  if (!result.ok) return result;
+  const synced = await syncHealthAutoExportFromRelay(db, { force: true });
+  if (synced.status === "error") {
+    return { ok: false, message: `Connected, but the sync failed: ${synced.message}` };
   }
   return result;
 }

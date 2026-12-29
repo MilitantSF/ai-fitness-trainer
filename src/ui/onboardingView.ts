@@ -19,7 +19,7 @@ import { defaultProfileDraft, renderHeightWheel, renderSplitFields, renderWeekLo
 import { hasSecret } from "../secrets/store.ts";
 import { isWeekLocked, pendingScheduleChange } from "../plans/schedule.ts";
 import { renderOuraClientIdField } from "./settingsView.ts";
-import { isAppleHealthSyncVerified, renderHealthRelaySettings } from "./healthRelayView.ts";
+import { appleHealthConnectionState, renderHealthRelaySettings } from "./healthRelayView.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
 import { brandMark, optionList, statusChip } from "./components.ts";
@@ -288,13 +288,14 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
     ]);
     const lastHae = integrations.hae_last_import;
     const hasHaeToken = await hasSecret(state.db, "hae_relay_token");
-    const haeVerified = isAppleHealthSyncVerified(integrations, hasHaeToken);
+    const haeState = appleHealthConnectionState(integrations, hasHaeToken);
+  const haeVerified = haeState === "connected";
     body = `
       <div class="card connections-card" data-connections>
         <h2>Connections</h2>
         <p class="connections-intro">All optional. You can connect any of these later in Settings.</p>
 
-        <details class="conn-row" data-conn="xai">
+        <details class="conn-row" data-conn="xai" data-persist-open="onb-conn-xai">
           <summary>
             ${iconBadge("link")}
             <span class="conn-text"><strong>xAI API Key</strong><span>Live AI coaching</span></span>
@@ -318,11 +319,11 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           </form>
         </details>
 
-        <details class="conn-row" data-conn="apple-health">
+        <details class="conn-row" data-conn="apple-health" data-persist-open="onb-conn-apple-health">
           <summary>
             ${iconBadge("heart")}
             <span class="conn-text"><strong>Apple Health</strong><span>Automatic sync with Health Auto Export</span></span>
-            ${statusChip(haeVerified ? "Connected" : lastHae ? "Imported" : "Optional", haeVerified || lastHae ? "ok" : "muted", 'data-conn-status="apple-health"')}
+            ${statusChip(haeVerified ? "Connected" : haeState === "waiting" ? "Waiting for data" : lastHae ? "Imported" : "Optional", haeVerified || lastHae ? "ok" : "muted", 'data-conn-status="apple-health"')}
             ${icon("chevron", "conn-chevron")}
           </summary>
           <div class="conn-body">
@@ -343,7 +344,7 @@ export async function renderOnboardingView(state: AppState): Promise<string> {
           </div>
         </details>
 
-        <details class="conn-row" data-conn="oura">
+        <details class="conn-row" data-conn="oura" data-persist-open="onb-conn-oura">
           <summary>
             ${iconBadge("flame")}
             <span class="conn-text"><strong>Oura Ring</strong><span>Readiness, sleep and HRV</span></span>

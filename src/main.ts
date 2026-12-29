@@ -202,11 +202,22 @@ async function bootstrap(): Promise<void> {
 
   // Health relay sync never blocks app launch.
   const backgroundHealthSync = () => {
-    if (!state.onboardingCompleted) return;
     void (async () => {
       try {
+        // Also runs during onboarding, so returning from Health Auto Export on the Connections step pulls data.
+        const duringOnboarding = !state.onboardingCompleted;
         const result = await syncHealthAutoExportFromRelay(state.db);
-        if (!state.onboardingCompleted) return;
+        if (duringOnboarding) {
+          if (state.tab !== "onboarding" || state.onboardingCompleted) return;
+          if (result.status === "unconfigured" || result.status === "throttled") return;
+          const active = document.activeElement;
+          if (active && root.contains(active) && active.matches("input, textarea, select")) return;
+          if (healthRelayUiState(state.db).busy) return;
+          const y = window.scrollY;
+          await render(root, state);
+          window.scrollTo(0, y);
+          return;
+        }
         if (result.status === "unconfigured" || result.status === "throttled") return;
 
         if (state.tab === "settings" && state.settingsSubmenu === "integrations") {

@@ -16,7 +16,7 @@ import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { getDataQualityStatus } from "../data/trends.ts";
 import { getLatestHumeEntry } from "../data/hume.ts";
 import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
-import { formatLocalDateTime, isAppleHealthSyncVerified, renderHealthRelaySettings } from "./healthRelayView.ts";
+import { appleHealthConnectionState, formatLocalDateTime, renderHealthRelaySettings } from "./healthRelayView.ts";
 import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
 import { overflowMenu, statusChip } from "./components.ts";
 import { icon, iconBadge, type IconName } from "./icons.ts";
@@ -55,6 +55,11 @@ interface SettingsMenuEntry {
 }
 
 /** P36: one connected / not connected chip per data source. */
+function appleHealthChip(state: "connected" | "waiting" | "none"): string {
+  if (state === "waiting") return statusChip("Waiting for data", "muted", 'data-connection="apple-health"');
+  return connectionChip("apple-health", state === "connected");
+}
+
 function connectionChip(source: string, connected: boolean): string {
   return statusChip(connected ? "Connected" : "Not Connected", connected ? "ok" : "muted", `data-connection="${source}"`);
 }
@@ -427,7 +432,7 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     <div class="card">
       <div class="card-head">
         <h2>Apple Health</h2>
-        ${connectionChip("apple-health", isAppleHealthSyncVerified(integrations, secretSet.has("hae_relay_token")))}
+        ${appleHealthChip(appleHealthConnectionState(integrations, secretSet.has("hae_relay_token")))}
       </div>
       <p>Sync weight, sleep, HRV, resting HR, and workouts from Health Auto Export automatically, or import a JSON file.</p>
       <dl class="kv-grid" style="margin-top:8px">

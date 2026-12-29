@@ -166,7 +166,7 @@ describe("Health Auto Export automatic sync", () => {
   it("tests the authenticated connection with a lightweight request", async () => {
     const empty = await testHealthAutoExportRelay(db, BASE + "/sync", TOKEN);
     expect(empty.ok).toBe(true);
-    expect(empty.message).toContain("Waiting for the first upload");
+    expect(empty.message).toContain("Waiting for data");
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(new URL(String(url)).searchParams.get("since")).toBe("9999-01-01T00:00:00.000Z");
     expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${TOKEN}`);
@@ -362,7 +362,8 @@ describe("Health Auto Export automatic sync", () => {
     const initial = await renderSettingsView(state());
     expect(initial).toContain("Automatic Apple Health Sync");
     expect(initial).toContain("Save &amp; Test");
-    expect(initial).toContain("Sync Now");
+    expect(initial).toContain("Set up Health Metrics");
+    expect(initial).toContain("Set up Workouts");
     expect(initial).not.toContain('data-action="hae-relay-clear"');
     expect(initial).toContain("Automatic sync is not set up.");
     expect(initial.indexOf("Automatic Sync Relay")).toBeLessThan(initial.indexOf('for="settings-hae-file-input"'));
@@ -381,14 +382,14 @@ describe("Health Auto Export automatic sync", () => {
     expect(html).not.toContain("github.com");
     expect(html).toContain("Synced 2 metrics, 1 workouts");
     expect(html).toContain("Last check:");
-    expect(html).toContain("data-hae-relay-help");
-    expect(html).toContain("Step-by-step setup");
+    expect(html).toContain("data-hae-manual-setup");
+    expect(html).toContain("Set up manually");
     expect(html).toContain(BASE + "/sync");
-    expect(html).toContain("Automation 1 — Health Metrics");
+    expect(html).toContain("Health Metrics automation");
     expect(html).toContain("<em>JSON</em>");
-    expect(html).toContain("Automation 2 — Workouts");
+    expect(html).toContain("Workouts automation");
     expect(html).toContain("<code>Authorization</code>");
-    expect((html.match(/data-action="copy-text"/g) ?? []).length).toBeGreaterThanOrEqual(3);
+    expect((html.match(/data-action="copy-text"/g) ?? []).length).toBeGreaterThanOrEqual(2);
     expect(html).toContain("Import Health Auto Export JSON…");
     expect(html).not.toContain(TOKEN);
   });
@@ -481,7 +482,13 @@ describe("beta readiness: Apple Health sync token and status", () => {
     expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Connection test failed: nope" }, true)).toBe(false);
     expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Sync failed: nope" }, true)).toBe(false);
     expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Connected. Your Apple Health data is ready to sync." }, true)).toBe(true);
-    expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Up to date" }, true)).toBe(true);
+    // "Up to date" alone does not prove data arrived; a recorded sync does.
+    expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Up to date" }, true)).toBe(false);
+    expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Up to date", hae_last_synced_at: "2026-12-28T10:00:00-08:00" }, true)).toBe(true);
+    expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Connected. Waiting for the first upload from Health Auto Export." }, true)).toBe(false);
+    expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Waiting for data. Nothing has arrived from Health Auto Export yet." }, true)).toBe(false);
+    // A later temporary failure keeps an already-working connection.
+    expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Sync failed: offline", hae_last_synced_at: "2026-12-28T10:00:00-08:00" }, true)).toBe(true);
     expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Synced 2 metrics, 1 workouts" }, true)).toBe(true);
     expect(isAppleHealthSyncVerified({ ...base, hae_last_sync_status: "Up to date" }, false)).toBe(false);
   });

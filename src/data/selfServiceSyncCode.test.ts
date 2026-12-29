@@ -75,7 +75,7 @@ describe("Self-service Apple Health sync code", () => {
     expect(registerBodies[0]).not.toContain(saved!.value);
     expect(kv.has("reg:" + body.token_hash)).toBe(true);
     expect((await loadIntegrationSettings(db)).hae_relay_url).toBe(DEFAULT_HAE_RELAY_URL);
-    expect((await loadIntegrationSettings(db)).hae_last_sync_status).toMatch(/^Connected/);
+    expect((await loadIntegrationSettings(db)).hae_last_sync_status).toMatch(/^Waiting for data/);
 
     // Health Auto Export uploads with the new code land in this user's bucket and sync into the app.
     const now = new Date().toISOString();
@@ -147,21 +147,22 @@ describe("Self-service Apple Health sync code", () => {
     expect(empty).toContain("I already have a sync code");
     expect(empty).not.toMatch(/personal sync token/i);
     const order = [
-      "Create your sync code in Fitness AI",
-      "Download Health Auto Export",
-      "Automation 1 — Health Metrics",
-      "Automation 2 — Workouts"
+      "Install Health Auto Export",
+      "Set up Health Metrics",
+      "Set up Workouts",
+      "Come back to Fitness AI",
+      "Set up manually"
     ].map((text) => empty.indexOf(text));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(empty).toContain("Test connection");
+    expect(empty).toContain("Set up manually");
 
     const token = "f".repeat(64);
     const saved = renderHealthRelaySettings(db, integrations, true);
     expect(saved).not.toContain("Create my sync code</button>");
     expect(saved).toContain('data-action="hae-sync-code-toggle"');
     expect(saved).toContain('data-action="hae-sync-code-copy"');
-    expect(saved).toContain('data-action="hae-relay-test"');
+    expect(saved).toContain('data-action="hae-relay-sync"');
     expect(saved).toContain("I already have a sync code");
     expect(saved).not.toContain(token);
   });

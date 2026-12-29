@@ -8,6 +8,10 @@ import { getAppSetting, setAppSetting } from "./settingsStore.ts";
 
 export const DEFAULT_HAE_RELAY_URL = "https://fitness-ai-health-relay.militantsf.workers.dev";
 export const HAE_SYNC_INTERVAL_MS = 5 * 60 * 1000;
+
+/** Stored status while a saved sync code has not yet received any upload from Health Auto Export. */
+export const WAITING_FOR_DATA_STATUS =
+  "Waiting for data. Nothing has arrived from Health Auto Export yet.";
 const REQUEST_TIMEOUT_MS = 30_000;
 
 export type HaeSyncResult =
@@ -166,7 +170,7 @@ export async function testHealthAutoExportRelay(
       ok: true,
       message: body.updated_at
         ? "Connected. Your Apple Health data is ready to sync."
-        : "Connected. Waiting for the first upload from Health Auto Export. The first upload can take about a minute."
+        : WAITING_FOR_DATA_STATUS + " After you tap Run Now in Health Auto Export, it can take about a minute to arrive."
     };
   } catch (error) {
     return { ok: false, message: error instanceof Error && (error instanceof RelayError || /^(Enter |The relay URL|The sync service URL|The sync token)/.test(error.message))
@@ -231,7 +235,9 @@ async function runSync(db: FitnessDb, options: { force?: boolean; now?: Date }):
     await checkConfiguration(rawUrl, token);
 
     if (body.has_update === false) {
-      await setAppSetting(db, "hae_last_sync_status", "Up to date");
+      // "Up to date" is also returned when this code has never received an upload (updated_at null).
+      const received = typeof body.updated_at === "string" && !Number.isNaN(Date.parse(body.updated_at));
+      await setAppSetting(db, "hae_last_sync_status", received ? "Up to date" : WAITING_FOR_DATA_STATUS);
       return { status: "up_to_date" };
     }
 
@@ -493,7 +499,7 @@ export async function generateAndRegisterSyncToken(
     await setAppSetting(db, "hae_last_synced_at", null);
     await setAppSetting(db, "hae_last_checked_at", null);
   } catch {
-    return { ok: false, message: "Your sync code was created but could not be saved securely on this device. Tap Create my sync code again." };
+    return { ok: false, message: "Your sync code was created but could not be saved securely on this device. Tap the setup button again." };
   }
 
   const result = await testHealthAutoExportRelay(db, base, token);
@@ -507,7 +513,7 @@ export async function generateAndRegisterSyncToken(
   }
   return {
     ok: true,
-    message: "Your sync code is ready. Copy it into Health Auto Export using the steps below."
+    message: "Ready. Tap Set up Health Metrics, then Set up Workouts, to open Health Auto Export."
   };
 }
 
@@ -540,4 +546,19 @@ export async function clearHealthAutoExportRelay(db: FitnessDb): Promise<void> {
   await setAppSetting(db, "hae_last_synced_at", null);
   await setAppSetting(db, "hae_last_checked_at", null);
   await setAppSetting(db, "hae_last_sync_status", null);
+}
+
+/**
+ * Returns this phone's saved sync code, creating and registering one only when none is saved.
+ * An existing code is always reused so Health Auto Export keeps sending to the same place.
+ */
+export async function ensureSyncCode(
+  db: FitnessDb
+): Promise<{ ok: boolean; token: string | null; created: boolean; message: string }> {
+  const existing = await getSavedSyncCode(db);
+  if (existing) return { ok: true, token: existing, created: false, message: "" };
+  const result = await generateAndRegisterSyncToken(db);
+  const token = await getSavedSyncCode(db);
+  if (token) return { ok: true, token, created: true, message: result.message };
+  return { ok: false, token: null, created: false, message: result.message };
 }

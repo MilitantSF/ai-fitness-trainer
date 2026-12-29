@@ -1,4 +1,6 @@
 import { FitnessDb, reqPromise } from "../db/client.ts";
+import { advanceDataEpoch } from "../db/dataEpoch.ts";
+import { waitForHealthAutoExportImports } from "../data/healthAutoExport.ts";
 import { formatIsoWithOffset, formatTrainingDate } from "../db/dates.ts";
 import {
   ALL_STORE_NAMES,
@@ -237,6 +239,18 @@ export async function restoreFromBackupJson(
     data_json: currentJson,
     size_bytes: byteLength(currentJson)
   });
+
+  advanceDataEpoch(db);
+  await waitForHealthAutoExportImports(db);
+  advanceDataEpoch(db);
+  const previousRelay = await db.get("onboarding_responses", "__setting__:hae_relay_url");
+  const restoredRelay = ((payload.stores["onboarding_responses"] ?? []) as Array<{ question_key?: string; answer?: unknown }>)
+    .find((record) => record.question_key === "__setting__:hae_relay_url");
+
+  // A preserved device token must never be sent automatically to a different restored relay.
+  if (previousRelay?.answer !== restoredRelay?.answer) {
+    await db.delete("secrets", "hae_relay_token");
+  }
 
   // Step 3: replace all exportable stores in a single readwrite transaction; secrets untouched
   await db.runTransaction(EXPORTABLE_STORE_NAMES, "readwrite", async (tx) => {

@@ -14,6 +14,9 @@ import { renderHomeView } from "./ui/homeView.ts";
 import { renderOnboardingProgress, renderOnboardingView } from "./ui/onboardingView.ts";
 import { renderSettingsView } from "./ui/settingsView.ts";
 import { handleOuraOAuthCallback, syncOuraData } from "./data/oura.ts";
+import { syncHealthAutoExportFromRelay } from "./data/healthAutoExportSync.ts";
+import { loadIntegrationSettings } from "./data/settingsStore.ts";
+import { healthRelayUiState, renderHealthRelayStatus } from "./ui/healthRelayView.ts";
 import { formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
 import { initialLaunchTab } from "./ui/launchTab.ts";
 import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/profileInteractions.ts";
@@ -189,7 +192,90 @@ async function bootstrap(): Promise<void> {
   await render(root, state);
   // CL-02: fade out the launch splash once the first render is on screen.
   dismissLaunchSplash();
+
+  // Health relay sync never blocks app launch.
+  const backgroundHealthSync = () => {
+    if (!state.onboardingCompleted) return;
+    void (async () => {
+      try {
+        const result = await syncHealthAutoExportFromRelay(state.db);
+        if (!state.onboardingCompleted) return;
+        if (result.status === "unconfigured" || result.status === "throttled") return;
+
+        if (state.tab === "settings" && state.settingsSubmenu === "integrations") {
+          const status = root.querySelector<HTMLElement>("[data-hae-relay-status]");
+          const integrations = await loadIntegrationSettings(state.db);
+          if (status) status.innerHTML = renderHealthRelayStatus(state.db, integrations);
+        }
+
+        if (result.status !== "synced") return;
+        const { metrics_added, workouts_added } = result.imported.summary;
+        if (metrics_added + workouts_added === 0) return;
+
+        const notifications = state.notifications ?? [];
+        state.notifications = [
+          {
+            id: Math.max(0, ...notifications.map((n) => n.id)) + 1,
+            level: "ok",
+            text: `Apple Health updated: ${metrics_added} new metrics and ${workouts_added} new workouts.`,
+            read: false
+          },
+          ...notifications
+        ];
+
+        const active = document.activeElement;
+        const editing = Boolean(active && root.contains(active) && active.matches("input, textarea, select"));
+        if (editing || state.notificationsOpen) return;
+
+        if (state.tab === "home") {
+          if (state.weekOpen || state.homeSheet || state.dayOverrideFormOpen) return;
+        } else if (state.tab === "settings" && state.settingsSubmenu === "integrations") {
+          if (healthRelayUiState(state.db).busy || state.humeEditorOpen) return;
+          const integrations = await loadIntegrationSettings(state.db);
+          const url = root.querySelector<HTMLInputElement>("#hae-relay-url");
+          if (url && url.value !== (integrations.hae_relay_url ?? "")) return;
+          if (Array.from(root.querySelectorAll<HTMLInputElement>("main input")).some((input) =>
+            input.id !== "hae-relay-url" && input.type !== "file" && input.value !== input.defaultValue
+          )) return;
+          if (state.tab !== "settings" || state.settingsSubmenu !== "integrations") return;
+        } else {
+          return;
+        }
+
+        const openDetails = Array.from(root.querySelectorAll<HTMLDetailsElement>("main details")).map((d) => d.open);
+        const y = window.scrollY;
+        await render(root, state);
+        root.querySelectorAll<HTMLDetailsElement>("main details").forEach((d, i) => {
+          if (openDetails[i]) d.open = true;
+        });
+        window.scrollTo(0, y);
+      } catch {
+        // Background sync failures must never interrupt the app.
+      }
+    })();
+  };
+
+  healthSyncCallbacks.set(state, () => {
+    if (state.onboardingCompleted) {
+      healthSyncCallbacks.delete(state);
+      backgroundHealthSync();
+    }
+  });
+  if (state.onboardingCompleted) {
+    healthSyncCallbacks.delete(state);
+    backgroundHealthSync();
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") backgroundHealthSync();
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) backgroundHealthSync();
+  });
+  window.addEventListener("online", backgroundHealthSync);
 }
+
+// Holds the initial sync until the user finishes onboarding.
+const healthSyncCallbacks = new WeakMap<AppState, () => void>();
 
 async function refreshParameters(state: AppState): Promise<void> {
   const profiles = await state.db.getAll("profile");
@@ -441,6 +527,7 @@ function wireEvents(root: HTMLDivElement, state: AppState): void {
   wireHomePlanHandlers(ctx);
   wireScheduleHandlers(ctx);
   wireHomeTailHandlers(ctx);
+  healthSyncCallbacks.get(state)?.();
 }
 
 void bootstrap();

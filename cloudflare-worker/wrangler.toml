@@ -1,0 +1,10 @@
+name = "fitness-ai-health-relay"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# Without an id, current Wrangler versions create the namespace on first deploy.
+[[kv_namespaces]]
+binding = "HEALTH_SYNC_KV"
+
+[vars]
+ALLOWED_ORIGIN = "https://militantsf.github.io"

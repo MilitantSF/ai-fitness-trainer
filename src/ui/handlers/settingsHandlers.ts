@@ -19,6 +19,7 @@ import { formatShortDate, parseLayout } from "../profileForm.ts";
 import type { AppState } from "../state.ts";
 import { createWheelState } from "../workoutWheel.ts";
 import type { HandlerContext } from "./context.ts";
+import { wireHealthRelayHandlers } from "./healthRelayHandlers.ts";
 
 export function wireSettingsHandlers(ctx: HandlerContext): void {
   const { root, state, render } = ctx;
@@ -333,6 +334,7 @@ export function wireSettingsHandlers(ctx: HandlerContext): void {
 
 export function wireSettingsIntegrationHandlers(ctx: HandlerContext): void {
   const { root, state, render } = ctx;
+  wireHealthRelayHandlers(ctx);
   // Phase 3: Test xAI Connection (one-tap switch from fixture -> live mode)
   root.querySelectorAll<HTMLButtonElement>('[data-action="test-xai-connection"]').forEach((btn) => {
     btn.addEventListener("click", async () => {

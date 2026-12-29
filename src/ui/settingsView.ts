@@ -16,6 +16,7 @@ import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { getDataQualityStatus } from "../data/trends.ts";
 import { getLatestHumeEntry } from "../data/hume.ts";
 import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
+import { renderHealthRelaySettings } from "./healthRelayView.ts";
 import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
 import { overflowMenu, statusChip } from "./components.ts";
 import { icon, iconBadge, type IconName } from "./icons.ts";
@@ -78,7 +79,8 @@ function renderSettingsMenu(entries: SettingsMenuEntry[]): string {
 const SECRET_LABELS: Record<(typeof SECRET_NAMES)[number], string> = {
   xai_api_key: "xAI Key",
   oura_access_token: "Oura Access Key",
-  oura_refresh_token: "Oura Renewal Key"
+  oura_refresh_token: "Oura Renewal Key",
+  hae_relay_token: "Health Auto Export Relay Token"
 };
 
 export async function renderSettingsView(state: AppState): Promise<string> {
@@ -401,9 +403,9 @@ export async function renderSettingsView(state: AppState): Promise<string> {
     <div class="card">
       <div class="card-head">
         <h2>Apple Health</h2>
-        ${connectionChip("apple-health", integrations.hae_last_import !== null)}
+        ${connectionChip("apple-health", integrations.hae_last_import !== null || Boolean(integrations.hae_relay_url && secretSet.has("hae_relay_token")))}
       </div>
-      <p>Import Health Auto Export JSON files to sync weight, sleep, HRV, resting HR, and workouts.</p>
+      <p>Sync weight, sleep, HRV, resting HR, and workouts from Health Auto Export automatically, or import a JSON file.</p>
       <dl class="kv-grid" style="margin-top:8px">
         <dt>Last Import</dt>
         <dd>${integrations.hae_last_import ? escapeHtml(integrations.hae_last_import.imported_at.slice(0, 16).replace("T", " ")) : "Never"}</dd>
@@ -413,9 +415,10 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <dd>${
           integrations.hae_last_import
             ? `${integrations.hae_last_import.metrics_added} metrics, ${integrations.hae_last_import.workouts_added} workouts (${integrations.hae_last_import.metrics_skipped + integrations.hae_last_import.workouts_skipped} dupes skipped)`
-            : "No file imported yet"
+            : "No health data imported yet"
         }</dd>
       </dl>
+      ${renderHealthRelaySettings(state.db, integrations, secretSet.has("hae_relay_token"))}
       <div class="btn-row" style="margin-top:10px">
         <label class="btn small primary" for="settings-hae-file-input">Import Health Auto Export JSON…</label>
         <input id="settings-hae-file-input" class="hidden-file" type="file" accept="application/json,.json" data-hae-input="1" />

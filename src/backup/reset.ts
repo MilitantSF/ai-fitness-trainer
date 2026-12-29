@@ -1,4 +1,6 @@
 import { FitnessDb } from "../db/client.ts";
+import { advanceDataEpoch } from "../db/dataEpoch.ts";
+import { waitForHealthAutoExportImports } from "../data/healthAutoExport.ts";
 import { ALL_STORE_NAMES } from "../db/schema.ts";
 import { seedParametersAndProfile } from "../parameters/engine.ts";
 
@@ -15,6 +17,9 @@ export async function resetAllAppData(
   db: FitnessDb,
   now: Date = new Date()
 ): Promise<{ clearedStores: number }> {
+  advanceDataEpoch(db);
+  await waitForHealthAutoExportImports(db);
+  advanceDataEpoch(db);
   await db.runTransaction(ALL_STORE_NAMES, "readwrite", async (tx) => {
     for (const storeName of ALL_STORE_NAMES) {
       tx.objectStore(storeName).clear();

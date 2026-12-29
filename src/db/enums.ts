@@ -200,7 +200,8 @@ export type BackupSnapshotKind = (typeof BACKUP_SNAPSHOT_KINDS)[number];
 export const SECRET_NAMES = [
   "xai_api_key",
   "oura_access_token",
-  "oura_refresh_token"
+  "oura_refresh_token",
+  "hae_relay_token"
 ] as const;
 export type SecretName = (typeof SECRET_NAMES)[number];
 

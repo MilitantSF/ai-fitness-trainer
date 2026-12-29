@@ -196,3 +196,71 @@
   margin-top: 30px;
   border-color: var(--danger-line);
 }
+
+.hae-relay {
+  margin: 14px 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+}
+
+.hae-relay h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.hae-relay form > label {
+  display: block;
+  margin: 10px 0 4px;
+  font-size: 0.86rem;
+}
+
+.hae-relay input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.hae-relay .btn-row {
+  margin-top: 10px;
+}
+
+.hae-relay-status {
+  margin: 10px 0;
+  font-size: 0.84rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.hae-relay summary {
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.hae-relay details {
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+
+.hae-relay-setup {
+  display: grid;
+  gap: 4px;
+}
+
+.hae-relay-setup dt {
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.hae-relay-setup dd {
+  margin: 0;
+}
+
+.hae-relay a {
+  color: var(--accent, #5ccfff);
+}
+
+.hae-relay .hae-relay-status {
+  margin-top: 14px;
+}

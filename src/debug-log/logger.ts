@@ -19,7 +19,7 @@ export interface DebugLogWriteInput {
 const REDACTION_PATTERNS: readonly RegExp[] = [
   /(Authorization\s*[:=]\s*)(?:Bearer\s+)?[^\s",;}\]]+/gi,
   /(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi,
-  /(["']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|x-api-key)["']?\s*[:=]\s*["']?)[^\s"',;}\]]+/gi,
+  /(["']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|x-api-key|sync[_-]?token|hae[_-]?relay[_-]?token)["']?\s*[:=]\s*["']?)[^\s"',;}\]]+/gi,
   /\bxai-[A-Za-z0-9_-]{8,}\b/g,
   /\bsk-[A-Za-z0-9_-]{12,}\b/g
 ];

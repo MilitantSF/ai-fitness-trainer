@@ -1,4 +1,5 @@
 import { FitnessDb } from "../db/client.ts";
+import { getDataEpoch } from "../db/dataEpoch.ts";
 import { formatIsoWithOffset, toLocalIsoDate } from "../db/dates.ts";
 import type { BodyMetricRecord, HealthKitMetricRecord, HealthKitWorkoutRecord } from "../db/schema.ts";
 import { setAppSetting, type HaeLastImportSummary } from "./settingsStore.ts";
@@ -150,7 +151,37 @@ function extractNumeric(entry: RawHaeMetricEntry): number | null {
   return null;
 }
 
-export async function importHealthAutoExportJson(
+const importQueues = new WeakMap<FitnessDb, Promise<unknown>>();
+
+/** Serialize manual and automatic imports so concurrent imports cannot create duplicates. */
+export function importHealthAutoExportJson(
+  db: FitnessDb,
+  rawJson: string,
+  filename = "health-auto-export.json",
+  now: Date = new Date()
+): Promise<HaeImportResult> {
+  const epoch = getDataEpoch(db);
+  const previous = importQueues.get(db) ?? Promise.resolve();
+  const task = previous.catch(() => undefined).then(() => {
+    if (getDataEpoch(db) !== epoch) throw new Error("App data changed before the health import completed.");
+    return importHealthAutoExportJsonNow(db, rawJson, filename, now);
+  });
+  importQueues.set(db, task);
+  void task.finally(() => {
+    if (importQueues.get(db) === task) importQueues.delete(db);
+  }).catch(() => undefined);
+  return task;
+}
+
+export async function waitForHealthAutoExportImports(db: FitnessDb): Promise<void> {
+  try {
+    await importQueues.get(db);
+  } catch {
+    // A failed import does not prevent resetting or restoring data.
+  }
+}
+
+async function importHealthAutoExportJsonNow(
   db: FitnessDb,
   rawJson: string,
   filename = "health-auto-export.json",

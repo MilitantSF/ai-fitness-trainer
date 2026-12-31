@@ -233,16 +233,16 @@ const BODY_OUTLINE =
 const BODY_REGIONS: Record<HumeSegment, string> = {
   "Right Arm": "M0 0 L84 0 L84 71 Q72 84 70.5 108 Q69 150 68 206 L0 206 Z",
   "Left Arm": "M116 0 L200 0 L200 206 L132 206 Q131 150 129.5 108 Q128 84 116 71 Z",
-  Torso: "M84 0 L116 0 L116 71 Q128 84 129.5 108 Q131 150 132 206 L132 223 L68 223 L68 206 Q69 150 70.5 108 Q72 84 84 71 Z",
-  "Right Leg": "M0 219 L100 219 L100 400 L0 400 Z",
-  "Left Leg": "M100 219 L200 219 L200 400 L100 400 Z"
+  Torso: "M84 0 L116 0 L116 71 Q128 84 129.5 108 Q131 150 132 206 L132 222 L68 222 L68 206 Q69 150 70.5 108 Q72 84 84 71 Z",
+  "Right Leg": "M0 220 L100 220 L100 400 L0 400 Z",
+  "Left Leg": "M100 220 L200 220 L200 400 L100 400 Z"
 };
 
 /** Where each leader line meets the silhouette, and which side its card sits on. */
-const BODY_ANCHORS: Record<HumeSegment, { x: number; y: number; side: "left" | "right" | "top" }> = {
-  "Right Arm": { x: 50, y: 140, side: "left" },
-  "Left Arm": { x: 150, y: 140, side: "right" },
-  Torso: { x: 100, y: 30, side: "top" },
+export const BODY_ANCHORS: Record<HumeSegment, { x: number; y: number; side: "left" | "right" | "top" }> = {
+  "Right Arm": { x: 55, y: 112, side: "left" },
+  "Left Arm": { x: 155, y: 112, side: "right" },
+  Torso: { x: 105, y: 120, side: "top" },
   "Right Leg": { x: 86, y: 300, side: "left" },
   "Left Leg": { x: 114, y: 300, side: "right" }
 };
@@ -303,16 +303,61 @@ export function nextBodyCompRating(phase: BodyCompFlowPhase, current: string): s
   return list[(i + 1) % list.length]!;
 }
 
-function renderBodySilhouette(flow: BodyCompFlowState, phase: BodyCompFlowPhase): string {
+const BODY_TINTS = ["empty", "filled", "focus"] as const;
+type BodyTint = (typeof BODY_TINTS)[number];
+
+function bodyTints(flow: BodyCompFlowState, phase: BodyCompFlowPhase): Record<HumeSegment, BodyTint> {
   const values = phase === "lean" ? flow.lean : flow.fat;
-  const clips = HUME_SEGMENTS.map(
-    (seg, i) => '<clipPath id="body-region-' + i + '"><path d="' + BODY_REGIONS[seg] + '"/></clipPath>'
+  return Object.fromEntries(
+    HUME_SEGMENTS.map((seg) => [seg, isBodyCompSegmentValid(phase, seg, values[seg] ?? "") ? "filled" : "empty"])
+  ) as Record<HumeSegment, BodyTint>;
+}
+
+/** Paint each highlight state as one union, so equally tinted segments form one continuous shape. */
+export function syncBodySilhouette(root: HTMLElement): void {
+  const figure = root.querySelector<SVGSVGElement>(".body-figure");
+  if (!figure) return;
+  for (const tint of BODY_TINTS) {
+    const segments = HUME_SEGMENTS.filter((seg) => {
+      const region = figure.querySelector('.body-region[data-segment="' + seg + '"]');
+      const current: BodyTint = region?.classList.contains("is-focus")
+        ? "focus"
+        : region?.classList.contains("is-filled")
+          ? "filled"
+          : "empty";
+      return current === tint;
+    });
+    const clip = figure.querySelector('#body-tint-' + tint);
+    const paint = figure.querySelector('[data-body-tint="' + tint + '"]');
+    if (!clip || !paint) continue;
+    clip.replaceChildren(...segments.map((seg) => {
+      const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      p.setAttribute("d", BODY_REGIONS[seg]);
+      return p;
+    }));
+    if (segments.length === 0 || segments.length === HUME_SEGMENTS.length) paint.removeAttribute("clip-path");
+    else paint.setAttribute("clip-path", "url(#body-tint-" + tint + ")");
+    if (segments.length === 0) paint.setAttribute("display", "none");
+    else paint.removeAttribute("display");
+  }
+}
+
+function renderBodySilhouette(flow: BodyCompFlowState, phase: BodyCompFlowPhase): string {
+  const tints = bodyTints(flow, phase);
+  const clips = BODY_TINTS.map(
+    (tint) => '<clipPath id="body-tint-' + tint + '">' +
+      HUME_SEGMENTS.filter((seg) => tints[seg] === tint).map((seg) => '<path d="' + BODY_REGIONS[seg] + '"/>').join("") +
+      "</clipPath>"
   ).join("");
-  const regions = HUME_SEGMENTS.map((seg, i) => {
-    const filled = isBodyCompSegmentValid(phase, seg, values[seg] ?? "") ? " is-filled" : "";
-    return (
-      '<path class="body-region' + filled + '" data-segment="' + seg + '" clip-path="url(#body-region-' + i + ')" d="' + BODY_OUTLINE + '"/>'
-    );
+  const regions = HUME_SEGMENTS.map((seg) => {
+    const filled = tints[seg] === "filled" ? " is-filled" : "";
+    return '<path class="body-region' + filled + '" data-segment="' + seg + '" display="none" d="' + BODY_OUTLINE + '"/>';
+  }).join("");
+  const paints = BODY_TINTS.map((tint) => {
+    const count = HUME_SEGMENTS.filter((seg) => tints[seg] === tint).length;
+    const attrs =
+      count === 0 ? ' display="none"' : count === HUME_SEGMENTS.length ? "" : ' clip-path="url(#body-tint-' + tint + ')"';
+    return '<path class="body-tint tint-' + tint + '" data-body-tint="' + tint + '"' + attrs + ' d="' + BODY_OUTLINE + '"/>';
   }).join("");
   return (
     '<svg class="body-figure" width="200" height="392" viewBox="0 0 200 392" role="img" aria-label="Body map, ' +
@@ -324,9 +369,8 @@ function renderBodySilhouette(flow: BodyCompFlowState, phase: BodyCompFlowPhase)
     "</defs>" +
     '<path class="body-base" d="' + BODY_OUTLINE + '" fill="url(#body-glass)"/>' +
     regions +
+    paints +
     '<path class="body-outline" d="' + BODY_OUTLINE + '"/>' +
-    '<text class="body-side" x="22" y="62">R</text>' +
-    '<text class="body-side" x="178" y="62">L</text>' +
     "</svg>"
   );
 }

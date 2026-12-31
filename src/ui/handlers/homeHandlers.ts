@@ -11,20 +11,13 @@ import { assembleFallbackMenu } from "../../plans/fallback.ts";
 import { syncCachedFixtureSkeletonsToProfile } from "../../plans/fixtures.ts";
 import { applyFixtureStretchingSession } from "../../plans/stretching.ts";
 import type { WorkoutPlanPayload } from "../../plans/types.ts";
-import { bodyCompFlowPhase, bodyCompFlowToInput, createBodyCompFlowState, isBodyCompSegmentValid, nextBodyCompRating, parseHumeFormData, validateBodyCompFlowPhase } from "../humeView.ts";
+import { BODY_ANCHORS, bodyCompFlowPhase, bodyCompFlowToInput, createBodyCompFlowState, isBodyCompSegmentValid, nextBodyCompRating, parseHumeFormData, syncBodySilhouette, validateBodyCompFlowPhase } from "../humeView.ts";
 
 import { widgetState } from "../homeView.ts";
 import { formatFriendlyDate, type HomeWidget } from "../state.ts";
 import { resizeWidgets } from "../widgetMotion.ts";
 import type { HandlerContext } from "./context.ts";
 
-const BODY_FLOW_ANCHORS: Record<HumeSegment, { x: number; y: number; side: "left" | "right" | "top" }> = {
-  "Right Arm": { x: 50, y: 140, side: "left" },
-  "Left Arm": { x: 150, y: 140, side: "right" },
-  Torso: { x: 100, y: 30, side: "top" },
-  "Right Leg": { x: 86, y: 300, side: "left" },
-  "Left Leg": { x: 114, y: 300, side: "right" }
-};
 const RATING_LABELS: Record<string, string> = { "Very Low": "V. Low", Low: "Low", Standard: "Std", High: "High", "Very High": "V. High" };
 
 
@@ -257,6 +250,7 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
       overlay.querySelector('.body-region[data-segment="' + seg + '"]')?.classList.toggle("is-filled", ok);
       void values;
     });
+    syncBodySilhouette(overlay);
     const primary = overlay.querySelector<HTMLButtonElement>("[data-flow-primary]");
     if (primary) primary.disabled = validateBodyCompFlowPhase(flow, phase) !== null;
   };
@@ -282,14 +276,22 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
       const dot = g.querySelector("circle")!;
       if (!card) return;
       const cb = card.getBoundingClientRect();
-      const anchor = BODY_FLOW_ANCHORS[seg];
+      const anchor = BODY_ANCHORS[seg];
       const ax = originX - sb.left + anchor.x * scale;
       const ay = originY - sb.top + anchor.y * scale;
       let d: string;
       if (anchor.side === "top") {
+        // Route around the head and down beside the neck into the chest.
         const sx = cb.left - sb.left + cb.width / 2;
         const sy = cb.bottom - sb.top;
-        d = "M" + sx + " " + sy + " L" + ax + " " + ay;
+        const x = (n: number) => originX - sb.left + n * scale;
+        const y = (n: number) => originY - sb.top + n * scale;
+        const sideX = x(134);
+        const turnY = Math.max(sy + 6, Math.min(sy + 28, y(-6)));
+        d = "M" + sx + " " + sy +
+          " L" + sideX + " " + turnY +
+          " L" + sideX + " " + y(69) +
+          " L" + ax + " " + ay;
       } else {
         const sx = (anchor.side === "left" ? cb.right : cb.left) - sb.left;
         const sy = cb.top - sb.top + cb.height / 2;
@@ -332,7 +334,15 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
         overlay?.querySelectorAll(".is-focus").forEach((el) => el.classList.remove("is-focus"));
         overlay?.querySelector('[data-seg-card="' + inp.dataset.segment + '"]')?.classList.add("is-focus");
         overlay?.querySelector('.body-region[data-segment="' + inp.dataset.segment + '"]')?.classList.add("is-focus");
+        if (overlay) syncBodySilhouette(overlay);
         window.setTimeout(() => inp.scrollIntoView({ block: "center", behavior: "smooth" }), 250);
+      });
+      inp.addEventListener("blur", () => {
+        const overlay = flowOverlay();
+        if (!overlay) return;
+        overlay.querySelector('[data-seg-card="' + inp.dataset.segment + '"]')?.classList.remove("is-focus");
+        overlay.querySelector('.body-region[data-segment="' + inp.dataset.segment + '"]')?.classList.remove("is-focus");
+        syncBodySilhouette(overlay);
       });
       inp.addEventListener("keydown", (ev) => {
         if (ev.key !== "Enter") return;

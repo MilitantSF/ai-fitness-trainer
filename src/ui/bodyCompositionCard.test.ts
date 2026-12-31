@@ -192,6 +192,10 @@ describe("Home Body Composition card, body-map flow, target weight, and weekly p
     const leanFilled = renderBodyCompFlow(flow);
     expect(leanFilled).toMatch(/data-flow-primary>Continue/);
     expect(leanFilled.match(/body-region is-filled/g)).toHaveLength(5);
+    // Equally highlighted segments are painted as one continuous silhouette.
+    expect(leanFilled).toMatch(/<path class="body-tint tint-filled" data-body-tint="filled" d=/);
+    expect(leanEmpty).toMatch(/<path class="body-tint tint-empty" data-body-tint="empty" d=/);
+    expect(leanFilled).not.toContain('class="body-side"');
 
     flow.step = 1;
     const fatEmpty = renderBodyCompFlow(flow);

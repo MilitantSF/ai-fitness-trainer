@@ -334,16 +334,19 @@ html.sheet-open {
   fill: url(#body-glass);
 }
 
-.body-region {
+.body-region,
+.body-tint {
   fill: var(--flow-tone);
   fill-opacity: 0.06;
 }
 
-.body-region.is-filled {
+.body-region.is-filled,
+.body-tint.tint-filled {
   fill-opacity: 0.3;
 }
 
-.body-region.is-focus {
+.body-region.is-focus,
+.body-tint.tint-focus {
   fill-opacity: 0.48;
 }
 
@@ -352,13 +355,6 @@ html.sheet-open {
   stroke: rgb(226 236 250 / 0.55);
   stroke-width: 1.4;
   stroke-linejoin: round;
-}
-
-.body-side {
-  fill: rgb(226 236 250 / 0.45);
-  font-size: 13px;
-  font-weight: 700;
-  text-anchor: middle;
 }
 
 .seg-card {

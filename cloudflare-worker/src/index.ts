@@ -294,6 +294,109 @@ function extract(payload: JsonObject): { metrics: unknown[]; workouts: unknown[]
   return validatePayload(payload);
 }
 
+function workoutSyncIdentifier(workout: JsonObject): string | undefined {
+  const metadata = isObject(workout.metadata) ? workout.metadata : null;
+  if (!metadata) return undefined;
+  for (const value of [metadata.HKMetadataKeySyncIdentifier, metadata.HKExternalUUID]) {
+    if (typeof value === "string" && value.trim() !== "") return value;
+  }
+  return undefined;
+}
+
+function workoutSyncVersion(workout: JsonObject): number | undefined {
+  const value = isObject(workout.metadata) ? workout.metadata.HKMetadataKeySyncVersion : undefined;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const n = Number(value);
+    if (Number.isFinite(n)) return n;
+  }
+  return undefined;
+}
+
+function workoutFallbackKey(workout: JsonObject): string {
+  const duration =
+    typeof workout.duration === "number" && Number.isFinite(workout.duration) && workout.duration > 0
+      ? Math.round(workout.duration)
+      : Math.max(
+          0,
+          Math.round((parseHealthDate(workout.end ?? workout.start) - parseHealthDate(workout.start)) / 1000)
+        );
+  return JSON.stringify(["fallback", workout.name ?? workout.type ?? "Workout", workout.start, duration]);
+}
+
+/**
+ * Keep one version of an identified workout. Remember earlier descriptions so the
+ * phone can also remove records imported before it stored workout identifiers.
+ */
+function combineIdentifiedWorkouts(existing: JsonObject, incoming: JsonObject): JsonObject {
+  const existingVersion = workoutSyncVersion(existing);
+  const incomingVersion = workoutSyncVersion(incoming);
+  const useExisting =
+    existingVersion !== undefined && incomingVersion !== undefined && incomingVersion < existingVersion;
+  const winner = useExisting ? existing : incoming;
+  const winnerKey = typeof winner.start === "string" ? workoutFallbackKey(winner) : null;
+
+  const previous = new Map<string, JsonObject>();
+  const remember = (candidate: unknown) => {
+    if (!isObject(candidate) || typeof candidate.start !== "string") return;
+    const key = workoutFallbackKey(candidate);
+    if (key === winnerKey || previous.has(key)) return;
+    previous.set(key, {
+      name: candidate.name ?? candidate.type ?? "Workout",
+      start: candidate.start,
+      end: candidate.end ?? candidate.start,
+      ...(typeof candidate.duration === "number" ? { duration: candidate.duration } : {})
+    });
+  };
+  for (const workout of [existing, incoming]) {
+    if (Array.isArray(workout.fitness_ai_previous_workouts)) {
+      for (const item of workout.fitness_ai_previous_workouts) remember(item);
+    }
+    remember(workout);
+  }
+
+  if (previous.size === 0) {
+    if ("fitness_ai_previous_workouts" in winner) {
+      const { fitness_ai_previous_workouts: _removed, ...rest } = winner;
+      return rest;
+    }
+    return winner;
+  }
+  return { ...winner, fitness_ai_previous_workouts: Array.from(previous.values()) };
+}
+
+function mergeWorkouts(
+  previous: unknown[],
+  incoming: unknown[],
+  cutoff: number
+): unknown[] {
+  const workouts = new Map<string, unknown>();
+  const addWorkouts = (list: unknown[], isNew: boolean) => {
+    for (const workout of list) {
+      if (!isNew && isObject(workout)) {
+        const ms = parseHealthDate(workout.end ?? workout.start);
+        if (!Number.isNaN(ms) && ms < cutoff) continue;
+      }
+      const identifier = isObject(workout) ? workoutSyncIdentifier(workout) : undefined;
+      const key =
+        identifier !== undefined
+          ? JSON.stringify(["id", identifier])
+          : isObject(workout) && typeof workout.start === "string"
+            ? workoutFallbackKey(workout)
+            : JSON.stringify(workout);
+      const existing = workouts.get(key);
+      if (identifier !== undefined && isObject(existing) && isObject(workout)) {
+        workouts.set(key, combineIdentifiedWorkouts(existing, workout));
+      } else {
+        workouts.set(key, workout);
+      }
+    }
+  };
+  addWorkouts(previous, false);
+  addWorkouts(incoming, true);
+  return Array.from(workouts.values());
+}
+
 /**
  * Health Auto Export sends metrics and workouts from separate automations and can
  * split an export into batches. Keep recent uploads together so none are lost
@@ -345,22 +448,11 @@ function mergeExports(
   if (!(previousAge > RETENTION_MS)) addMetrics(old.metrics, false);
   addMetrics(incoming.metrics, true);
 
-  const workouts = new Map<string, unknown>();
-  const addWorkouts = (list: unknown[], isNew: boolean) => {
-    for (const workout of list) {
-      if (!isNew && isObject(workout)) {
-        const ms = parseHealthDate(workout.end ?? workout.start);
-        if (!Number.isNaN(ms) && ms < cutoff) continue;
-      }
-      const key =
-        isObject(workout) && typeof workout.start === "string"
-          ? JSON.stringify([workout.name ?? workout.type ?? "Workout", workout.start, workout.end ?? workout.start])
-          : JSON.stringify(workout);
-      workouts.set(key, workout);
-    }
-  };
-  if (!(previousAge > RETENTION_MS)) addWorkouts(old.workouts, false);
-  addWorkouts(incoming.workouts, true);
+  const workouts = mergeWorkouts(
+    !(previousAge > RETENTION_MS) ? old.workouts : [],
+    incoming.workouts,
+    cutoff
+  );
 
   const metrics: unknown[] = [];
   for (const group of groups.values()) {
@@ -369,7 +461,7 @@ function mergeExports(
     }
   }
   metrics.push(...otherMetrics);
-  return { data: { metrics, workouts: Array.from(workouts.values()) } };
+  return { data: { metrics, workouts } };
 }
 
 async function readLatest(env: Env, keys: UserKeys): Promise<StoredExport | null> {
@@ -407,10 +499,23 @@ async function storeExport(request: Request, env: Env, keys: UserKeys): Promise<
 
     const updatedAt = nextTimestamp(previous?.updated_at);
     let payload = incoming.payload;
+    let merged = false;
     if (previous) {
       const prior = extract(previous.payload);
       if (prior.metrics.length > 0 || prior.workouts.length > 0) {
         payload = mergeExports(previous.payload, previous.updated_at, incoming, Date.now());
+        merged = true;
+      }
+    }
+    if (!merged) {
+      const unique = mergeWorkouts([], incoming.workouts, Date.now() - RETENTION_MS);
+      if (unique.length !== incoming.workouts.length) {
+        const data = payload.data;
+        if (isObject(data) && data.workouts !== undefined && data.workouts !== null) {
+          payload = { ...payload, data: { ...data, workouts: unique } };
+        } else {
+          payload = { ...payload, workouts: unique };
+        }
       }
     }
 

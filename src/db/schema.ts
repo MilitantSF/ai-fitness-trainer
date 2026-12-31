@@ -468,6 +468,9 @@ export interface HealthKitWorkoutRecord {
   energy: number | null;
   avg_hr: number | null;
   max_hr: number | null;
+  /** HKMetadataKeySyncIdentifier, or HKExternalUUID when the sync identifier is absent. */
+  sync_identifier?: string;
+  sync_version?: number;
 }
 
 export interface BodyMetricRecord {

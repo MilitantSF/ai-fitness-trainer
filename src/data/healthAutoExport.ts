@@ -35,6 +35,8 @@ interface RawHaeWorkout {
   start?: string;
   end?: string;
   duration?: number;
+  metadata?: unknown;
+  fitness_ai_previous_workouts?: unknown;
   activeEnergyBurned?: { qty?: number; units?: string } | number;
   avgHeartRate?: { qty?: number } | number;
   maxHeartRate?: { qty?: number } | number;
@@ -151,6 +153,75 @@ function extractNumeric(entry: RawHaeMetricEntry): number | null {
   return null;
 }
 
+interface WorkoutDescription {
+  name?: unknown;
+  type?: unknown;
+  start?: unknown;
+  end?: unknown;
+  duration?: unknown;
+}
+
+function objectOrNull(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function workoutSyncIdentifier(metadata: unknown): string | undefined {
+  const m = objectOrNull(metadata);
+  if (!m) return undefined;
+  for (const value of [m.HKMetadataKeySyncIdentifier, m.HKExternalUUID]) {
+    if (typeof value === "string" && value.trim() !== "") return value;
+  }
+  return undefined;
+}
+
+function workoutSyncVersion(metadata: unknown): number | undefined {
+  const value = objectOrNull(metadata)?.HKMetadataKeySyncVersion;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const n = Number(value);
+    if (Number.isFinite(n)) return n;
+  }
+  return undefined;
+}
+
+/** Higher sync version wins; missing or tied versions favor the later arrival. */
+function laterWorkoutWins(existing: number | undefined, incoming: number | undefined): boolean {
+  return !(existing !== undefined && incoming !== undefined && incoming < existing);
+}
+
+function workoutDuration(w: WorkoutDescription, startIso: string, endIso: string): number {
+  // Duration in seconds (HAE exports seconds by default; if <= 0 compute from start/end)
+  return typeof w.duration === "number" && Number.isFinite(w.duration) && w.duration > 0
+    ? Math.round(w.duration)
+    : Math.max(0, Math.round((Date.parse(endIso) - Date.parse(startIso)) / 1000));
+}
+
+function workoutFallbackKey(w: { type: string; start: string; duration: number }): string {
+  return JSON.stringify([w.type, w.start, w.duration]);
+}
+
+/** Keys of earlier versions collapsed by the relay, used only to replace records saved before IDs were stored. */
+function previousWorkoutKeys(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const keys: string[] = [];
+  for (const item of value) {
+    const previous = objectOrNull(item);
+    if (!previous || typeof previous.start !== "string") continue;
+    const start = normalizeTimestamp(previous.start);
+    const end = typeof previous.end === "string" ? normalizeTimestamp(previous.end) : start;
+    if (!start || !end) continue;
+    const type = String(previous.name ?? previous.type ?? "Workout").trim() || "Workout";
+    keys.push(workoutFallbackKey({
+      type,
+      start: start.iso,
+      duration: workoutDuration(previous, start.iso, end.iso)
+    }));
+  }
+  return keys;
+}
+
 const importQueues = new WeakMap<FitnessDb, Promise<unknown>>();
 
 /** Serialize manual and automatic imports so concurrent imports cannot create duplicates. */
@@ -218,9 +289,44 @@ async function importHealthAutoExportJsonNow(
   );
 
   const existingWorkouts = await db.getAll("healthkit_workouts");
-  const workoutDedupeSet = new Set(
-    existingWorkouts.map((w) => `${w.type}|${w.start}|${w.end}`)
-  );
+  const storedWorkouts = new Map<number, HealthKitWorkoutRecord>();
+  for (const workout of existingWorkouts) {
+    if (workout.id !== undefined) storedWorkouts.set(workout.id, workout);
+  }
+
+  const collapseWorkoutMatches = async (
+    matches: HealthKitWorkoutRecord[],
+    winner: HealthKitWorkoutRecord,
+    changed: boolean
+  ): Promise<void> => {
+    const primaryId = matches[0]!.id!;
+    if (changed || matches.length > 1) {
+      const saved = { ...winner, id: primaryId };
+      await db.put("healthkit_workouts", saved);
+      storedWorkouts.set(primaryId, saved);
+      for (const extra of matches.slice(1)) {
+        await db.delete("healthkit_workouts", extra.id!);
+        storedWorkouts.delete(extra.id!);
+      }
+    }
+  };
+
+  // Collapse any duplicates already stored with the same source identifier.
+  const identifiedWorkouts = new Map<string, HealthKitWorkoutRecord[]>();
+  for (const workout of storedWorkouts.values()) {
+    if (!workout.sync_identifier) continue;
+    const group = identifiedWorkouts.get(workout.sync_identifier);
+    if (group) group.push(workout);
+    else identifiedWorkouts.set(workout.sync_identifier, [workout]);
+  }
+  for (const group of identifiedWorkouts.values()) {
+    if (group.length < 2) continue;
+    let winner = group[0]!;
+    for (const candidate of group.slice(1)) {
+      if (laterWorkoutWins(winner.sync_version, candidate.sync_version)) winner = candidate;
+    }
+    await collapseWorkoutMatches(group, winner, true);
+  }
 
   const existingBody = await db.getAll("body_metrics");
   const bodyByTimestamp = new Map<string, BodyMetricRecord>();
@@ -317,24 +423,13 @@ async function importHealthAutoExportJsonNow(
     if (!startTs || !endTs) continue;
 
     const workoutType = String(w.name ?? w.type ?? "Workout").trim() || "Workout";
-    const dedupeKey = `${workoutType}|${startTs.iso}|${endTs.iso}`;
-
     const ms = Date.parse(endTs.iso);
     if (!Number.isNaN(ms) && ms > latestMeasuredMs) {
       latestMeasuredMs = ms;
       latestMeasuredAt = endTs.iso;
     }
 
-    if (workoutDedupeSet.has(dedupeKey)) {
-      workoutsSkipped += 1;
-      continue;
-    }
-
-    // Duration in seconds (HAE exports seconds by default; if <= 0 compute from start/end)
-    let durationSec =
-      typeof w.duration === "number" && Number.isFinite(w.duration) && w.duration > 0
-        ? Math.round(w.duration)
-        : Math.max(0, Math.round((Date.parse(endTs.iso) - Date.parse(startTs.iso)) / 1000));
+    const durationSec = workoutDuration(w, startTs.iso, endTs.iso);
 
     const energy =
       typeof w.activeEnergyBurned === "number"
@@ -367,8 +462,42 @@ async function importHealthAutoExportJsonNow(
       max_hr: maxHr !== null ? Math.round(maxHr) : null
     };
 
-    await db.add("healthkit_workouts", rec);
-    workoutDedupeSet.add(dedupeKey);
+    const syncIdentifier = workoutSyncIdentifier(w.metadata);
+    const syncVersion = workoutSyncVersion(w.metadata);
+    const fallbackKey = workoutFallbackKey(rec);
+
+    if (!syncIdentifier) {
+      const duplicate = Array.from(storedWorkouts.values()).some(
+        (existing) => workoutFallbackKey(existing) === fallbackKey
+      );
+      if (duplicate) {
+        workoutsSkipped += 1;
+        continue;
+      }
+    } else {
+      rec.sync_identifier = syncIdentifier;
+      if (syncVersion !== undefined) rec.sync_version = syncVersion;
+
+      const unidentifiedKeys = new Set([
+        fallbackKey,
+        ...previousWorkoutKeys(w.fitness_ai_previous_workouts)
+      ]);
+      const matches = Array.from(storedWorkouts.values()).filter((existing) =>
+        existing.sync_identifier
+          ? existing.sync_identifier === syncIdentifier
+          : unidentifiedKeys.has(workoutFallbackKey(existing))
+      );
+      if (matches.length > 0) {
+        const identified = matches.find((existing) => existing.sync_identifier === syncIdentifier);
+        const useIncoming = !identified || laterWorkoutWins(identified.sync_version, rec.sync_version);
+        await collapseWorkoutMatches(matches, useIncoming ? rec : identified!, useIncoming);
+        workoutsSkipped += 1;
+        continue;
+      }
+    }
+
+    const savedId = Number(await db.add("healthkit_workouts", rec));
+    storedWorkouts.set(savedId, { ...rec, id: savedId });
     workoutsAdded += 1;
   }
 

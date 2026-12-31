@@ -81,10 +81,10 @@ export interface ReadingsSnapshot {
     latest_weight_lb: number | null;
     hume: {
       measured_at: string;
-      body_fat_pct: number;
+      body_fat_pct: number | null;
       lean_mass: number;
-      skeletal_muscle_mass: number;
-      visceral_fat: number;
+      skeletal_muscle_mass: number | null;
+      visceral_fat: number | null;
       bmr: number | null;
       is_partial: boolean;
     } | null;
@@ -331,7 +331,9 @@ export async function computeSevenDayTrendsAndReadings(
   const sortedHume = [...humeEntries].sort((a, b) => Date.parse(a.measured_at) - Date.parse(b.measured_at));
   for (const h of sortedHume) {
     const day = h.measured_at.slice(0, 10);
-    bodyFatMap.set(day, h.body_fat_pct);
+    if (h.body_fat_pct !== null) {
+      bodyFatMap.set(day, h.body_fat_pct);
+    }
     if (h.weight_lb !== null) {
       weightMap.set(day, h.weight_lb);
       latestWeightLb = h.weight_lb;

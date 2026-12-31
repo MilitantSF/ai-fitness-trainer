@@ -14,20 +14,26 @@ import type { HumeEntryRecord, HumeSegmentRecord } from "../db/schema.ts";
 export interface HumeSegmentInput {
   segment: HumeSegment;
   lean_lb: number;
-  lean_indicator: HumeLeanIndicator;
+  lean_indicator?: HumeLeanIndicator;
   fat_pct: number;
-  fat_indicator: HumeFatIndicator;
+  fat_indicator?: HumeFatIndicator;
 }
 
 export interface HumeEntryInput {
   measured_at?: string;
   weight_lb?: number | null;
-  body_fat_pct: number;
-  lean_mass: number;
-  skeletal_muscle_mass: number;
-  visceral_fat: number;
+  body_fat_pct?: number | null;
+  /** Total lean mass in lb. When omitted/null and all 5 segments are provided, derived as the sum of the 5 lean segments. */
+  lean_mass?: number | null;
+  skeletal_muscle_mass?: number | null;
+  visceral_fat?: number | null;
   bmr?: number | null;
   segments?: HumeSegmentInput[] | null;
+}
+
+export function deriveTotalLeanMass(segments: readonly Pick<HumeSegmentInput, "lean_lb">[]): number {
+  const sum = segments.reduce((acc, seg) => acc + seg.lean_lb, 0);
+  return Math.round(sum * 100) / 100;
 }
 
 export interface HumeEntryWithSegments {
@@ -37,21 +43,24 @@ export interface HumeEntryWithSegments {
 
 export function validateHumeInput(input: HumeEntryInput): void {
   if (input.weight_lb !== undefined && input.weight_lb !== null) {
-    if (!Number.isFinite(input.weight_lb) || input.weight_lb < 50 || input.weight_lb > 600) {
+    if (typeof input.weight_lb !== "number" || !Number.isFinite(input.weight_lb) || input.weight_lb < 50 || input.weight_lb > 600) {
       throw new Error("Weight must be between 50 and 600 lb.");
     }
   }
-  if (!Number.isFinite(input.body_fat_pct) || input.body_fat_pct < 2 || input.body_fat_pct > 75) {
-    throw new Error("Body fat percentage must be between 2% and 75%.");
+  if (input.body_fat_pct !== undefined && input.body_fat_pct !== null) {
+    if (typeof input.body_fat_pct !== "number" || !Number.isFinite(input.body_fat_pct) || input.body_fat_pct < 2 || input.body_fat_pct > 75) {
+      throw new Error("Body fat percentage must be between 2% and 75%.");
+    }
   }
-  if (!Number.isFinite(input.lean_mass) || input.lean_mass <= 0) {
-    throw new Error("Lean mass must be a positive number.");
+  if (input.skeletal_muscle_mass !== undefined && input.skeletal_muscle_mass !== null) {
+    if (typeof input.skeletal_muscle_mass !== "number" || !Number.isFinite(input.skeletal_muscle_mass) || input.skeletal_muscle_mass <= 0) {
+      throw new Error("Skeletal muscle mass must be a positive number.");
+    }
   }
-  if (!Number.isFinite(input.skeletal_muscle_mass) || input.skeletal_muscle_mass <= 0) {
-    throw new Error("Skeletal muscle mass must be a positive number.");
-  }
-  if (!Number.isFinite(input.visceral_fat) || input.visceral_fat < 0) {
-    throw new Error("Visceral fat must be 0 or greater.");
+  if (input.visceral_fat !== undefined && input.visceral_fat !== null) {
+    if (typeof input.visceral_fat !== "number" || !Number.isFinite(input.visceral_fat) || input.visceral_fat < 0) {
+      throw new Error("Visceral fat must be 0 or greater.");
+    }
   }
   if (input.bmr !== undefined && input.bmr !== null) {
     if (typeof input.bmr !== "number" || !Number.isFinite(input.bmr) || input.bmr <= 0) {
@@ -59,24 +68,37 @@ export function validateHumeInput(input: HumeEntryInput): void {
     }
   }
 
-  if (input.segments && input.segments.length > 0) {
-    for (const seg of input.segments) {
+  const segments = input.segments ?? [];
+  if (segments.length > 0) {
+    for (const seg of segments) {
       if (!isEnumValue(HUME_SEGMENTS, seg.segment)) {
         throw new Error(`Invalid Hume segment: ${String(seg.segment)}. Allowed: ${HUME_SEGMENTS.join(", ")}`);
       }
-      if (!isEnumValue(HUME_LEAN_INDICATORS, seg.lean_indicator)) {
+      if (seg.lean_indicator !== undefined && !isEnumValue(HUME_LEAN_INDICATORS, seg.lean_indicator)) {
         throw new Error(`Invalid lean indicator for ${seg.segment}: ${String(seg.lean_indicator)}`);
       }
-      if (!isEnumValue(HUME_FAT_INDICATORS, seg.fat_indicator)) {
+      if (seg.fat_indicator !== undefined && !isEnumValue(HUME_FAT_INDICATORS, seg.fat_indicator)) {
         throw new Error(`Invalid fat indicator for ${seg.segment}: ${String(seg.fat_indicator)}`);
       }
-      if (!Number.isFinite(seg.lean_lb) || seg.lean_lb < 0) {
+      if (typeof seg.lean_lb !== "number" || !Number.isFinite(seg.lean_lb) || seg.lean_lb < 0) {
         throw new Error(`Lean mass for ${seg.segment} must be >= 0.`);
       }
-      if (!Number.isFinite(seg.fat_pct) || seg.fat_pct < 0 || seg.fat_pct > 90) {
+      if (typeof seg.fat_pct !== "number" || !Number.isFinite(seg.fat_pct) || seg.fat_pct < 0 || seg.fat_pct > 90) {
         throw new Error(`Fat % for ${seg.segment} must be between 0 and 90.`);
       }
     }
+  }
+
+  const providedSegNames = new Set(segments.map((s) => s.segment));
+  const hasAllFiveSegments = HUME_SEGMENTS.every((s) => providedSegNames.has(s));
+  const resolvedLean =
+    input.lean_mass !== undefined && input.lean_mass !== null
+      ? input.lean_mass
+      : hasAllFiveSegments
+        ? deriveTotalLeanMass(segments)
+        : Number.NaN;
+  if (typeof resolvedLean !== "number" || !Number.isFinite(resolvedLean) || resolvedLean <= 0) {
+    throw new Error("Lean mass must be a positive number.");
   }
 }
 
@@ -92,13 +114,15 @@ export async function saveHumeEntry(
   const hasAllFiveSegments = HUME_SEGMENTS.every((s) => providedSegNames.has(s));
 
   const measuredAt = input.measured_at ?? formatIsoWithOffset(now);
+  const resolvedLean =
+    input.lean_mass != null ? Math.round(input.lean_mass * 100) / 100 : deriveTotalLeanMass(segmentsInput);
   const entry: HumeEntryRecord = {
     measured_at: measuredAt,
     weight_lb: input.weight_lb ?? null,
-    body_fat_pct: Math.round(input.body_fat_pct * 100) / 100,
-    lean_mass: Math.round(input.lean_mass * 100) / 100,
-    skeletal_muscle_mass: Math.round(input.skeletal_muscle_mass * 100) / 100,
-    visceral_fat: Math.round(input.visceral_fat * 100) / 100,
+    body_fat_pct: input.body_fat_pct == null ? null : Math.round(input.body_fat_pct * 100) / 100,
+    lean_mass: resolvedLean,
+    skeletal_muscle_mass: input.skeletal_muscle_mass == null ? null : Math.round(input.skeletal_muscle_mass * 100) / 100,
+    visceral_fat: input.visceral_fat == null ? null : Math.round(input.visceral_fat * 100) / 100,
     bmr: input.bmr == null ? null : Math.round(input.bmr),
     is_partial: !hasAllFiveSegments
   };
@@ -112,9 +136,9 @@ export async function saveHumeEntry(
       entry_id: entryId,
       segment: seg.segment,
       lean_lb: Math.round(seg.lean_lb * 100) / 100,
-      lean_indicator: seg.lean_indicator,
+      lean_indicator: seg.lean_indicator ?? "Standard",
       fat_pct: Math.round(seg.fat_pct * 100) / 100,
-      fat_indicator: seg.fat_indicator
+      fat_indicator: seg.fat_indicator ?? "Standard"
     };
     const segId = Number(await db.add("hume_segments", segRec));
     segRec.id = segId;
@@ -148,14 +172,16 @@ export async function updateHumeEntry(
   const providedSegNames = new Set(segmentsInput.map((s) => s.segment));
   const hasAllFiveSegments = HUME_SEGMENTS.every((s) => providedSegNames.has(s));
 
+  const resolvedLean =
+    input.lean_mass != null ? Math.round(input.lean_mass * 100) / 100 : deriveTotalLeanMass(segmentsInput);
   const updated: HumeEntryRecord = {
     ...existing,
     measured_at: input.measured_at ?? existing.measured_at,
     weight_lb: input.weight_lb !== undefined ? input.weight_lb : existing.weight_lb,
-    body_fat_pct: Math.round(input.body_fat_pct * 100) / 100,
-    lean_mass: Math.round(input.lean_mass * 100) / 100,
-    skeletal_muscle_mass: Math.round(input.skeletal_muscle_mass * 100) / 100,
-    visceral_fat: Math.round(input.visceral_fat * 100) / 100,
+    body_fat_pct: input.body_fat_pct == null ? null : Math.round(input.body_fat_pct * 100) / 100,
+    lean_mass: resolvedLean,
+    skeletal_muscle_mass: input.skeletal_muscle_mass == null ? null : Math.round(input.skeletal_muscle_mass * 100) / 100,
+    visceral_fat: input.visceral_fat == null ? null : Math.round(input.visceral_fat * 100) / 100,
     bmr: input.bmr == null ? null : Math.round(input.bmr),
     is_partial: !hasAllFiveSegments
   };
@@ -173,9 +199,9 @@ export async function updateHumeEntry(
       entry_id: entryId,
       segment: seg.segment,
       lean_lb: Math.round(seg.lean_lb * 100) / 100,
-      lean_indicator: seg.lean_indicator,
+      lean_indicator: seg.lean_indicator ?? "Standard",
       fat_pct: Math.round(seg.fat_pct * 100) / 100,
-      fat_indicator: seg.fat_indicator
+      fat_indicator: seg.fat_indicator ?? "Standard"
     };
     const segId = Number(await db.add("hume_segments", segRec));
     segRec.id = segId;
@@ -183,6 +209,16 @@ export async function updateHumeEntry(
   }
 
   return { entry: updated, segments: savedSegments };
+}
+
+export async function deleteHumeEntry(db: FitnessDb, entryId: number): Promise<void> {
+  const existing = await db.get("hume_entries", entryId);
+  if (!existing) return;
+  const oldSegments = (await db.getAll("hume_segments")).filter((s) => s.entry_id === entryId);
+  for (const s of oldSegments) {
+    if (s.id !== undefined) await db.delete("hume_segments", s.id);
+  }
+  await db.delete("hume_entries", entryId);
 }
 
 export async function listHumeEntriesWithSegments(db: FitnessDb): Promise<HumeEntryWithSegments[]> {

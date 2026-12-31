@@ -107,6 +107,8 @@ export interface ProfileRecord {
   weekday_layout?: string[] | null;
   parameters_version: number;
   onboarding_completed_at: string | null;
+  /** Optional target body weight in lb (displayed on Body Composition card & sent in Grok goal block). */
+  target_weight_lb?: number | null;
   current_training_day: string;
   training_day_started_at: string;
 }
@@ -486,10 +488,10 @@ export interface HumeEntryRecord {
   id?: number;
   measured_at: string;
   weight_lb: number | null;
-  body_fat_pct: number;
+  body_fat_pct: number | null;
   lean_mass: number;
-  skeletal_muscle_mass: number;
-  visceral_fat: number;
+  skeletal_muscle_mass: number | null;
+  visceral_fat: number | null;
   bmr: number | null;
   is_partial: boolean;
 }
@@ -1059,6 +1061,11 @@ export function validateRecordForWrite<S extends StoreName>(
     case "profile": {
       const r = record as ProfileRecord;
       assertEnumValue("profile.sex", SEX_VALUES, r.sex);
+      if (r.target_weight_lb !== undefined && r.target_weight_lb !== null) {
+        if (typeof r.target_weight_lb !== "number" || !Number.isFinite(r.target_weight_lb) || r.target_weight_lb < 50 || r.target_weight_lb > 600) {
+          throw new Error("Invalid profile.target_weight_lb: expected a number between 50 and 600 or null.");
+        }
+      }
       break;
     }
     case "goals": {
@@ -1225,6 +1232,21 @@ export function validateRecordForWrite<S extends StoreName>(
     }
     case "hume_entries": {
       const r = record as HumeEntryRecord;
+      if (r.weight_lb !== null && (typeof r.weight_lb !== "number" || !Number.isFinite(r.weight_lb) || r.weight_lb < 50 || r.weight_lb > 600)) {
+        throw new Error("Invalid hume_entries.weight_lb: expected a number between 50 and 600 or null.");
+      }
+      if (r.body_fat_pct !== null && (typeof r.body_fat_pct !== "number" || !Number.isFinite(r.body_fat_pct) || r.body_fat_pct < 2 || r.body_fat_pct > 75)) {
+        throw new Error("Invalid hume_entries.body_fat_pct: expected a number between 2 and 75 or null.");
+      }
+      if (typeof r.lean_mass !== "number" || !Number.isFinite(r.lean_mass) || r.lean_mass <= 0) {
+        throw new Error("Invalid hume_entries.lean_mass: expected a positive number.");
+      }
+      if (r.skeletal_muscle_mass !== null && (typeof r.skeletal_muscle_mass !== "number" || !Number.isFinite(r.skeletal_muscle_mass) || r.skeletal_muscle_mass <= 0)) {
+        throw new Error("Invalid hume_entries.skeletal_muscle_mass: expected a positive number or null.");
+      }
+      if (r.visceral_fat !== null && (typeof r.visceral_fat !== "number" || !Number.isFinite(r.visceral_fat) || r.visceral_fat < 0)) {
+        throw new Error("Invalid hume_entries.visceral_fat: expected a non-negative number or null.");
+      }
       if (r.bmr !== null && (typeof r.bmr !== "number" || !Number.isFinite(r.bmr) || r.bmr <= 0)) {
         throw new Error("Invalid hume_entries.bmr: expected a positive number or null.");
       }

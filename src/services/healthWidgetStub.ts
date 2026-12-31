@@ -8,8 +8,8 @@ import type { NumericTrendSeries, SevenDayTrends } from "../data/trends.ts";
  */
 export const USE_STUB_HEALTH_WIDGET = false;
 
-/** The six Home trends, in display order. */
-export const HEALTH_METRICS = ["readiness", "weight", "body_fat", "sleep", "hrv", "resting_hr"] as const;
+/** The four Readiness & Recovery Home trends, in display order (weight & body fat moved to Body Composition). */
+export const HEALTH_METRICS = ["readiness", "sleep", "hrv", "resting_hr"] as const;
 export type HealthMetric = (typeof HEALTH_METRICS)[number];
 
 export interface HealthWidgetSeries {
@@ -20,8 +20,6 @@ export interface HealthWidgetSeries {
 
 const SAMPLE_DAILY: Record<HealthMetric, number[]> = {
   readiness: [78, 81, 79, 84, 82, 85, 86],
-  weight: [184.2, 184.0, 183.6, 183.8, 183.3, 183.1, 182.9],
-  body_fat: [18.4, 18.4, 18.3, 18.2, 18.2, 18.1, 18.1],
   sleep: [25_500, 26_400, 25_200, 27_300, 26_700, 27_600, 28_080],
   hrv: [56, 58, 55, 61, 60, 63, 64],
   resting_hr: [54, 54, 55, 53, 53, 52, 52]
@@ -29,8 +27,6 @@ const SAMPLE_DAILY: Record<HealthMetric, number[]> = {
 
 const SAMPLE_BASELINE: Record<HealthMetric, number> = {
   readiness: 79,
-  weight: 185.1,
-  body_fat: 18.7,
   sleep: 25_800,
   hrv: 57,
   resting_hr: 54.5

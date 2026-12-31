@@ -145,6 +145,7 @@ export interface GrokRequestPayload {
     additional_goals: string[];
     aesthetic_preset: string | null;
     target_muscle_groups: CoverageGroup[];
+    target_weight_lb: number | null;
     rest_range_sec: {
       main: [number, number] | null;
       accessory: [number, number] | null;
@@ -876,6 +877,7 @@ export async function buildGrokRequestPayload(
       additional_goals: normalizedGoal.additional_goals,
       aesthetic_preset: normalizedGoal.aesthetic_preset,
       target_muscle_groups: normalizedGoal.target_muscle_groups,
+      target_weight_lb: profile?.target_weight_lb ?? null,
       rest_range_sec: {
         main: restMainMin !== null && restMainMax !== null ? [restMainMin, restMainMax] : null,
         accessory: restAccMin !== null && restAccMax !== null ? [restAccMin, restAccMax] : null

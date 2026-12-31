@@ -24,6 +24,9 @@ import {
   FINISH_KEY,
   PHASE_LABELS,
   nextCard,
+  overviewPhase,
+  stagePhase,
+  type WorkoutPhase,
   phaseCards,
   phaseProgress,
   resolveCardKey,
@@ -107,7 +110,11 @@ const nextButton = (next: WheelCard, label: string, tone: "primary" | "" = "prim
 
 async function movementCard(state: AppState, entry: Entry, card: WheelCard, next: WheelCard, prSets: ReadonlySet<string>): Promise<string> {
   const { movement, sets, prescribed } = entry;
-  const [lastRec, equipment] = await Promise.all([getLastMovementRecord(state.db, movement.movement_key), state.db.getAll("equipment")]);
+  // "Last time" is a prior session only: never this session's own sets, even after going back to a finished lift.
+  const [lastRec, equipment] = await Promise.all([
+    getLastMovementRecord(state.db, movement.movement_key, { excludeLogId: state.activeSession?.log.id ?? null }),
+    state.db.getAll("equipment")
+  ]);
   const last = lastRec
     ? `Last time (${formatFriendlyDate(lastRec.date)}): ${lastRec.load_basis === "bodyweight" ? "BW" : `${lastRec.top_load} lb`}`
     : "No prior history";
@@ -298,6 +305,32 @@ function finishCard(state: AppState): string {
     `;
 }
 
+/** A finished phase, opened from its pill: every card in it, with how each one went. */
+function overviewCard(phase: WorkoutPhase, list: readonly WheelCard[], next: WheelCard | null): string {
+  const word: Record<WheelCard["status"], string> = { done: "Done", skipped: "Skipped", open: "" };
+  const done = list.filter((c) => c.status === "done").length;
+  return `
+    <article class="card wheel-card wheel-overview" data-wheel-card="overview:${phase}" data-phase-overview="${phase}">
+      <div class="wheel-body">
+        <h2 data-card-title tabindex="-1">${PHASE_LABELS[phase]} Overview</h2>
+        <p class="param-key">${done} of ${list.length} done. Tap one to look back at it.</p>
+        <div class="wheel-overview-list">
+          ${list
+            .map(
+              (c) => `
+          <button type="button" class="wheel-option ${c.status}" data-action="wheel-go" data-card="${c.key}">
+            <span class="wheel-dot" aria-hidden="true">${c.status === "done" ? icon("check") : c.status === "skipped" ? "–" : ""}</span>
+            <span class="wheel-option-name">${escapeHtml(c.name)}</span>
+            <span class="param-key">${escapeHtml(word[c.status] || c.detail)}</span>
+          </button>`
+            )
+            .join("")}
+        </div>
+      </div>
+      ${next ? `<div class="wheel-foot">${nextButton(next, next.kind === "finish" ? "Finish Workout" : next.phase !== phase ? `${PHASE_LABELS[next.phase]}: ${next.name}` : next.name)}</div>` : ""}
+    </article>`;
+}
+
 function selectorPanel(cards: readonly WheelCard[], onStage: string): string {
   const word: Record<WheelCard["status"], string> = { done: "Done", skipped: "Skipped", open: "" };
   return `
@@ -324,14 +357,17 @@ export async function renderWorkoutView(state: AppState): Promise<string> {
   const key = resolveCardKey(wheel, session);
   const card = cards.find((c) => c.key === key);
   const next = nextCard(cards, key);
-  const phase = card?.phase ?? "workout";
+  const overview = overviewPhase(key);
+  const phase = stagePhase(cards, key);
   const inPhase = phaseCards(cards, phase);
   const at = inPhase.findIndex((c) => c.key === key);
-  const title = state.showStopEarlyForm ? "Stop Early" : (card?.name ?? "Add Movement");
+  const title = state.showStopEarlyForm ? "Stop Early" : overview ? `${PHASE_LABELS[overview]} Overview` : (card?.name ?? "Add Movement");
 
   let stage: string;
   if (state.showStopEarlyForm || card?.kind === "finish") {
     stage = finishCard(state);
+  } else if (overview) {
+    stage = overviewCard(overview, inPhase, next);
   } else if (!card || !next) {
     stage = addCard();
   } else if (card.kind === "movement") {
@@ -406,10 +442,11 @@ export function restRingOffset(remainingSec: number, totalSec: number): number {
 export function renderRestTimerBar(state: AppState): string {
   const t = state.restTimer;
   const session = state.activeSession;
-  const current = session?.movements.find((m) => m.movement.id === t.movementId);
-  const label = current ? escapeHtml(current.movement.movement_name) : "Current set";
+  const current = t.hold ? undefined : session?.movements.find((m) => m.movement.id === t.movementId);
+  const label = t.stageLabel && (t.hold || current) ? escapeHtml(t.stageLabel) : current ? escapeHtml(current.movement.movement_name) : "Current set";
+  const kind = t.hold ? "Hold" : "Rest";
   return `
-    <div class="rest-timer-bar glass" data-rest-timer role="group" aria-label="Rest timer">
+    <div class="rest-timer-bar glass" data-rest-timer role="group" aria-label="${kind} timer">
       <div class="timer-ring">
         <svg viewBox="0 0 60 60" aria-hidden="true">
           <circle class="ring-track" cx="30" cy="30" r="27"/>
@@ -418,12 +455,12 @@ export function renderRestTimerBar(state: AppState): string {
         <div class="timer-display">${formatRestTime(t.remainingSec)}</div>
       </div>
       <div>
-      <span class="rest-timer-title">Rest · <span class="rest-timer-movement">${label}</span></span>
+      <span class="rest-timer-title">${kind} · <span class="rest-timer-movement">${label}</span></span>
       <div class="rest-timer-controls">
         <button class="btn small primary" data-action="timer-toggle">${t.running ? "Pause" : "Start"}</button>
         <button class="btn small" data-action="timer-adjust" data-delta="-15" aria-label="Subtract 15 seconds">−15s</button>
         <button class="btn small" data-action="timer-adjust" data-delta="15" aria-label="Add 15 seconds">+15s</button>
-        <button class="btn small" data-action="timer-reset" title="Reset to prescribed rest">Reset ${formatRestTime(
+        <button class="btn small" data-action="timer-reset" title="${t.hold ? "Reset to the stretch hold" : "Reset to prescribed rest"}">Reset ${formatRestTime(
           t.prescribedSec
         )}</button>
       </div>

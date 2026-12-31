@@ -5,7 +5,7 @@ import { toWholeRpe } from "../../rpe.ts";
 import type { LoadBasis, StopReason } from "../../db/enums.ts";
 import { addMovementToSession, finishWorkoutSession, loadWorkoutSession, setPhaseMovement, toggleSessionCardioDone, syncSessionToCatalog, updateLoggedMovement, upsertLoggedSet } from "../../logging/logger.ts";
 import { saveOnboardingStepNumber } from "../../onboarding/service.ts";
-import { REST_ADJUST_STEP_SEC, adjustRestTimer, syncRestTimerToSession } from "../restTimer.ts";
+import { REST_ADJUST_STEP_SEC, adjustRestTimer, syncRestTimerToStage } from "../restTimer.ts";
 import { firstCardOfPhase, isMovementComplete, movementKey, nextCard, rollStage, showCard, wheelCards, type WorkoutPhase } from "../workoutWheel.ts";
 import type { HandlerContext } from "./context.ts";
 
@@ -36,8 +36,9 @@ export function wireWorkoutHandlers(ctx: HandlerContext): void {
   root.querySelectorAll<HTMLButtonElement>('[data-action="timer-reset"]').forEach((btn) => {
     btn.addEventListener("click", () => {
       stopTimer(state);
-      // CL-24: reset returns to the prescribed rest for the current movement.
-      syncRestTimerToSession(state.restTimer, state.activeSession, { explicit: true });
+      // CL-24: reset returns to the prescribed rest for the current movement,
+      // or to the hold time of the cool-down stretch on stage.
+      syncRestTimerToStage(state.restTimer, state.activeSession, state.workoutWheel, { explicit: true });
       if (!state.activeSession) {
         state.restTimer.remainingSec = state.restTimer.totalSec;
       }

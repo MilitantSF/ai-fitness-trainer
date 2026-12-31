@@ -1,4 +1,6 @@
 import type { FullWorkoutSession } from "../logging/logger.ts";
+import { stageCard } from "./workoutWheel.ts";
+import type { WheelState } from "./workoutWheel.ts";
 import type { RestTimerState } from "./state.ts";
 
 export const DEFAULT_REST_SEC = 90;
@@ -83,6 +85,84 @@ export function syncRestTimerToSession(
   }
 
   loadDuration(timer, target, prescribedRestForMovement(session, target));
+  return true;
+}
+
+/**
+ * Seconds a cool-down stretch asks for, from its "30 sec per side" / "40 sec" / "1 min" text.
+ * "Per side" is one hold per side, so the timer counts one side. Null when the text has no time.
+ */
+export function stretchHoldSec(durationOrReps: string): number | null {
+  const m = /(\d+(?:\.\d+)?)\s*(sec|secs|second|seconds|s|min|mins|minute|minutes)\b/i.exec(durationOrReps);
+  if (!m) return null;
+  const value = Number(m[1]);
+  const sec = /^m/i.test(m[2]!) ? value * 60 : value;
+  return sec > 0 ? Math.round(sec) : null;
+}
+
+export interface StageTimerTarget {
+  /** Timer identity: a movement id, or a negative id for a cool-down stretch. */
+  id: number;
+  sec: number;
+  label: string;
+  kind: "rest" | "hold";
+}
+
+/** Negative ids keep cool-down stretches apart from logged movements. */
+const cooldownTimerId = (index: number): number => -(index + 1);
+
+/**
+ * What the header timer should count for the card on stage: a lift's prescribed rest, or the
+ * hold time of the cool-down stretch on stage. Null when the card has no timer of its own.
+ */
+export function stageTimerTarget(wheel: WheelState | undefined, session: FullWorkoutSession): StageTimerTarget | null {
+  const card = stageCard(wheel, session);
+  if (!card) return null;
+  if (card.kind === "movement" && card.movementId !== undefined) {
+    const entry = session.movements.find((m) => m.movement.id === card.movementId);
+    return { id: card.movementId, sec: prescribedRestForMovement(session, card.movementId), label: entry?.movement.movement_name ?? card.name, kind: "rest" };
+  }
+  if (card.kind === "cooldown" && card.index !== undefined) {
+    const item = session.phases?.cooldown[card.index];
+    const sec = stretchHoldSec(item?.duration_or_reps ?? card.detail);
+    if (sec === null) return null;
+    return { id: cooldownTimerId(card.index), sec, label: item?.name ?? card.name, kind: "hold" };
+  }
+  return null;
+}
+
+/**
+ * Loads the stage's own duration (a cool-down hold, or the lift on stage). Never interrupts a
+ * running countdown unless explicit (Reset). Returns true when the timer changed.
+ */
+export function syncRestTimerToStage(
+  timer: RestTimerState,
+  session: FullWorkoutSession | null,
+  wheel: WheelState | undefined,
+  options: { explicit?: boolean } = {}
+): boolean {
+  if (!session) return false;
+  const target = stageTimerTarget(wheel, session);
+  const logId = session.log.id ?? null;
+  if (!target) {
+    if (timer.hold && timer.logId === logId) {
+      // Overview, finish or warm-up card after a stretch: keep showing that stretch's hold.
+      return false;
+    }
+    return syncRestTimerToSession(timer, session);
+  }
+  if (timer.logId === logId && timer.movementId === target.id && (timer.hold === true) === (target.kind === "hold")) {
+    if (!options.explicit) return false;
+  } else if (timer.running && !options.explicit && timer.logId === logId) {
+    return false;
+  }
+  timer.logId = logId;
+  timer.movementId = target.id;
+  timer.prescribedSec = target.sec;
+  timer.totalSec = target.sec;
+  timer.remainingSec = target.sec;
+  timer.hold = target.kind === "hold";
+  timer.stageLabel = target.label;
   return true;
 }
 

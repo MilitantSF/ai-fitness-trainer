@@ -597,7 +597,8 @@ export async function renderHomeView(state: AppState): Promise<string> {
     stretchDates,
     todayAction,
     freshDates,
-    todayPlan: isRestDay ? null : { lifts: payload.exercises.length, minutes: payload.est_minutes }
+    todayPlan: isRestDay ? null : { lifts: payload.exercises.length, minutes: payload.est_minutes },
+    planStart: (await state.db.getAll("profile"))[0]?.onboarding_completed_at?.slice(0, 10) ?? null
   };
   const cta = hasInProgress
     ? '<div class="strip-cta"><button type="button" class="btn small primary" data-nav="workout">Resume Workout →</button></div>'
@@ -610,7 +611,8 @@ export async function renderHomeView(state: AppState): Promise<string> {
           </div>`
         : "";
   // Everything the old Today card listed, folded into the open week.
-  const todayPlan = `
+  const calibrationDoneToday = summaries.get(dayStatus.currentTrainingDay)?.calibration === true && !hasInProgress;
+  const planDetails = `
     <details class="week-plan" data-today-card data-persist-open="today-plan">
       <summary>Today's Plan${icon("chevron")}</summary>
       <p><strong>${escapeHtml(cleanDayLabel(payload.day_label))}</strong></p>
@@ -631,6 +633,16 @@ export async function renderHomeView(state: AppState): Promise<string> {
       ${payload.exercises.length > 0 ? `<ul class="summary-list">${exerciseSummary}</ul>` : ""}
       ${isRestDay ? "<p>Stretching won't count as a training day.</p>" : ""}
     </details>`;
+  // The calibration session finished today, so today is done: no new plan is offered for it.
+  const todayPlan = calibrationDoneToday
+    ? `
+    <details class="week-plan" data-today-card data-today-complete="calibration" data-persist-open="today-plan">
+      <summary>Today's Plan${icon("chevron")}</summary>
+      <p><strong>Calibration complete</strong></p>
+      <p>Calibration · ${escapeHtml(formatFriendlyDate(dayStatus.currentTrainingDay))}</p>
+      <p>Today's training is done. Your starting weights are saved, and your first regular workout is on your next training day.</p>
+    </details>`
+    : planDetails;
 
   // Safety and schedule cards that need an answer share one slim row, so Home never scrolls.
   const alerts = [
@@ -646,7 +658,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
 
   const health = healthWidgetTrends(trendsBundle.trends_7d);
   const todayMenu = [
-    ...(appMode === "live" && !hasInProgress && !isScheduledRest
+    ...(appMode === "live" && !hasInProgress && !isScheduledRest && !calibrationDoneToday
       ? [
           {
             label: needsLiveGeneration ? "Get Live Workout" : "Refresh Live Plan",

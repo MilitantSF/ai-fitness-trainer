@@ -278,10 +278,12 @@ export async function recomputeProgressionForMovement(
  */
 export async function getLastMovementRecord(
   db: FitnessDb,
-  movementKey: string
+  movementKey: string,
+  options: { excludeLogId?: number | null } = {}
 ): Promise<MovementHistoryRecord | null> {
   const entries = await db.getByIndex("movement_history", "movement_key", movementKey);
   const completed = entries
+    .filter((e) => options.excludeLogId == null || e.log_id !== options.excludeLogId)
     .filter((e) => !e.skipped && Array.isArray(e.sets) && e.sets.some((s) => (s as CatalogSetEntry).completed))
     .sort((a, b) => {
       if (a.date !== b.date) return b.date.localeCompare(a.date);

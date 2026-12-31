@@ -119,14 +119,17 @@ interface OpenedWeek {
 }
 
 async function openWeek(db: FitnessDb, today: string): Promise<OpenedWeek> {
-  const [schedule, next, history, logs, plans, parameters] = await Promise.all([
+  const [schedule, next, history, logs, plans, parameters, profiles] = await Promise.all([
     loadWeekSchedule(db, today),
     loadWeekSchedule(db, addDaysIso(today, 7)),
     loadTrainingHistory(db),
     db.getAll("workout_logs"),
     db.getByIndex("workout_plans", "date", today),
-    getEffectiveParameters(db)
+    getEffectiveParameters(db),
+    db.getAll("profile")
   ]);
+  // Days before onboarding was finished had no plan yet, so they are never missed workouts.
+  const planStart = profiles[0]?.onboarding_completed_at?.slice(0, 10) ?? null;
   const trainedDates = new Set(history.sessions.map((s) => s.date));
   const inProgress = logs.some((l) => l.state === "in_progress") || plans.some((p) => p.state === "started");
   const finishedToday =
@@ -143,6 +146,7 @@ async function openWeek(db: FitnessDb, today: string): Promise<OpenedWeek> {
   const missed = new Set(
     schedule.days
       .filter((d) => locks.get(d.date) === "past" && d.day_kind !== "rest" && !stillOpen.has(d.date))
+      .filter((d) => planStart === null || d.date >= planStart)
       .map((d) => d.date)
   );
   const ctx: MoveContext = {

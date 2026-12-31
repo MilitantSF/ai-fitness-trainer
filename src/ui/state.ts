@@ -48,6 +48,10 @@ export interface RestTimerState {
   movementId: number | null;
   /** CL-24: prescribed rest for the current movement (Reset returns to this). */
   prescribedSec: number;
+  /** True while the timer counts a cool-down stretch hold instead of rest between sets. */
+  hold?: boolean;
+  /** Name shown on the timer for the card on stage. */
+  stageLabel?: string | null;
 }
 
 export interface AppState {

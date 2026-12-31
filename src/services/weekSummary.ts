@@ -14,6 +14,8 @@ export interface DaySummary {
   minutes: number | null;
   /** One entry per movement that beat an earlier session. */
   prs: Array<{ movement: string; gainLb: number | null }>;
+  /** The only session logged that day was the one-time calibration. */
+  calibration?: boolean;
 }
 
 const MAX_SESSION_MIN = 300;
@@ -32,7 +34,10 @@ export async function loadWeekSummaries(db: FitnessDb, dates: readonly string[])
 
   for (const log of logs) {
     const stretch = log.counts_as_training === false || (log.plan_id !== null && stretchPlans.has(log.plan_id));
-    const day = out.get(log.date) ?? { kind: "stretch" as const, sets: 0, volumeLb: 0, minutes: null, prs: [] };
+    const previous = out.get(log.date);
+    const day = previous ?? { kind: "stretch" as const, sets: 0, volumeLb: 0, minutes: null, prs: [], calibration: false };
+    const calibration = log.kind === "calibration";
+    day.calibration = calibration && (previous ? previous.calibration === true : true);
     if (!stretch) day.kind = "training";
     const span = log.ended_at ? Math.round((Date.parse(log.ended_at) - Date.parse(log.started_at)) / 60_000) : 0;
     if (span > 0 && span <= MAX_SESSION_MIN) day.minutes = (day.minutes ?? 0) + span;

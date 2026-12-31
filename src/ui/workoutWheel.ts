@@ -34,6 +34,12 @@ type Entry = FullWorkoutSession["movements"][number];
 export const PHASES: readonly WorkoutPhase[] = ["warmup", "workout", "cooldown"];
 export const PHASE_LABELS: Record<WorkoutPhase, string> = { warmup: "Warm-Up", workout: "Workout", cooldown: "Cool-Down" };
 export const FINISH_KEY = "finish";
+/** A finished phase opens on its overview (the list of its cards) instead of its first card. */
+export const overviewKey = (phase: WorkoutPhase): string => `overview:${phase}`;
+export function overviewPhase(key: string | null | undefined): WorkoutPhase | null {
+  const phase = key?.startsWith("overview:") ? (key.slice("overview:".length) as WorkoutPhase) : null;
+  return phase && PHASES.includes(phase) ? phase : null;
+}
 export const ADD_KEY = "add";
 
 export function createWheelState(): WheelState {
@@ -156,7 +162,11 @@ export function defaultCardKey(cards: readonly WheelCard[]): string {
 export function resolveCardKey(wheel: WheelState | undefined, session: FullWorkoutSession): string {
   const cards = wheelCards(session);
   const logId = session.log.id ?? null;
-  const known = wheel?.key === ADD_KEY || cards.some((c) => c.key === wheel?.key);
+  const overview = overviewPhase(wheel?.key);
+  const known =
+    wheel?.key === ADD_KEY ||
+    cards.some((c) => c.key === wheel?.key) ||
+    (overview !== null && phaseCards(cards, overview).length > 0);
   if (wheel && wheel.logId === logId && wheel.key && known) return wheel.key;
   const key = defaultCardKey(cards);
   if (wheel) Object.assign(wheel, { logId, key, selectorOpen: false });
@@ -168,10 +178,16 @@ export function showCard(wheel: WheelState, session: FullWorkoutSession, key: st
   resolveCardKey(wheel, session);
 }
 
-/** Tapping a phase opens its first open card, or its first card when all of it is done. */
+/** Tapping a phase opens its first open card, or its overview when all of it is done. */
 export function firstCardOfPhase(cards: readonly WheelCard[], phase: WorkoutPhase): string | null {
   const list = phaseCards(cards, phase);
+  if (list.length > 0 && list.every((c) => c.status !== "open")) return overviewKey(phase);
   return (list.find((c) => c.status === "open") ?? list[0])?.key ?? null;
+}
+
+/** The phase on stage, including when its overview is showing. */
+export function stagePhase(cards: readonly WheelCard[], key: string): WorkoutPhase {
+  return overviewPhase(key) ?? cards.find((c) => c.key === key)?.phase ?? "workout";
 }
 
 /**
@@ -181,6 +197,11 @@ export function firstCardOfPhase(cards: readonly WheelCard[], phase: WorkoutPhas
 export function nextCard(cards: readonly WheelCard[], key: string): WheelCard | null {
   const finish = cards[cards.length - 1]!;
   if (key === finish.key) return null;
+  const overview = overviewPhase(key);
+  if (overview) {
+    const after = PHASES.slice(PHASES.indexOf(overview) + 1);
+    return cards.find((c) => after.includes(c.phase) && c.status === "open" && c.kind !== "finish") ?? finish;
+  }
   const at = cards.findIndex((c) => c.key === key);
   const phase = cards[at]?.phase ?? "workout";
   const open = (c: WheelCard) => c.status === "open" && c.kind !== "finish" && c.key !== key;
@@ -197,6 +218,12 @@ export function nextCard(cards: readonly WheelCard[], key: string): WheelCard | 
 export function stageMovementId(wheel: WheelState | undefined, session: FullWorkoutSession): number | null {
   const key = resolveCardKey(wheel, session);
   return wheelCards(session).find((c) => c.key === key)?.movementId ?? null;
+}
+
+/** The card on stage, or null when the stage shows a phase overview or the Add Movement card. */
+export function stageCard(wheel: WheelState | undefined, session: FullWorkoutSession): WheelCard | null {
+  const key = resolveCardKey(wheel, session);
+  return wheelCards(session).find((c) => c.key === key) ?? null;
 }
 
 export const ROLL_MS = 380;

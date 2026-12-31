@@ -1,4 +1,5 @@
 import { exportBackupJson, shareOrDownloadBackup } from "../../backup/backup.ts";
+import type { FitnessDb } from "../../db/client.ts";
 import { formatIsoWithOffset } from "../../db/dates.ts";
 import type { BodyArea, CoverageGroup, AdditionalGoalType, AestheticPreset, InjurySeverity, SexValue } from "../../db/enums.ts";
 import { addInjury } from "../../injuries/injuries.ts";
@@ -14,6 +15,20 @@ import { combineHeightFeetInches, type ProfileDraft } from "../profileForm.ts";
 import { parsePriorityOrder } from "../../onboarding/goals.ts";
 import { loadEquipmentPreset } from "../../equipment/homeGymPreset.ts";
 import type { HandlerContext } from "./context.ts";
+
+/**
+ * What finishing onboarding announces. Calibration is the last onboarding step, so when it was
+ * done today, today's training is already finished and no workout is waiting.
+ */
+export async function onboardingCompleteMessage(db: FitnessDb): Promise<string> {
+  const today = (await getDayBoundaryStatus(db)).currentTrainingDay;
+  const calibratedToday = (await db.getAll("workout_logs")).some(
+    (log) => log.kind === "calibration" && log.state === "completed" && log.date === today
+  );
+  return calibratedToday
+    ? "Onboarding complete. Calibration is done, so today's training is complete."
+    : "Onboarding complete. Today's workout is ready.";
+}
 
 export function wireOnboardingHandlers(ctx: HandlerContext): void {
   const { root, state, render } = ctx;
@@ -282,7 +297,7 @@ export function wireOnboardingHandlers(ctx: HandlerContext): void {
     await completeOnboarding(state.db);
     state.onboardingCompleted = true;
     state.tab = "home";
-    state.notice = { type: "ok", text: "Onboarding complete. Today's workout is ready." };
+    state.notice = { type: "ok", text: await onboardingCompleteMessage(state.db) };
     await render(root, state);
   });
 }

@@ -79,9 +79,14 @@ export interface WeekContext {
   freshDates?: ReadonlySet<string>;
   /** Today's real plan, when there is one to describe. */
   todayPlan?: { lifts: number; minutes: number } | null;
+  /**
+   * The day onboarding was finished. Earlier days had no plan yet, so they are never missed.
+   * Null or absent when unknown.
+   */
+  planStart?: string | null;
 }
 
-type DayTone = "done" | "pr" | "todo" | "missed" | "rest";
+type DayTone = "done" | "pr" | "todo" | "missed" | "rest" | "before";
 
 interface DayFace {
   look: ReturnType<typeof sessionLook>;
@@ -95,15 +100,18 @@ function dayFace(day: WeeklySkeletonDay, ctx: WeekContext): DayFace {
   const summary = ctx.summaries.get(day.date);
   const scheduled = sessionLook(day);
   const stretching = scheduled.key === "rest" && (summary?.kind === "stretch" || (!summary && ctx.stretchDates.has(day.date)));
-  const look = stretching
+  const look = summary?.calibration
+    ? { key: "full" as const, ...LOOKS.full, label: "Calibration" }
+    : stretching
     ? { key: "stretch" as const, ...LOOKS.stretch }
     : scheduled.key === "rest" && summary
       ? { key: "training" as const, ...LOOKS.training, label: "Unplanned Workout" }
       : scheduled;
+  const beforePlan = Boolean(ctx.planStart) && day.date < ctx.planStart!;
   const tone: DayTone = summary
     ? summary.prs.length > 0 ? "pr" : "done"
     : look.key === "rest" ? "rest"
-    : day.date < ctx.today ? "missed"
+    : day.date < ctx.today ? (beforePlan ? "before" : "missed")
     : "todo";
   return { look, tone, summary, sleeping: tone === "rest" && day.date === ctx.today };
 }
@@ -131,7 +139,8 @@ const TONE_TEXT: Record<DayTone, string> = {
   pr: "completed with a personal record",
   todo: "planned",
   missed: "not logged",
-  rest: "rest day"
+  rest: "rest day",
+  before: "before setup"
 };
 
 /** "Dec 21–27", or "Dec 28 – Jan 3" across a month end. */
@@ -262,6 +271,7 @@ function rowDetail(day: WeeklySkeletonDay, face: DayFace, ctx: WeekContext, stag
   }
   if (tone === "rest") return day.date < ctx.today ? "Recovery completed" : "Open recovery slot";
   if (tone === "missed") return "Not logged";
+  if (tone === "before") return "Before setup";
   if (look.key === "stretch" && day.day_kind === "rest") return "Optional stretching · ~20 min";
   if (day.date === ctx.today && ctx.todayPlan && !staged) {
     return ctx.todayPlan.lifts > 0

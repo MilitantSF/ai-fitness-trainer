@@ -25,7 +25,7 @@ import { initialLaunchTab } from "./ui/launchTab.ts";
 import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/profileInteractions.ts";
 import { wireSplitSelector } from "./ui/profileForm.ts";
 import { renderRestTimerBar, renderWorkoutView, restRingOffset } from "./ui/workoutView.ts";
-import { createRestTimerState, syncRestTimerToSession } from "./ui/restTimer.ts";
+import { createRestTimerState, syncRestTimerToSession, syncRestTimerToStage } from "./ui/restTimer.ts";
 import {
   ingestNotice,
   renderNotificationBell,
@@ -52,7 +52,7 @@ import {
 import { installOverlayHandlers, syncOverlaysAfterRender } from "./ui/overlays.ts";
 import { syncPinnedOffsets } from "./ui/pinnedChrome.ts";
 import { dismissLaunchSplash } from "./pwa/splash.ts";
-import { createWheelState, stageMovementId } from "./ui/workoutWheel.ts";
+import { createWheelState } from "./ui/workoutWheel.ts";
 
 async function bootstrap(): Promise<void> {
   const root = document.querySelector<HTMLDivElement>("#app");
@@ -355,12 +355,9 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
   ingestNotice(state);
 
   if (state.tab === "workout") {
-    syncRestTimerToSession(state.restTimer, state.activeSession);
-    // The movement on stage sets the rest duration, never interrupting a running countdown.
-    const onStage = state.activeSession ? stageMovementId(state.workoutWheel, state.activeSession) : null;
-    if (onStage !== null) {
-      syncRestTimerToSession(state.restTimer, state.activeSession, { movementId: onStage });
-    }
+    // The card on stage sets the duration: a lift's rest, or a cool-down stretch's hold.
+    // Never interrupts a running countdown.
+    syncRestTimerToStage(state.restTimer, state.activeSession, state.workoutWheel);
   }
 
   // Home's sheets and open widget belong to Home: leaving it closes them.

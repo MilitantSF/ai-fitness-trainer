@@ -26,7 +26,7 @@ export interface HumeEntryInput {
   lean_mass: number;
   skeletal_muscle_mass: number;
   visceral_fat: number;
-  bmr: number;
+  bmr?: number | null;
   segments?: HumeSegmentInput[] | null;
 }
 
@@ -53,8 +53,10 @@ export function validateHumeInput(input: HumeEntryInput): void {
   if (!Number.isFinite(input.visceral_fat) || input.visceral_fat < 0) {
     throw new Error("Visceral fat must be 0 or greater.");
   }
-  if (!Number.isFinite(input.bmr) || input.bmr <= 0) {
-    throw new Error("BMR must be a positive number.");
+  if (input.bmr !== undefined && input.bmr !== null) {
+    if (typeof input.bmr !== "number" || !Number.isFinite(input.bmr) || input.bmr <= 0) {
+      throw new Error("BMR must be a positive number.");
+    }
   }
 
   if (input.segments && input.segments.length > 0) {
@@ -97,7 +99,7 @@ export async function saveHumeEntry(
     lean_mass: Math.round(input.lean_mass * 100) / 100,
     skeletal_muscle_mass: Math.round(input.skeletal_muscle_mass * 100) / 100,
     visceral_fat: Math.round(input.visceral_fat * 100) / 100,
-    bmr: Math.round(input.bmr),
+    bmr: input.bmr == null ? null : Math.round(input.bmr),
     is_partial: !hasAllFiveSegments
   };
 
@@ -154,7 +156,7 @@ export async function updateHumeEntry(
     lean_mass: Math.round(input.lean_mass * 100) / 100,
     skeletal_muscle_mass: Math.round(input.skeletal_muscle_mass * 100) / 100,
     visceral_fat: Math.round(input.visceral_fat * 100) / 100,
-    bmr: Math.round(input.bmr),
+    bmr: input.bmr == null ? null : Math.round(input.bmr),
     is_partial: !hasAllFiveSegments
   };
   await db.put("hume_entries", updated);

@@ -85,7 +85,7 @@ export interface ReadingsSnapshot {
       lean_mass: number;
       skeletal_muscle_mass: number;
       visceral_fat: number;
-      bmr: number;
+      bmr: number | null;
       is_partial: boolean;
     } | null;
   } | null;

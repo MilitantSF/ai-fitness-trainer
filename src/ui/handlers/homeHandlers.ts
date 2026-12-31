@@ -208,8 +208,8 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
         state.notice = {
           type: "ok",
           text: saved.entry.is_partial
-            ? "Hume Pod entry saved (5 main metrics)."
-            : "Hume Pod entry saved (5 main metrics + 5 segments)."
+            ? `Hume Pod entry saved (${saved.entry.bmr == null ? 4 : 5} main metrics).`
+            : `Hume Pod entry saved (${saved.entry.bmr == null ? 4 : 5} main metrics + 5 segments).`
         };
       }
       state.humeEditorOpen = false;

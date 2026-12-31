@@ -18,7 +18,7 @@ function segSlug(seg: HumeSegment): string {
 interface HumeMetric {
   label: string;
   unit: string;
-  value: (e: HumeEntryWithSegments["entry"]) => number;
+  value: (e: HumeEntryWithSegments["entry"]) => number | null;
 }
 
 const HUME_METRICS: HumeMetric[] = [
@@ -41,15 +41,19 @@ export function renderHumeSummaryMetrics(
   const e = item.entry;
   const tiles = HUME_METRICS.map((m) => {
     const value = m.value(e);
-    const change = previous
-      ? deltaPill(value - m.value(previous.entry), (d) => String(Math.round(d * 10) / 10), "since the previous entry")
-      : "";
-    return `<div class="metric-tile"><dt>${m.label}</dt><dd>${value}${m.unit ? ` <small>${m.unit}</small>` : ""}</dd>${change}</div>`;
+    const previousValue = previous ? m.value(previous.entry) : null;
+    const change =
+      value != null && previousValue != null
+        ? deltaPill(value - previousValue, (d) => String(Math.round(d * 10) / 10), "since the previous entry")
+        : "";
+    const display = value == null ? "—" : `${value}${m.unit ? ` <small>${m.unit}</small>` : ""}`;
+    return `<div class="metric-tile"><dt>${m.label}</dt><dd>${display}</dd>${change}</div>`;
   }).join("");
+  const count = e.bmr == null ? 4 : 5;
   return `
     <dl class="metric-tiles hume-metrics-grid">${tiles}</dl>
     <div class="param-key" style="margin-top:8px">${escapeHtml(formatFriendlyDate(e.measured_at))} · ${
-      e.is_partial ? "5 main metrics" : "5 metrics and 5 segments"
+      e.is_partial ? `${count} main metrics` : `${count} metrics and 5 segments`
     }</div>
   `;
 }
@@ -94,13 +98,13 @@ export function renderHumeEntryForm(
           `<button type="button" class="icon-btn" data-action="close-hume-editor" aria-label="Close">${icon("close")}</button>`,
           "</div>"
         ]),
-    "<p>Enter your 5 main body composition metrics. Segmental data is stored locally for history and trends.</p>",
+    "<p>Enter your main body composition metrics. BMR and weight are optional. Segmental data is stored locally for history and trends.</p>",
     '<div class="form-grid" style="margin-top:8px">',
     `<label>Body Fat (%) *<input type="number" step="0.1" min="2" max="75" required name="body_fat_pct" value="${e ? e.body_fat_pct : ""}" placeholder="e.g. 16.5" /></label>`,
     `<label>Lean Mass (lb) *<input type="number" step="0.1" min="1" required name="lean_mass" value="${e ? e.lean_mass : ""}" placeholder="e.g. 158.2" /></label>`,
     `<label>Skeletal Muscle Mass (lb) *<input type="number" step="0.1" min="1" required name="skeletal_muscle_mass" value="${e ? e.skeletal_muscle_mass : ""}" placeholder="e.g. 92.4" /></label>`,
     `<label>Visceral Fat *<input type="number" step="0.1" min="0" required name="visceral_fat" value="${e ? e.visceral_fat : ""}" placeholder="e.g. 6" /></label>`,
-    `<label>BMR (kcal) *<input type="number" step="1" min="500" required name="bmr" value="${e ? e.bmr : ""}" placeholder="e.g. 1920" /></label>`,
+    `<label>BMR (kcal)<input type="number" step="1" min="500" name="bmr" value="${e?.bmr ?? ""}" placeholder="e.g. 1920" /></label>`,
     `<label>Weight (lb)<input type="number" step="0.1" min="50" max="600" name="weight_lb" value="${e?.weight_lb ?? ""}" placeholder="50–600 lb" /></label>`,
     "</div>",
     `<details style="margin-top:10px" ${editing && editing.segments.length > 0 ? "open" : ""}>`,
@@ -145,7 +149,7 @@ export function parseHumeFormData(fd: FormData): HumeEntryInput {
     lean_mass: num("lean_mass"),
     skeletal_muscle_mass: num("skeletal_muscle_mass"),
     visceral_fat: num("visceral_fat"),
-    bmr: num("bmr"),
+    bmr: optNum("bmr"),
     segments: segments.length > 0 ? segments : null
   };
 }

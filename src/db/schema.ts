@@ -490,7 +490,7 @@ export interface HumeEntryRecord {
   lean_mass: number;
   skeletal_muscle_mass: number;
   visceral_fat: number;
-  bmr: number;
+  bmr: number | null;
   is_partial: boolean;
 }
 
@@ -1221,6 +1221,13 @@ export function validateRecordForWrite<S extends StoreName>(
     case "body_metrics": {
       const r = record as BodyMetricRecord;
       assertEnumValue("body_metrics.source", BODY_METRIC_SOURCES, r.source);
+      break;
+    }
+    case "hume_entries": {
+      const r = record as HumeEntryRecord;
+      if (r.bmr !== null && (typeof r.bmr !== "number" || !Number.isFinite(r.bmr) || r.bmr <= 0)) {
+        throw new Error("Invalid hume_entries.bmr: expected a positive number or null.");
+      }
       break;
     }
     case "hume_segments": {

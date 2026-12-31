@@ -3,6 +3,11 @@ interface KVNamespaceBinding {
   get(key: string, type: "json"): Promise<unknown>;
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
+  list?(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{
+    keys: { name: string }[];
+    list_complete: boolean;
+    cursor?: string;
+  }>;
 }
 
 export interface Env {
@@ -59,6 +64,8 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
 interface UserKeys {
   latest: string;
   meta: string;
+  /** Prefix for this user's stored beta reports: u:<hash>:beta: */
+  betaPrefix: string;
 }
 
 function configuredTokens(env: Env): string[] {
@@ -131,7 +138,7 @@ async function authenticate(request: Request, env: Env): Promise<UserKeys> {
 
   // The storage namespace is derived only from the authenticated token's SHA-256 hash.
   const hex = Array.from(a.slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return { latest: "u:" + hex + ":latest", meta: "u:" + hex + ":meta" };
+  return { latest: "u:" + hex + ":latest", meta: "u:" + hex + ":meta", betaPrefix: "u:" + hex + ":beta:" };
 }
 
 const REGISTERED_PREFIX = "reg:";
@@ -482,8 +489,64 @@ function nextTimestamp(previous: string | undefined): string {
   return new Date(!Number.isNaN(prev) && prev >= now ? prev + 1 : now).toISOString();
 }
 
+const BETA_REPORT_FORMAT = "fitness-ai-beta-report-1";
+export const BETA_REPORT_RETENTION = 14;
+
+function isBetaReport(value: unknown): value is JsonObject {
+  return isObject(value) && value.format === BETA_REPORT_FORMAT;
+}
+
+/** Sortable UTC key part, so the newest reports sort last regardless of the phone's UTC offset. */
+function betaReportKeySuffix(report: JsonObject, receivedAt: Date): string {
+  const exported = typeof report.exported_at === "string" ? Date.parse(report.exported_at) : NaN;
+  const stamp = new Date(Number.isNaN(exported) ? receivedAt.getTime() : exported).toISOString();
+  const trigger =
+    typeof report.beta_trigger === "string" && /^[a-z_]{1,32}$/.test(report.beta_trigger) ? report.beta_trigger : "report";
+  return stamp + ":" + trigger;
+}
+
+async function listBetaReportKeys(env: Env, keys: UserKeys): Promise<string[]> {
+  const names: string[] = [];
+  const list = env.HEALTH_SYNC_KV.list;
+  if (!list) return names;
+  let cursor: string | undefined;
+  do {
+    const page = await list.call(env.HEALTH_SYNC_KV, { prefix: keys.betaPrefix, cursor, limit: 1000 });
+    for (const key of page.keys) names.push(key.name);
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  return names.sort();
+}
+
+/**
+ * Stores one beta report under the authenticated user's own beta prefix and
+ * keeps only the newest BETA_REPORT_RETENTION reports. Never reads or writes
+ * the user's health export (:latest) or its metadata (:meta).
+ */
+async function storeBetaReport(report: JsonObject, env: Env, keys: UserKeys): Promise<JsonObject> {
+  const receivedAt = new Date();
+  const key = keys.betaPrefix + betaReportKeySuffix(report, receivedAt);
+  const value = JSON.stringify({ received_at: receivedAt.toISOString(), report });
+  if (encoder.encode(value).byteLength > MAX_BODY_BYTES) {
+    throw new HttpError(413, "Beta report exceeds the 10 MB limit.");
+  }
+  return serialized(async () => {
+    await env.HEALTH_SYNC_KV.put(key, value);
+    const stored = await listBetaReportKeys(env, keys);
+    const excess = stored.length - BETA_REPORT_RETENTION;
+    if (excess > 0) {
+      for (const old of stored.slice(0, excess)) {
+        await env.HEALTH_SYNC_KV.delete(old);
+      }
+    }
+    return { ok: true, beta_report: true, stored_at: receivedAt.toISOString() };
+  });
+}
+
 async function storeExport(request: Request, env: Env, keys: UserKeys): Promise<JsonObject> {
-  const incoming = validatePayload(await readJsonBody(request));
+  const body = await readJsonBody(request);
+  if (isBetaReport(body)) return storeBetaReport(body, env, keys);
+  const incoming = validatePayload(body);
   const metricsCount = incoming.metrics.reduce<number>(
     (count, group) => count + (isObject(group) && Array.isArray(group.data) ? group.data.length : 0),
     0

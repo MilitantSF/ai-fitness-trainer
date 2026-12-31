@@ -20,6 +20,7 @@ import { healthRelayUiState, renderHealthRelayStatus } from "./ui/healthRelayVie
 import { formatRestTime, type ActiveTab, type AppState } from "./ui/state.ts";
 import { captureRenderSnapshot, installBetaSessionCapture, recordBetaSessionEvent } from "./beta/sessionEvents.ts";
 import { runMidnightBetaSnapshot } from "./beta/snapshots.ts";
+import { scheduleBetaReportUpload } from "./beta/upload.ts";
 import { initialLaunchTab } from "./ui/launchTab.ts";
 import { wireHeightWheels, wireMusclePicker, wirePriorityBricks } from "./ui/profileInteractions.ts";
 import { wireSplitSelector } from "./ui/profileForm.ts";
@@ -148,7 +149,7 @@ async function bootstrap(): Promise<void> {
   const refreshIfDateChanged = async () => {
     const today = formatTrainingDate(new Date());
     scheduleMidnightRefresh();
-    void runMidnightBetaSnapshot(state.db).catch(() => undefined);
+    scheduleBetaReportUpload(state.db, runMidnightBetaSnapshot(state.db));
     if (today === renderedDate) return;
     recordBetaSessionEvent({ category: "calendar", name: "date_rollover", detail: { from: renderedDate, to: today } });
     renderedDate = today;
@@ -199,6 +200,8 @@ async function bootstrap(): Promise<void> {
   await render(root, state);
   // CL-02: fade out the launch splash once the first render is on screen.
   dismissLaunchSplash();
+  // Beta reports saved earlier (including the midnight catch-up) upload silently after first render.
+  scheduleBetaReportUpload(db, runMidnightBetaSnapshot(db));
 
   // Health relay sync never blocks app launch.
   const backgroundHealthSync = () => {

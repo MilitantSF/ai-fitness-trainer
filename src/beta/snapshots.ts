@@ -4,6 +4,7 @@ import type { BetaBundleTrigger, BetaExportBundleRecord } from "../db/schema.ts"
 import { getAppSetting, setAppSetting } from "../data/settingsStore.ts";
 import { buildBetaReport } from "./report.ts";
 import { newId, pruneOldest } from "./redact.ts";
+import { uploadPendingBetaReports } from "./upload.ts";
 
 export const BETA_BUNDLE_RETENTION = 30;
 export const BETA_MIDNIGHT_SETTING = "beta_midnight_auto_export";
@@ -35,6 +36,9 @@ async function saveBundle(db: FitnessDb, trigger: BetaBundleTrigger, date: strin
   };
   await db.add("beta_export_bundles", record);
   await pruneOldest(db, "beta_export_bundles", BETA_BUNDLE_RETENTION);
+  // Post-workout and manual reports upload right away while the app is open.
+  // Midnight reports upload on the next launch/resume. Silent; never throws.
+  if (trigger !== "midnight") void uploadPendingBetaReports(db);
   return record;
 }
 

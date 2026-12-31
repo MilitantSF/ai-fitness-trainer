@@ -213,7 +213,6 @@ export function wireSettingsHandlers(ctx: HandlerContext): void {
         homeSheet: null,
         homeExpandedWidget: null,
         weekOpen: false,
-        weekDraft: [],
         notice: { type: "ok", text: "All app data was cleared. You can start onboarding again from the beginning." }
       } satisfies Partial<AppState>);
       if (persistence.persisted) {

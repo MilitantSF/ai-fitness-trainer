@@ -4,7 +4,6 @@ import type { FallbackSlot } from "../db/enums.ts";
 import type { FullWorkoutSession } from "../logging/logger.ts";
 import type { EffectiveParameter } from "../parameters/engine.ts";
 import type { FallbackCandidate } from "../plans/types.ts";
-import type { StagedMove } from "../plans/weekMoves.ts";
 import type { PersistenceResult, SwStatus } from "../pwa/platform.ts";
 
 export type ActiveTab =
@@ -122,8 +121,6 @@ export interface AppState {
   seenDoneDates?: ReadonlySet<string>;
   /** The Home calendar card is open, showing the full week. */
   weekOpen?: boolean;
-  /** Moves made in the open week view and not saved yet. */
-  weekDraft?: StagedMove[];
   /** Short note shown inside the week view after a move. */
   weekMessage?: string | null;
   /** Review Item 3: Notification Center sheet is open. */

@@ -176,7 +176,7 @@ function moveAllowed(
   return missed.has(from) && target.day_kind === "rest";
 }
 
-/** A move made in the open week view and not saved yet. */
+/** A move of a workout from one day to another. */
 export interface StagedMove {
   from: string;
   to: string;

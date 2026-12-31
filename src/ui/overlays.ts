@@ -86,7 +86,7 @@ export function installOverlayHandlers(): void {
     }
     const sheet = document.querySelector<HTMLElement>("[data-sheet] .sheet");
     if (!sheet) {
-      if (ev.key === "Escape") document.querySelector<HTMLElement>('[data-week-card][data-open="true"] [data-week-close]')?.click();
+      if (ev.key === "Escape") document.querySelector<HTMLElement>('[data-week-card][data-open="true"] [data-action=toggle-week]')?.click();
       return;
     }
     if (ev.key === "Escape") {

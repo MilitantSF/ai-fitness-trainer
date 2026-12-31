@@ -289,15 +289,12 @@ describe("staging several moves", () => {
     expect((await loadWeekSchedule(db, MON)).approvedGaps.map(key).sort()).toEqual(gapsA.map(key).sort());
   });
 
-  it("shows a neutral close when clean, and save plus discard once a move is staged", async () => {
+  it("shows no save, discard or close buttons in the header, and keeps the spacing warning", async () => {
     await open(WED);
-    const clean = renderFullWeek(await loadWeekBoard(db, WED), weekContext(WED), { busy: false });
-    expect(clean).not.toMatch(/save-week|discard-week|is-staged/);
-    const dirty = renderFullWeek(await loadWeekBoard(db, WED, [{ from: WED, to: THU }]), weekContext(WED), { busy: false, staged: 1 });
-    expect(dirty).toContain('class="icon-btn week-save" data-action="save-week"');
-    expect(dirty).toContain('class="icon-btn week-discard" data-action="discard-week" data-week-close');
-    expect(dirty.match(/ is-staged/g)).toHaveLength(2);
-    expect(dirty).toContain("Move Anyway");
+    await commitWeekMoves(db, [{ from: WED, to: THU }]);
+    const html = renderFullWeek(await loadWeekBoard(db, WED), weekContext(WED), { busy: false });
+    expect(html).not.toMatch(/save-week|discard-week|close-week|is-staged|week-actions/);
+    expect(html).toContain("Move Anyway");
   });
 });
 
@@ -488,7 +485,7 @@ describe("header, strip and week view", () => {
     expect(html.match(/ data-droppable/g)).toHaveLength(5);
     expect(html).toContain("look-pull today can-drag");
     expect(html).toContain("Move Anyway");
-    expect(html).toContain('data-action="close-week"');
+    expect(html).not.toContain('data-action="close-week"');
     // While a plan is being built nothing can move.
     const busy = renderFullWeek(board, weekContext(board.today), { busy: true });
     expect(busy).not.toMatch(/ data-draggable| data-droppable/);

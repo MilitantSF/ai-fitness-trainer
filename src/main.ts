@@ -362,7 +362,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
 
   // Home's sheets and open widget belong to Home: leaving it closes them.
   if (state.tab !== "home") {
-    Object.assign(state, { weekOpen: false, weekDraft: [], weekMessage: null, homeSheet: null, homeExpandedWidget: null });
+    Object.assign(state, { weekOpen: false, weekMessage: null, homeSheet: null, homeExpandedWidget: null });
   }
 
   let contentHtml = "";

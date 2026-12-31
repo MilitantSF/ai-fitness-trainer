@@ -270,12 +270,14 @@ describe("open week", () => {
     expect(html).not.toContain("Start New Day");
   });
 
-  it("holds Start and Stretch back while moves are staged", async () => {
-    const state = await setup(WED, { weekOpen: true, weekDraft: [{ from: WED, to: THU }] });
+  it("shows Start and Stretch straight away on the saved week after a move", async () => {
+    const state = await setup(WED, { weekOpen: true });
+    await commitWeekMoves(db, [{ from: FRI, to: SAT }]);
     const html = await renderHomeView(state);
     const { full: sheet } = views(html);
-    expect(sheet).toContain('data-action="save-week"');
-    expect(sheet).not.toMatch(/row-pill|week-foot/);
+    expect(sheet).not.toMatch(/save-week|discard-week|close-week/);
+    expect(sheet).toMatch(/row-pill/);
+    expect(sheet).toContain('class="week-foot"');
   });
 
   it("plans stretching on a later rest day without touching today, and a moved workout replaces it", async () => {
@@ -504,15 +506,16 @@ describe("moving a missed workout forward", () => {
     expect(Object.keys(movesIn(full)[WED]!)).toEqual([SAT, SUN]);
   });
 
-  it("shows the missed X cleared once the missed workout is staged onto an open rest day", async () => {
-    const state = await setup(WED, { weekOpen: true, weekDraft: [{ from: MON, to: THU }] });
+  it("shows the missed X cleared once the missed workout is moved onto an open rest day", async () => {
+    const state = await setup(WED, { weekOpen: true });
+    await commitWeekMoves(db, [{ from: MON, to: THU }]);
     const { strip, full } = views(await renderHomeView(state));
     expect(row(full, MON)).not.toContain("center-miss");
     expect(row(full, MON)).not.toContain(" data-draggable");
-    expect(row(full, THU)).toContain("is-staged");
+    expect(row(full, THU)).not.toContain("is-staged");
     expect(row(full, THU)).toContain("Push");
     expect(strip).toBeTruthy();
-    expect(full).toContain('data-action="save-week"');
+    expect(full).not.toContain('data-action="save-week"');
   });
 
   it("saves a missed workout moved onto a later rest day, and the past day stays a rest day without its X", async () => {

@@ -574,11 +574,11 @@
   font-size: 0.88rem;
 }
 
-/* Title and count on the left, close or save on the right. */
+/* Title and count of the open week. */
 .week-head {
   display: grid;
   flex: none;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   margin: 2px 4px;
@@ -632,30 +632,6 @@
   border-radius: 99px;
   background: linear-gradient(90deg, #34d399, var(--accent));
   transform-origin: left;
-}
-
-.week-actions {
-  grid-column: 2;
-  display: flex;
-  justify-content: flex-end;
-  gap: 4px;
-}
-
-.week-actions .icon-btn {
-  width: 44px;
-  height: 44px;
-}
-
-.week-save {
-  color: var(--ok);
-  background: rgb(95 227 178 / 0.16);
-  box-shadow: inset 0 0 0 1px var(--ok-line);
-}
-
-.week-discard {
-  color: var(--danger);
-  background: rgb(255 138 138 / 0.13);
-  box-shadow: inset 0 0 0 1px var(--danger-line);
 }
 
 .week-board {
@@ -812,11 +788,6 @@
   border-color: var(--accent);
   background: linear-gradient(90deg, rgb(92 207 255 / 0.2), rgb(15 23 42 / 0.88) 70%);
   box-shadow: 0 0 18px rgb(92 207 255 / 0.3), inset 0 0 12px rgb(92 207 255 / 0.14);
-}
-
-.week-card.is-staged {
-  border-color: var(--ok-line);
-  background: rgb(95 227 178 / 0.1);
 }
 
 .week-card.today .week-badge:not(.done) {

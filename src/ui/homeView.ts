@@ -86,23 +86,16 @@ function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
-/** The full week with its staged moves. Moves that no longer fit the saved week are dropped. */
+/** The full week as saved. */
 async function renderWeekWithMoves(
   state: AppState,
   ctx: WeekContext,
   extras: Pick<Parameters<typeof renderFullWeek>[2], "menu" | "extra">
 ): Promise<string> {
-  const load = () => loadWeekBoard(state.db, ctx.today, state.weekDraft);
-  const board = await load().catch((err: unknown) => {
-    if (!state.weekDraft?.length) throw err;
-    state.weekDraft = [];
-    state.weekMessage = err instanceof Error ? err.message : "Your week changed. Please make those moves again.";
-    return load();
-  });
+  const board = await loadWeekBoard(state.db, ctx.today);
   return renderFullWeek(board, ctx, {
     busy: Boolean(state.grokBusy),
     message: state.weekMessage,
-    staged: state.weekDraft?.length ?? 0,
     ...extras
   });
 }

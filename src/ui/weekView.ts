@@ -255,7 +255,7 @@ function plannedSize(day: WeeklySkeletonDay): string {
   return `~${plural(lifts, "lift")} · ~${Math.max(20, Math.round((lifts * 9 + 5) / 5) * 5)} min`;
 }
 
-function rowDetail(day: WeeklySkeletonDay, face: DayFace, ctx: WeekContext, staged: boolean): string {
+function rowDetail(day: WeeklySkeletonDay, face: DayFace, ctx: WeekContext): string {
   const { summary, tone, look } = face;
   if (summary) {
     const work = [
@@ -273,7 +273,7 @@ function rowDetail(day: WeeklySkeletonDay, face: DayFace, ctx: WeekContext, stag
   if (tone === "missed") return "Not logged";
   if (tone === "before") return "Before setup";
   if (look.key === "stretch" && day.day_kind === "rest") return "Optional stretching · ~20 min";
-  if (day.date === ctx.today && ctx.todayPlan && !staged) {
+  if (day.date === ctx.today && ctx.todayPlan) {
     return ctx.todayPlan.lifts > 0
       ? `${plural(ctx.todayPlan.lifts, "lift")} · ${ctx.todayPlan.minutes} min`
       : `${ctx.todayPlan.minutes} min`;
@@ -295,7 +295,7 @@ function rowPill(day: WeeklySkeletonDay, face: DayFace, ctx: WeekContext, busy: 
   return "";
 }
 
-function weekCard({ day, lock, missed }: WeekBoardDay, ctx: WeekContext, busy: boolean, staged: boolean, anyStaged: boolean): string {
+function weekCard({ day, lock, missed }: WeekBoardDay, ctx: WeekContext, busy: boolean): string {
   const face = dayFace(day, ctx);
   const { look } = face;
   const isRest = day.day_kind === "rest";
@@ -304,21 +304,20 @@ function weekCard({ day, lock, missed }: WeekBoardDay, ctx: WeekContext, busy: b
   const canDrag = (!lock || missedSource) && !busy && !isRest;
   const canDrop = !lock && !busy;
   const isToday = day.date === ctx.today;
-  const live = isToday && !anyStaged && ctx.todayAction.kind !== "open";
+  const live = isToday && ctx.todayAction.kind !== "open";
   const status = missedSource && !busy
     ? "Missed. Can be moved to an open rest day from today on"
     : lock
       ? LOCK_TEXT[lock]
     : canDrag ? "Can be moved" : busy ? "Locked for a moment" : "Open day";
   const name = sessionName(day, face);
-  const detail = rowDetail(day, face, ctx, staged);
-  // Starting or adding work waits until staged moves are saved or discarded.
-  const pill = anyStaged ? "" : rowPill(day, face, ctx, busy);
+  const detail = rowDetail(day, face, ctx);
+  const pill = rowPill(day, face, ctx, busy);
   return `
     <div class="week-row">
-      <button type="button" class="week-card look-${look.key}${isToday ? " today" : ""}${live ? " is-live" : ""}${lock && !missedSource ? " is-locked is-" + lock : lock ? " is-" + lock : ""}${canDrag ? " can-drag" : ""}${staged ? " is-staged" : ""} tone-${face.tone}${pill ? " has-pill" : ""}"
+      <button type="button" class="week-card look-${look.key}${isToday ? " today" : ""}${live ? " is-live" : ""}${lock && !missedSource ? " is-locked is-" + lock : lock ? " is-" + lock : ""}${canDrag ? " can-drag" : ""} tone-${face.tone}${pill ? " has-pill" : ""}"
         data-week-day="${day.date}" data-week-label="${escapeHtml(look.label)}"${canDrag ? " data-draggable" : ""}${canDrop ? " data-droppable" : canDrag ? "" : ' aria-disabled="true"'}${isToday ? ' aria-current="date"' : ""}
-        aria-label="${escapeHtml(`${formatFriendlyDate(day.date)}, ${name}. ${detail.replace(/<[^>]+>/g, " ").trim()}. ${status}${staged ? ". Changed, not saved" : ""}`)}">
+        aria-label="${escapeHtml(`${formatFriendlyDate(day.date)}, ${name}. ${detail.replace(/<[^>]+>/g, " ").trim()}. ${status}`)}">
         ${live ? LIVE_FX : ""}
         ${isToday ? '<span class="today-tag">TODAY</span>' : ""}
         <span class="week-date"><span class="week-wd">${day.weekday.toUpperCase()}</span><span class="week-num">${Number(day.date.slice(8))}</span></span>
@@ -353,9 +352,8 @@ export function weekProgress(
 export function renderFullWeek(
   board: WeekBoard,
   ctx: WeekContext,
-  opts: { busy: boolean; message?: string | null; staged?: number; menu?: OverflowMenuItem[]; extra?: string }
+  opts: { busy: boolean; message?: string | null; menu?: OverflowMenuItem[]; extra?: string }
 ): string {
-  const staged = opts.staged ?? 0;
   const tones = Object.fromEntries(
     Object.entries(board.checks).map(([from, targets]) => [
       from,
@@ -366,8 +364,6 @@ export function renderFullWeek(
   const movable = !opts.busy && board.days.some((d) => !d.lock && d.day.day_kind !== "rest");
   const hint = opts.busy
     ? "Your workout is being built. You can move days in a moment."
-    : staged > 0
-      ? `${plural(staged, "move")} not saved yet. Keep going, or use the check to save.`
     : movable
       ? HINT
       : "No workouts left to move this week.";
@@ -379,20 +375,12 @@ export function renderFullWeek(
           <h3>This Week <span>· ${range}</span></h3>
           <p class="week-count"><b>${done} of ${planned}</b> sessions${prs > 0 ? ` · <em>${plural(prs, "PR")}</em>` : ""}</p>
         </div>
-        <div class="week-actions">${
-          staged > 0
-            ? `
-            <button type="button" class="icon-btn week-discard" data-action="discard-week" data-week-close aria-label="Discard moves">${icon("close")}</button>
-            <button type="button" class="icon-btn week-save" data-action="save-week" aria-label="Save ${plural(staged, "move")}">${icon("check")}</button>`
-            : `
-            <button type="button" class="icon-btn" data-action="close-week" data-week-close aria-label="Close">${icon("close")}</button>`
-        }</div>
       </div>
       <div class="week-progress" role="progressbar" aria-label="Sessions completed" aria-valuemin="0" aria-valuemax="${planned}" aria-valuenow="${done}"><span style="transform:scaleX(${planned > 0 ? Math.round((done / planned) * 1000) / 1000 : 0})"></span></div>
       <div class="week-scroll">
       <div class="week-board" data-week-board data-week-moves="${escapeHtml(JSON.stringify(opts.busy ? {} : tones))}">
         <p class="week-hint" role="status" data-week-hint data-default-hint="${escapeHtml(hint)}">${escapeHtml(opts.message ?? hint)}</p>
-        <div class="week-list">${board.days.map((d) => weekCard(d, ctx, opts.busy, board.changed.includes(d.day.date), staged > 0)).join("")}</div>
+        <div class="week-list">${board.days.map((d) => weekCard(d, ctx, opts.busy)).join("")}</div>
         <div class="week-legend" aria-hidden="true"><span class="lg-ok">Good fit</span><span class="lg-warn">Too close</span></div>
         <div class="week-confirm" role="alertdialog" aria-label="Move not recommended" data-week-confirm hidden>
           ${icon("alert")}
@@ -403,16 +391,12 @@ export function renderFullWeek(
           </div>
         </div>
       </div>
-      ${
-        staged > 0
-          ? ""
-          : `${opts.extra ?? ""}
+      ${opts.extra ?? ""}
       <div class="week-foot">
         <button type="button" class="btn small" data-action="open-day-override">Day Override</button>
         <button type="button" class="btn small" data-action="start-unplanned-workout">+ Log Unplanned</button>
         ${overflowMenu("today", "More options for today", opts.menu ?? [])}
-      </div>`
-      }
+      </div>
       </div>
   `;
 }

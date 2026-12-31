@@ -60,7 +60,7 @@ class FakeEl {
 }
 
 function page(patch: Partial<AppState> = {}) {
-  const state = { weekOpen: false, weekDraft: [], weekMessage: null, ...patch } as unknown as AppState;
+  const state = { weekOpen: false, weekMessage: null, ...patch } as unknown as AppState;
   const els: Record<string, FakeEl> = {};
   const root = {
     querySelector: (s: string) => els[s] ?? null,
@@ -80,11 +80,8 @@ function page(patch: Partial<AppState> = {}) {
       "[data-week-card]": card,
       '[data-action="toggle-week"]': card.parts[".strip-grabber"],
       '[data-action="open-week"]': new FakeEl(),
-      '[data-action="close-week"]': new FakeEl(),
       "[data-week-hint]": new FakeEl()
     });
-    if (state.weekDraft?.length) els['[data-action="discard-week"]'] = new FakeEl();
-    else delete els['[data-action="discard-week"]'];
   };
   const render = vi.fn(async () => {
     draw();
@@ -137,7 +134,7 @@ describe("pill gesture", () => {
 });
 
 describe("calendar card", () => {
-  it("opens and closes in place from the pill, a day tile and the X, without a redraw", () => {
+  it("opens and closes in place from the pill and a day tile, without a redraw", () => {
     const p = page();
     p.touch(0);
     expect(p.isOpen()).toBe(true);
@@ -153,7 +150,7 @@ describe("calendar card", () => {
     expect(p.isOpen()).toBe(false);
     p.pill().fire("click");
     expect(p.isOpen()).toBe(true);
-    p.tap("close-week");
+    p.pill().fire("click");
     expect(p.isOpen()).toBe(false);
     p.tap("open-week");
     expect(p.isOpen()).toBe(true);
@@ -209,22 +206,17 @@ describe("calendar card", () => {
     expect(p.isOpen()).toBe(true);
   });
 
-  it("keeps staged moves on a tap or flick of the pill and asks to save, while the X discards them", async () => {
-    const p = page({ weekOpen: true, weekDraft: [{ from: "2026-12-14", to: "2026-12-15", approved: false }] });
-    for (const dy of [0, -90]) {
-      p.els["[data-week-hint]"]!.textContent = "";
-      p.touch(dy);
-      expect(p.isOpen()).toBe(true);
-      expect(p.state.weekDraft).toHaveLength(1);
-      expect(p.els["[data-week-hint]"]!.textContent).toContain("Save your moves");
-    }
-    p.tap("discard-week");
-    expect(p.state.weekDraft).toEqual([]);
+  it("closes on a tap or flick of the pill and clears a move message", async () => {
+    const p = page({ weekOpen: true, weekMessage: "That day is locked, so this workout can't move there." });
+    p.touch(-90);
+    expect(p.state.weekMessage).toBeNull();
     await vi.advanceTimersByTimeAsync(0);
     expect(p.render).toHaveBeenCalledOnce();
     expect(p.isOpen()).toBe(false);
     p.touch(0);
     expect(p.isOpen()).toBe(true);
+    p.touch(0);
+    expect(p.isOpen()).toBe(false);
   });
 
   it("switches at once with reduced motion", () => {

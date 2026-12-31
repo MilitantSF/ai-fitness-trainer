@@ -1,6 +1,6 @@
 /**
  * Touch-first moving for the week view: press and drag a card, or tap a card and then a day.
- * Works on the rendered cards only; staging the move is the caller's job.
+ * Works on the rendered cards only; saving the move is the caller's job.
  */
 const DRAG_START_PX = 6;
 /** Drop warnings by origin and target date. An empty string means the drop is recommended. */

@@ -26,7 +26,7 @@ export async function renderHistoryView(state: AppState): Promise<string> {
       : null;
   const [latestHume, ...olderHume] = humeEntries;
   const editButton = (id: number | undefined) =>
-    `<button type="button" class="btn small" data-action="edit-hume-entry" data-id="${id}">Edit</button>`;
+    `<button type="button" class="btn small" data-action="edit-hume-entry" data-id="${id}">Edit</button><button type="button" class="btn small" data-action="delete-hume-entry" data-id="${id}">Delete</button>`;
   const humeSection = `
     <div class="card" data-hume-history>
       <div class="card-head">
@@ -52,7 +52,7 @@ export async function renderHistoryView(state: AppState): Promise<string> {
         )
         .join("")}
     </div>
-    ${state.humeEditorOpen ? renderHumeEntryForm(editingHume) : ""}
+    ${state.humeEditorOpen && editingHume ? renderHumeEntryForm(editingHume) : ""}
   `;
   if (logs.length === 0) {
     return `

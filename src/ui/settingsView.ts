@@ -15,7 +15,7 @@ import { DEFAULT_OURA_CLIENT_ID } from "../data/oura.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
 import { getDataQualityStatus } from "../data/trends.ts";
 import { getLatestHumeEntry } from "../data/hume.ts";
-import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
+import { renderHumeSummaryMetrics } from "./humeView.ts";
 import { appleHealthConnectionState, formatLocalDateTime, renderHealthRelaySettings } from "./healthRelayView.ts";
 import { renderXaiApiKeyGuide } from "./xaiKeyGuide.ts";
 import { overflowMenu, statusChip } from "./components.ts";
@@ -262,6 +262,8 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <dd>${profile?.height_in ? escapeHtml(formatHeightFeetInches(profile.height_in)) : "Not set"}</dd>
         <dt>Weight</dt>
         <dd>${latestWeight ? `${latestWeight} lb` : "Not set"}</dd>
+        <dt>Target Weight</dt>
+        <dd data-settings-target-weight>${profile?.target_weight_lb ? `${profile.target_weight_lb} lb` : "Not set"}</dd>
         <dt>Sex</dt>
         <dd>${profile?.sex === "male" ? "Male" : profile?.sex === "female" ? "Female" : "Not set"}</dd>
         <dt>Training Days per Week</dt>
@@ -312,6 +314,13 @@ export async function renderSettingsView(state: AppState): Promise<string> {
                 <dt>Training Day</dt>
         <dd>${escapeHtml(dayStatus.currentTrainingDay)}</dd>
       </dl>
+      <form data-form="settings-target-weight" class="form-grid" style="margin-top:10px">
+        <label>Target Weight (lb, optional)<input type="number" inputmode="decimal" step="0.1" min="50" max="600" name="target_weight_lb" value="${profile?.target_weight_lb ?? ""}" placeholder="Leave blank for no target" /></label>
+        <div class="btn-row">
+          <button type="submit" class="btn small primary">Save Target Weight</button>
+          ${profile?.target_weight_lb ? '<button type="button" class="btn small" data-action="clear-target-weight">Clear Target</button>' : ""}
+        </div>
+      </form>
       <form data-form="settings-schedule" class="form-grid" style="margin-top:10px">
         ${renderSplitFields({
           days: profile?.available_days_per_week,
@@ -466,7 +475,7 @@ export async function renderSettingsView(state: AppState): Promise<string> {
         <button type="button" class="btn small primary" data-action="open-hume-editor">${latestHume ? "Log New Entry" : "Log First Entry"}</button>
       </div>
     </div>
-    ${state.humeEditorOpen ? renderHumeEntryForm(null) : ""}
+
   `;
     case "data":
       return renderSubmenuHeader("Backup, Export & Data") + `

@@ -10,6 +10,7 @@ import { getSavedOnboardingStepNumber } from "./onboarding/service.ts";
 import { getEffectiveParameters, seedParametersAndProfile } from "./parameters/engine.ts";
 import { checkStoragePersistence, isIosSafari, isStandaloneMode, registerServiceWorker } from "./pwa/platform.ts";
 import { renderHistoryView, renderPrsView } from "./ui/historyView.ts";
+import { renderBodyCompFlow } from "./ui/humeView.ts";
 import { renderHomeView } from "./ui/homeView.ts";
 import { renderOnboardingProgress, renderOnboardingView } from "./ui/onboardingView.ts";
 import { renderSettingsView } from "./ui/settingsView.ts";
@@ -251,7 +252,7 @@ async function bootstrap(): Promise<void> {
         if (state.tab === "home") {
           if (state.weekOpen || state.homeSheet || state.dayOverrideFormOpen) return;
         } else if (state.tab === "settings" && state.settingsSubmenu === "integrations") {
-          if (healthRelayUiState(state.db).busy || state.humeEditorOpen) return;
+          if (healthRelayUiState(state.db).busy || state.humeEditorOpen || state.bodyCompFlow) return;
           const integrations = await loadIntegrationSettings(state.db);
           const url = root.querySelector<HTMLInputElement>("#hae-relay-url");
           if (url && url.value !== (integrations.hae_relay_url || DEFAULT_HAE_RELAY_URL)) return;
@@ -286,7 +287,7 @@ async function bootstrap(): Promise<void> {
         const active = document.activeElement;
         const editing = Boolean(active && root.contains(active) && active.matches("input, textarea, select"));
         if (editing || state.notificationsOpen || state.activeSession) return;
-        if (state.tab === "home" && (state.weekOpen || state.homeSheet || state.dayOverrideFormOpen || state.humeEditorOpen)) return;
+        if (state.tab === "home" && (state.weekOpen || state.homeSheet || state.dayOverrideFormOpen || state.humeEditorOpen || state.bodyCompFlow)) return;
         if (state.tab !== "home" && !(state.tab === "settings" && state.settingsSubmenu === "integrations")) return;
         const openDetails = Array.from(root.querySelectorAll<HTMLDetailsElement>("main details")).map((d) => d.open);
         const y = window.scrollY;
@@ -457,6 +458,7 @@ async function render(root: HTMLDivElement, state: AppState): Promise<void> {
       <main>${contentHtml}</main>
     </div>
     ${notificationSheet}
+    ${state.bodyCompFlow ? renderBodyCompFlow(state.bodyCompFlow) : ""}
     ${bottomNav}
   `;
 

@@ -304,10 +304,10 @@ describe("open week", () => {
 });
 
 describe("Home fits one screen", () => {
-  it("holds only the calendar and two widgets, with everything else in sheets", async () => {
+  it("holds only the calendar and three widgets, with everything else in sheets", async () => {
     const html = await renderHomeView(await setup(MON));
     const dash = html.slice(html.indexOf("data-home-dash"));
-    expect(dash.match(/home-widget/g)).toHaveLength(2);
+    expect(dash.match(/home-widget/g)).toHaveLength(3);
     expect(dash).not.toMatch(/data-sheet=|summary-list|class="card" data-injury-check/);
     // Today's plan folds into the full week.
     expect(html.match(/data-today-card/g)).toHaveLength(1);
@@ -321,17 +321,19 @@ describe("Home fits one screen", () => {
       const dash = html.slice(html.indexOf("data-home-dash"));
       expect(dash).not.toContain("data-sheet=");
       // The card's own button only toggles. Leaving for PRs takes the separate link inside.
-      expect(dash.match(/class="widget-toggle" data-action="toggle-widget"/g)).toHaveLength(2);
+      expect(dash.match(/class="widget-toggle" data-action="toggle-widget"/g)).toHaveLength(3);
       expect(dash.match(/data-nav=/g)).toHaveLength(1);
       expect(Array.from(dash.matchAll(/data-trend="([a-z_]+)"/g)).map((m) => m[1])).toEqual([...HEALTH_METRICS]);
-      const open = 2 - (dash.match(/ inert>/g) ?? []).length;
+      const open = 3 - (dash.match(/ inert>/g) ?? []).length;
       return [...Array.from(dash.matchAll(/data-state="([a-z]+)"/g)).map((m) => m[1]), open];
     };
-    expect(await states()).toEqual(["default", "default", 0]);
-    state.homeExpandedWidget = "health";
-    expect(await states()).toEqual(["expanded", "slim", 1]);
+    expect(await states()).toEqual(["default", "default", "default", 0]);
     state.homeExpandedWidget = "strength";
-    expect(await states()).toEqual(["slim", "expanded", 1]);
+    expect(await states()).toEqual(["expanded", "slim", "slim", 1]);
+    state.homeExpandedWidget = "health";
+    expect(await states()).toEqual(["slim", "expanded", "slim", 1]);
+    state.homeExpandedWidget = "body";
+    expect(await states()).toEqual(["slim", "slim", "expanded", 1]);
   });
 
   it("locks scrolling only when the widgets end above the navigation bar", () => {

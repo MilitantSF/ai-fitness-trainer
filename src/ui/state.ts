@@ -1,3 +1,4 @@
+import type { HumeFatIndicator, HumeLeanIndicator, HumeSegment } from "../db/enums.ts";
 import type { WheelState } from "./workoutWheel.ts";
 import type { FitnessDb } from "../db/client.ts";
 import type { FallbackSlot } from "../db/enums.ts";
@@ -117,6 +118,8 @@ export interface AppState {
   homeSheet?: "hume" | "alerts" | null;
   /** The Home widget opened in place. The other one shrinks to a single line. */
   homeExpandedWidget?: HomeWidget | null;
+  bodyTargetEditOpen?: boolean;
+  bodyCompFlow?: BodyCompFlowState | null;
   /** Completed dates already drawn on Home, so a new check animates once. */
   seenDoneDates?: ReadonlySet<string>;
   /** The Home calendar card is open, showing the full week. */
@@ -132,7 +135,23 @@ export interface AppState {
 }
 
 /** A Home widget that can open in place. */
-export type HomeWidget = "health" | "strength";
+export type HomeWidget = "strength" | "health" | "body";
+
+export interface BodyCompFlowState {
+  /** 0..4 = 5 lean mass segments (lb), 5..9 = 5 fat % segments, 10 = Complete summary + optional totals. */
+  step: number;
+  editId: number | null;
+  lean: Record<HumeSegment, string>;
+  leanIndicator: Record<HumeSegment, HumeLeanIndicator>;
+  fat: Record<HumeSegment, string>;
+  fatIndicator: Record<HumeSegment, HumeFatIndicator>;
+  body_fat_pct: string;
+  skeletal_muscle_mass: string;
+  visceral_fat: string;
+  bmr: string;
+  weight_lb: string;
+  error: string | null;
+}
 
 export type SettingsSubmenu = "menu" | "profile" | "equipment" | "injuries" | "parameters" | "integrations" | "data";
 

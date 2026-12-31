@@ -12,6 +12,7 @@ import { testXaiConnection } from "../../grok/client.ts";
 import { getDayBoundaryStatus } from "../../logging/dayBoundary.ts";
 import { clearPendingWorkoutExport, getInProgressWorkout } from "../../logging/logger.ts";
 import { saveSchedule } from "../../onboarding/service.ts";
+import { saveTargetWeight } from "../../services/bodyComposition.ts";
 import { ParameterValidationError, resetParameterToDefault, seedParametersAndProfile, updateParameter } from "../../parameters/engine.ts";
 import { syncCachedFixtureSkeletonsToProfile } from "../../plans/fixtures.ts";
 import { pendingScheduleChange } from "../../plans/schedule.ts";
@@ -27,6 +28,19 @@ export function wireSettingsHandlers(ctx: HandlerContext): void {
   const { root, state, render } = ctx;
   const refreshParameters = ctx.refreshParameters;
   const stopTimer = ctx.stopTimer;
+  root.querySelector<HTMLFormElement>('[data-form="settings-target-weight"]')?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget as HTMLFormElement);
+    const raw = String(fd.get("target_weight_lb") ?? "").trim();
+    try {
+      await saveTargetWeight(state.db, raw === "" ? null : Number(raw));
+      state.notice = { type: "ok", text: raw === "" ? "Target weight cleared." : "Target weight saved." };
+    } catch (err) {
+      state.notice = { type: "error", text: err instanceof Error ? err.message : "Invalid target weight." };
+    }
+    await render(root, state);
+  });
+
   // Parameters actions (§3.5)
   root.querySelector<HTMLSelectElement>('[data-action="filter-group"]')?.addEventListener("change", (ev) => {
     state.selectedParamGroup = (ev.target as HTMLSelectElement).value;

@@ -214,17 +214,22 @@ describe("Phase 3.5 Home", () => {
     }
     const home = await renderHomeView(state);
     expect(home.match(/data-strength-score/g)).toHaveLength(1);
-    const html = home.slice(home.indexOf('id="widget-health"'), home.indexOf('data-widget="strength"'));
-    expect(Array.from(html.matchAll(/data-trend="([a-z_]+)"/g)).map((m) => m[1])).toEqual([
-      "readiness", "weight", "body_fat", "sleep", "hrv", "resting_hr"
+    const healthHtml = home.slice(home.indexOf('id="widget-health"'), home.indexOf('data-widget="body"'));
+    expect(Array.from(healthHtml.matchAll(/data-trend="([a-z_]+)"/g)).map((m) => m[1])).toEqual([
+      "readiness", "sleep", "hrv", "resting_hr"
     ]);
-    expect(html.match(/data-sparkline/g)).toHaveLength(6);
-    expect(html).toContain("181 lb");
-    expect(html).toContain('aria-label="Down 4 lb against your baseline"');
+    expect(healthHtml.match(/data-sparkline/g)).toHaveLength(4);
+    const bodyHtml = home.slice(home.indexOf('data-widget="body"'));
+    expect(Array.from(bodyHtml.matchAll(/data-body-metric="([a-z_]+)"/g)).map((m) => m[1])).toEqual([
+      "weight", "body_fat", "lean_mass"
+    ]);
+    expect(bodyHtml.match(/data-sparkline/g)).toHaveLength(3);
+    expect(bodyHtml).toContain("180 lb");
+    expect(bodyHtml).toContain('aria-label="Down 4 lb against your baseline"');
     // Beta: sample readings are disabled, so no metric is tagged as sample data.
-    expect(html).not.toContain("data-sample-data");
-    expect(html).not.toContain("Sample");
-    expect(html).toContain('data-action="open-hume-editor"');
+    expect(home).not.toContain("data-sample-data");
+    expect(home).not.toContain("Sample");
+    expect(bodyHtml).toContain('data-action="open-hume-editor"');
   });
 });
 

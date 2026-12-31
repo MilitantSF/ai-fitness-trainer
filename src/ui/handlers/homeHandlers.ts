@@ -1,5 +1,7 @@
 import { exportBackupJson, shareOrDownloadBackup } from "../../backup/backup.ts";
-import { saveHumeEntry, updateHumeEntry } from "../../data/hume.ts";
+import { deleteHumeEntry, saveHumeEntry, updateHumeEntry } from "../../data/hume.ts";
+import { HUME_SEGMENTS, type HumeFatIndicator, type HumeLeanIndicator } from "../../db/enums.ts";
+import { saveTargetWeight } from "../../services/bodyComposition.ts";
 import { loadIntegrationSettings, setAppSetting } from "../../data/settingsStore.ts";
 import type { FallbackSlot } from "../../db/enums.ts";
 import { acknowledgeAdvisoryFlag, acknowledgeAllAdvisoryFlags, addUserDayOverride, cancelDayOverride, decideProposal, generateLiveDailyPlan } from "../../grok/planEngine.ts";
@@ -9,7 +11,7 @@ import { assembleFallbackMenu } from "../../plans/fallback.ts";
 import { syncCachedFixtureSkeletonsToProfile } from "../../plans/fixtures.ts";
 import { applyFixtureStretchingSession } from "../../plans/stretching.ts";
 import type { WorkoutPlanPayload } from "../../plans/types.ts";
-import { parseHumeFormData } from "../humeView.ts";
+import { bodyCompFlowToInput, createBodyCompFlowState, parseHumeFormData, validateBodyCompFlowStep } from "../humeView.ts";
 import { widgetState } from "../homeView.ts";
 import { formatFriendlyDate, type HomeWidget } from "../state.ts";
 import { resizeWidgets } from "../widgetMotion.ts";
@@ -163,14 +165,154 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
     });
   });
 
-  // Phase 2: Weekly Hume Pod prompt & entry form
+  // Body Composition card target weight inline editor
+  root.querySelectorAll<HTMLButtonElement>('[data-action="toggle-target-weight"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.bodyTargetEditOpen = !state.bodyTargetEditOpen;
+      void render(root, state);
+    });
+  });
+
+  root.querySelector<HTMLFormElement>('[data-form="body-target-weight"]')?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget as HTMLFormElement);
+    const raw = String(fd.get("target_weight_lb") ?? "").trim();
+    try {
+      await saveTargetWeight(state.db, raw === "" ? null : Number(raw));
+      state.bodyTargetEditOpen = false;
+    } catch (err) {
+      state.notice = { type: "error", text: err instanceof Error ? err.message : "Could not save target weight." };
+    }
+    await render(root, state);
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="clear-target-weight"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await saveTargetWeight(state.db, null);
+        state.bodyTargetEditOpen = false;
+      } catch (err) {
+        state.notice = { type: "error", text: err instanceof Error ? err.message : "Could not clear target weight." };
+      }
+      await render(root, state);
+    });
+  });
+
+  // Body Composition full-screen body-map entry flow & History edit/delete
   root.querySelectorAll<HTMLButtonElement>('[data-action="open-hume-editor"]').forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.humeEditorOpen = true;
+      state.bodyCompFlow = createBodyCompFlowState(null);
+      state.humeEditorOpen = false;
       state.humeEditId = null;
       state.notificationsOpen = false;
-      void render(root, state).then(() => revealHumeForm(root));
+      state.homeSheet = null;
+      void render(root, state);
     });
+  });
+
+  const captureFlowInputs = () => {
+    const flow = state.bodyCompFlow;
+    if (!flow) return;
+    if (flow.step >= 0 && flow.step <= 4) {
+      const inp = root.querySelector<HTMLInputElement>('[data-form="body-flow-step"] input[name="segment_value"]');
+      if (inp) flow.lean[HUME_SEGMENTS[flow.step]!] = inp.value;
+    } else if (flow.step >= 5 && flow.step <= 9) {
+      const inp = root.querySelector<HTMLInputElement>('[data-form="body-flow-step"] input[name="segment_value"]');
+      if (inp) flow.fat[HUME_SEGMENTS[flow.step - 5]!] = inp.value;
+    } else {
+      const formEl = root.querySelector<HTMLFormElement>('[data-form="body-flow-complete"]');
+      if (formEl) {
+        const fd = new FormData(formEl);
+        flow.body_fat_pct = String(fd.get("body_fat_pct") ?? "");
+        flow.skeletal_muscle_mass = String(fd.get("skeletal_muscle_mass") ?? "");
+        flow.visceral_fat = String(fd.get("visceral_fat") ?? "");
+        flow.bmr = String(fd.get("bmr") ?? "");
+        flow.weight_lb = String(fd.get("weight_lb") ?? "");
+      }
+    }
+  };
+
+  root.querySelectorAll<HTMLElement>('[data-action="close-body-flow"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.bodyCompFlow = null;
+      void render(root, state);
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="body-flow-back"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const flow = state.bodyCompFlow;
+      if (!flow) return;
+      captureFlowInputs();
+      flow.error = null;
+      flow.step = Math.max(0, flow.step - 1);
+      void render(root, state);
+    });
+  });
+
+  root.querySelectorAll<HTMLElement>('[data-action="body-flow-jump"]').forEach((el) => {
+    el.addEventListener("click", () => {
+      const flow = state.bodyCompFlow;
+      if (!flow) return;
+      const target = Number(el.dataset.step);
+      if (!Number.isInteger(target) || target < 0 || target > 9) return;
+      captureFlowInputs();
+      flow.error = null;
+      flow.step = target;
+      void render(root, state);
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="body-flow-indicator"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const flow = state.bodyCompFlow;
+      if (!flow) return;
+      captureFlowInputs();
+      const val = btn.dataset.value ?? "Standard";
+      if (flow.step >= 0 && flow.step <= 4) {
+        flow.leanIndicator[HUME_SEGMENTS[flow.step]!] = val as HumeLeanIndicator;
+      } else if (flow.step >= 5 && flow.step <= 9) {
+        flow.fatIndicator[HUME_SEGMENTS[flow.step - 5]!] = val as HumeFatIndicator;
+      }
+      void render(root, state);
+    });
+  });
+
+  root.querySelector<HTMLFormElement>('[data-form="body-flow-step"]')?.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const flow = state.bodyCompFlow;
+    if (!flow) return;
+    captureFlowInputs();
+    const err = validateBodyCompFlowStep(flow);
+    if (err) {
+      flow.error = err;
+      void render(root, state);
+      return;
+    }
+    flow.error = null;
+    flow.step = Math.min(10, flow.step + 1);
+    void render(root, state);
+  });
+
+  root.querySelector<HTMLFormElement>('[data-form="body-flow-complete"]')?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const flow = state.bodyCompFlow;
+    if (!flow) return;
+    captureFlowInputs();
+    try {
+      const parsed = bodyCompFlowToInput(flow);
+      if (flow.editId != null) {
+        await updateHumeEntry(state.db, flow.editId, parsed);
+      } else {
+        await saveHumeEntry(state.db, parsed);
+      }
+      state.bodyCompFlow = null;
+      state.humeEditorOpen = false;
+      state.humeEditId = null;
+    } catch (err) {
+      flow.error = err instanceof Error ? err.message : "Could not save body composition entry.";
+    }
+    await render(root, state);
   });
 
   root.querySelectorAll<HTMLButtonElement>('[data-action="edit-hume-entry"]').forEach((btn) => {
@@ -178,6 +320,19 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
       state.humeEditorOpen = true;
       state.humeEditId = Number(btn.dataset.id);
       void render(root, state).then(() => revealHumeForm(root));
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-action="delete-hume-entry"]').forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = Number(btn.dataset.id);
+      if (!Number.isFinite(id)) return;
+      await deleteHumeEntry(state.db, id);
+      if (state.humeEditId === id) {
+        state.humeEditorOpen = false;
+        state.humeEditId = null;
+      }
+      await render(root, state);
     });
   });
 
@@ -204,13 +359,7 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
         await updateHumeEntry(state.db, Number(editIdRaw), parsed);
         state.notice = { type: "ok", text: "Hume Pod entry updated." };
       } else {
-        const saved = await saveHumeEntry(state.db, parsed);
-        state.notice = {
-          type: "ok",
-          text: saved.entry.is_partial
-            ? `Hume Pod entry saved (${saved.entry.bmr == null ? 4 : 5} main metrics).`
-            : `Hume Pod entry saved (${saved.entry.bmr == null ? 4 : 5} main metrics + 5 segments).`
-        };
+        await saveHumeEntry(state.db, parsed);
       }
       state.humeEditorOpen = false;
       state.humeEditId = null;

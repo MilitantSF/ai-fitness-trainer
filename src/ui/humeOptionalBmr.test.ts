@@ -105,18 +105,19 @@ describe("Optional Hume BMR", () => {
     } as unknown as AppState;
   }
 
-  it("makes only BMR and weight optional in the form and keeps the BMR browser minimum", () => {
+  it("makes BMR, body fat, skeletal muscle, visceral fat, and weight optional while keeping lean mass required", () => {
     const html = renderHumeEntryForm();
     const bmr = label(html, "bmr");
     expect(bmr.startsWith("BMR (kcal)<input")).toBe(true);
     expect(bmr).not.toContain("required");
     expect(bmr).not.toContain("*");
     expect(bmr).toContain('min="500"');
-    expect(label(html, "weight_lb")).not.toContain("required");
-    for (const name of ["body_fat_pct", "lean_mass", "skeletal_muscle_mass", "visceral_fat"]) {
-      expect(label(html, name)).toContain("required");
-      expect(label(html, name).split("<input")[0]).toContain("*");
+    for (const name of ["weight_lb", "body_fat_pct", "skeletal_muscle_mass", "visceral_fat", "bmr"]) {
+      expect(label(html, name)).not.toContain("required");
+      expect(label(html, name).split("<input")[0]).not.toContain("*");
     }
+    expect(label(html, "lean_mass")).toContain("required");
+    expect(label(html, "lean_mass").split("<input")[0]).toContain("*");
   });
 
   it.each([
@@ -159,10 +160,17 @@ describe("Optional Hume BMR", () => {
     expect((await db.get("hume_entries", existing.entry.id!))!.bmr).toBe(1900);
   });
 
-  it("validates stored BMR and still requires the other four metrics", async () => {
-    for (const name of ["body_fat_pct", "lean_mass", "skeletal_muscle_mass", "visceral_fat"]) {
-      await expect(saveHumeEntry(db, parseHumeFormData(form({ [name]: name === "visceral_fat" ? "invalid" : "", bmr: "" })), NOW)).rejects.toThrow();
-    }
+  it("validates stored BMR, allows optional totals to be blank/null, and still requires lean mass", async () => {
+    await expect(saveHumeEntry(db, parseHumeFormData(form({ lean_mass: "", bmr: "" })), NOW)).rejects.toThrow();
+    const blankOpt = parseHumeFormData(form({ body_fat_pct: "", skeletal_muscle_mass: "", visceral_fat: "", bmr: "" }));
+    expect(blankOpt.body_fat_pct).toBeNull();
+    expect(blankOpt.skeletal_muscle_mass).toBeNull();
+    expect(blankOpt.visceral_fat).toBeNull();
+    expect(blankOpt.bmr).toBeNull();
+    const savedBlank = await saveHumeEntry(db, blankOpt, NOW);
+    expect(savedBlank.entry.visceral_fat).toBeNull();
+    expect(savedBlank.entry.skeletal_muscle_mass).toBeNull();
+    expect(savedBlank.entry.body_fat_pct).toBeNull();
     const record: HumeEntryRecord = {
       measured_at: base.measured_at!,
       weight_lb: null,

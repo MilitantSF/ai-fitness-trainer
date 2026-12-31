@@ -9,7 +9,7 @@ html.home-fits {
 .home-dash {
   position: relative;
   display: grid;
-  gap: 12px;
+  gap: 10px;
 }
 
 /*
@@ -462,27 +462,28 @@ html.home-fits {
 /* Tall phones have room to spare, unless the Before You Train row takes it. */
 @media (min-height: 800px) {
   .home-dash:not(:has(.alert-row)) .home-widget {
-    --widget-gap: 12px;
+    --widget-gap: 9px;
   }
   .home-dash:not(:has(.alert-row)) [data-state="default"] {
-    --widget-gap: 14px;
-    --widget-pad-y: 18px;
-    --widget-pad-x: 16px;
+    --widget-gap: 10px;
+    --widget-pad-y: 12px;
+    --widget-pad-x: 15px;
   }
   .health-main b {
-    font-size: 2.6rem;
+    font-size: 2.25rem;
   }
   .health-row .sparkline {
-    width: 150px;
-    height: 56px;
+    width: 136px;
+    height: 44px;
   }
   [data-state="default"] .strength-areas > span {
-    flex-direction: column;
-    gap: 1px;
-    padding: 9px 11px;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 4px;
+    padding: 7px 10px;
   }
   [data-state="default"] .strength-areas b {
-    font-size: 0.98rem;
+    font-size: 0.88rem;
   }
 }
 
@@ -709,4 +710,156 @@ html.home-fits {
   text-align: center;
   margin: 14px 0 6px;
   font-size: 0.88rem;
+}
+
+/* Body Composition card (compact 3 columns, expanded 3 sparklines + target weight, weekly due pulse). */
+.body-cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.body-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.body-col-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 550;
+}
+
+.body-col-val {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.body-col-val b {
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.body-col-val .delta {
+  padding: 1px 6px;
+  font-size: 0.66rem;
+}
+
+.body-trend-list {
+  display: grid;
+  gap: 7px;
+}
+
+.body-trend-tile {
+  padding: 6px 10px 7px;
+}
+
+.body-trend-tile .sparkline {
+  height: 24px;
+}
+
+.body-target-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid rgb(148 163 184 / 0.14);
+  border-radius: 12px;
+  background: rgb(15 23 42 / 0.65);
+  font-size: 0.78rem;
+}
+
+.body-target-text {
+  color: var(--text-soft);
+}
+
+.body-target-text b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.body-target-form {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent-line);
+  border-radius: 12px;
+  background: rgb(15 23 42 / 0.8);
+}
+
+.body-target-field {
+  flex: 1 1 110px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.body-target-field input {
+  padding: 6px 8px;
+  font-size: 0.84rem;
+}
+
+.body-due-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.68rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* Weekly reminder pulse on Body Composition card (transform/opacity only, respects reduced motion). */
+.body-widget.is-pulse-due > .widget-panel {
+  border-color: var(--accent-line);
+}
+
+.body-widget.is-pulse-due::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: var(--radius);
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 0 18px rgb(56 189 248 / 0.35);
+  pointer-events: none;
+  animation: body-card-pulse 2.6s ease-in-out infinite;
+}
+
+@keyframes body-card-pulse {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.006);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .body-widget.is-pulse-due::after {
+    animation: none;
+    opacity: 0.55;
+  }
 }

@@ -8,6 +8,7 @@ import { loadWeekSchedule } from "../plans/schedule.ts";
 import { loadWeekBoard } from "../plans/weekMoves.ts";
 import { isRestDayPayload, isStretchingSessionPayload } from "../plans/stretching.ts";
 import { HEALTH_METRICS, healthWidgetTrends, type HealthMetric, type HealthWidgetSeries } from "../services/healthWidgetStub.ts";
+import { loadBodyCompSummary, type BodyCompSummary } from "../services/bodyComposition.ts";
 import { loadStrengthSummary, type StrengthSummary } from "../services/strengthSummary.ts";
 import { loadPlannedStretchDates, loadWeekSummaries } from "../services/weekSummary.ts";
 import { loadIntegrationSettings } from "../data/settingsStore.ts";
@@ -19,7 +20,7 @@ import {
 } from "../grok/planEngine.ts";
 import { getLatestHumeEntry, shouldShowWeeklyHumePrompt } from "../data/hume.ts";
 import { computeSevenDayTrendsAndReadings } from "../data/trends.ts";
-import { renderHumeEntryForm, renderHumeSummaryMetrics } from "./humeView.ts";
+import { renderHumeSummaryMetrics } from "./humeView.ts";
 import { deltaPill, gaugeFill, sparkline, strengthDirection, trendDelta } from "./charts.ts";
 import { bottomSheet, injuryRatingStrip, type NoticeOptions } from "./components.ts";
 import { icon } from "./icons.ts";
@@ -114,8 +115,6 @@ export function cleanPlanSummary(summary: string): string {
 
 const TREND_ROWS: Record<HealthMetric, { label: string; value: (v: number) => string; change: (abs: number) => string }> = {
   readiness: { label: "Readiness", value: (v) => String(v), change: (d) => String(round1(d)) },
-  weight: { label: "Weight", value: (v) => `${v} lb`, change: (d) => `${round1(d)} lb` },
-  body_fat: { label: "Body Fat", value: (v) => `${v}%`, change: (d) => `${round1(d)} pt` },
   sleep: { label: "Sleep", value: (v) => `${(v / 3600).toFixed(1)} h`, change: (d) => `${Math.round(d / 60)} min` },
   hrv: { label: "HRV", value: (v) => `${v} ms`, change: (d) => `${round1(d)} ms` },
   resting_hr: { label: "Resting HR", value: (v) => `${v} bpm`, change: (d) => `${round1(d)} bpm` }
@@ -158,6 +157,7 @@ function homeWidget(w: {
   id: HomeWidget;
   title: string;
   attrs: string;
+  extraClass?: string;
   expanded: HomeWidget | null | undefined;
   asides: Record<WidgetState, string>;
   overview: string;
@@ -165,7 +165,7 @@ function homeWidget(w: {
 }): string {
   const state = widgetState(w.id, w.expanded);
   return `
-    <section class="home-widget ${w.id}-widget" data-widget="${w.id}" data-state="${state}" ${w.attrs}>
+    <section class="home-widget ${w.id}-widget${w.extraClass ? ` ${w.extraClass}` : ""}" data-widget="${w.id}" data-state="${state}" ${w.attrs}>
       <div class="card widget-panel"><div class="widget-body">
       <button type="button" class="widget-toggle" data-action="toggle-widget" aria-expanded="${state === "expanded"}" aria-controls="widget-${w.id}">
         <span class="widget-title">${w.title}</span>
@@ -181,8 +181,7 @@ function homeWidget(w: {
 
 function healthWidget(
   health: Record<HealthMetric, HealthWidgetSeries>,
-  expanded: HomeWidget | null | undefined,
-  hasHume: boolean
+  expanded: HomeWidget | null | undefined
 ): string {
   const readiness = latestOf(health.readiness);
   const sleep = latestOf(health.sleep);
@@ -231,15 +230,107 @@ function healthWidget(
       ${
         noReadings
           ? `<div class="health-empty" data-health-empty>
-        <span class="widget-hint">Connect Oura or Apple Health in Settings → Integrations to see your readings. Readiness comes from Oura; Sleep, HRV, and Weight can come from Apple Health or Oura.</span>
+        <span class="widget-hint">Connect Oura or Apple Health in Settings → Integrations to see your readings. Readiness comes from Oura; Sleep, HRV, and Resting HR can come from Apple Health or Oura.</span>
         <button type="button" class="btn small" data-action="open-integrations-from-home">Open Integrations</button>
       </div>`
           : ""
       }
       <div class="widget-foot">
         <span class="widget-hint">${compared ? "7-day average, with change from your baseline" : "Changes appear after more than a week of readings"}</span>
-        ${hasHume ? '<button type="button" class="btn small" data-action="open-latest-hume">Latest Hume</button>' : ""}
-        <button type="button" class="btn small" data-action="open-hume-editor">Log Hume</button>
+      </div>`
+  });
+}
+
+
+function bodyWidget(
+  b: BodyCompSummary,
+  expanded: HomeWidget | null | undefined,
+  weeklyDue: boolean,
+  hasHume: boolean,
+  targetEditOpen: boolean
+): string {
+  const fmtWeight = b.weight.latest === null ? "—" : `${round1(b.weight.latest)} lb`;
+  const fmtBf = b.bodyFat.latest === null ? "—" : `${round1(b.bodyFat.latest)}%`;
+  const fmtLean = b.leanMass.latest === null ? "—" : `${round1(b.leanMass.latest)} lb`;
+
+  const weightPill = b.weight.delta === null ? "" : deltaPill(b.weight.delta, (d) => `${round1(d)} lb`, "against your baseline");
+  const bfPill = b.bodyFat.delta === null ? "" : deltaPill(b.bodyFat.delta, (d) => `${round1(d)} pt`, "against your baseline");
+  const leanPill = b.leanMass.delta === null ? "" : deltaPill(b.leanMass.delta, (d) => `${round1(d)} lb`, "since your previous entry");
+
+  const targetProgress = (() => {
+    if (b.targetWeightLb === null) return '<span class="widget-hint">Target weight: Not set</span>';
+    if (b.deltaToTargetLb === null) return `<span class="body-target-text">Target <b>${b.targetWeightLb} lb</b></span>`;
+    const abs = Math.abs(b.deltaToTargetLb);
+    if (abs < 0.1) return `<span class="body-target-text">Target <b>${b.targetWeightLb} lb</b> · At target</span>`;
+    const dir = b.deltaToTargetLb > 0 ? "above" : "below";
+    return `<span class="body-target-text">Target <b>${b.targetWeightLb} lb</b> · ${abs} lb ${dir}</span>`;
+  })();
+
+  const targetRow = targetEditOpen
+    ? `
+      <form class="body-target-form" data-form="body-target-weight">
+        <label class="body-target-field">Target (lb)<input type="number" inputmode="decimal" step="0.1" min="50" max="600" name="target_weight_lb" value="${b.targetWeightLb ?? ""}" placeholder="e.g. 175" /></label>
+        <button type="submit" class="btn small primary">Save</button>
+        ${b.targetWeightLb !== null ? '<button type="button" class="btn small" data-action="clear-target-weight">Clear</button>' : ""}
+        <button type="button" class="btn small" data-action="toggle-target-weight">Cancel</button>
+      </form>`
+    : `
+      <div class="body-target-row" data-target-weight-row>
+        ${targetProgress}
+        <button type="button" class="btn small" data-action="toggle-target-weight">${b.targetWeightLb === null ? "Set Target" : "Edit Target"}</button>
+      </div>`;
+
+  return homeWidget({
+    id: "body",
+    title: "Body Composition",
+    attrs: `data-body-card${weeklyDue ? ' data-weekly-due="true"' : ""}`,
+    extraClass: weeklyDue ? "is-pulse-due" : "",
+    expanded,
+    asides: {
+      default: weeklyDue ? '<span class="body-due-tag">Weekly log due</span>' : "",
+      expanded: weeklyDue ? '<span class="body-due-tag">Weekly log due</span>' : '<span class="widget-hint">Trends</span>',
+      slim: `<span class="slim-value"><b>${fmtWeight}</b></span><span class="slim-value">BF <b>${fmtBf}</b></span><span class="slim-value">Lean <b>${fmtLean}</b></span>`
+    },
+    overview: `
+      <div class="body-cols">
+        <div class="body-col" data-body-col="weight">
+          <span class="body-col-label">Weight</span>
+          <span class="body-col-val"><b>${fmtWeight}</b>${weightPill}</span>
+        </div>
+        <div class="body-col" data-body-col="body_fat">
+          <span class="body-col-label">Body Fat</span>
+          <span class="body-col-val"><b>${fmtBf}</b>${bfPill}</span>
+        </div>
+        <div class="body-col" data-body-col="lean_mass">
+          <span class="body-col-label">Lean Mass</span>
+          <span class="body-col-val"><b>${fmtLean}</b>${leanPill}</span>
+        </div>
+      </div>`,
+    detail: `
+      <div class="body-trend-list">
+        <div class="trend-tile body-trend-tile" data-body-metric="weight">
+          <span class="trend-label">Weight</span>
+          <span class="trend-value">${fmtWeight}</span>
+          ${weightPill || '<span class="delta flat" aria-label="No baseline to compare yet">—</span>'}
+          ${sparkline(b.weight.points, "Weight")}
+        </div>
+        <div class="trend-tile body-trend-tile" data-body-metric="body_fat">
+          <span class="trend-label">Body Fat</span>
+          <span class="trend-value">${fmtBf}</span>
+          ${bfPill || '<span class="delta flat" aria-label="No baseline to compare yet">—</span>'}
+          ${sparkline(b.bodyFat.points, "Body Fat")}
+        </div>
+        <div class="trend-tile body-trend-tile" data-body-metric="lean_mass">
+          <span class="trend-label">Lean Mass</span>
+          <span class="trend-value">${fmtLean}</span>
+          ${leanPill || '<span class="delta flat" aria-label="No baseline to compare yet">—</span>'}
+          ${sparkline(b.leanMass.points, "Lean Mass")}
+        </div>
+      </div>
+      ${targetRow}
+      <div class="widget-foot">
+        <button type="button" class="btn small primary" data-action="open-hume-editor">Log Body Composition</button>
+        ${hasHume ? '<button type="button" class="btn small" data-action="open-latest-hume">Details</button>' : ""}
       </div>`
   });
 }
@@ -650,6 +741,7 @@ export async function renderHomeView(state: AppState): Promise<string> {
       : "";
 
   const health = healthWidgetTrends(trendsBundle.trends_7d);
+  const bodyComp = await loadBodyCompSummary(state.db, trendsBundle.trends_7d, trendsBundle.readings);
   const todayMenu = [
     ...(appMode === "live" && !hasInProgress && !isScheduledRest && !calibrationDoneToday
       ? [
@@ -674,14 +766,6 @@ export async function renderHomeView(state: AppState): Promise<string> {
   const sheet =
     fallbackSheet ||
     dayOverrideSheet ||
-    (state.humeEditorOpen
-      ? bottomSheet({
-          id: "hume",
-          title: "Log Weekly Hume Pod",
-          closeAction: "close-hume-editor",
-          body: renderHumeEntryForm(null, { inSheet: true })
-        })
-      : "") ||
     (state.homeSheet === "hume" && latestHume
       ? bottomSheet({
           id: "latest-hume",
@@ -704,8 +788,9 @@ export async function renderHomeView(state: AppState): Promise<string> {
     ${calendarCard}
     <div class="home-dash" data-home-dash>
       ${alertRow}
-      ${healthWidget(health, state.homeExpandedWidget, latestHume !== null)}
       ${strengthWidget(strength, state.homeExpandedWidget)}
+      ${healthWidget(health, state.homeExpandedWidget)}
+      ${bodyWidget(bodyComp, state.homeExpandedWidget, humePrompt.show, latestHume !== null, Boolean(state.bodyTargetEditOpen))}
     </div>
     ${sheet}
   `;

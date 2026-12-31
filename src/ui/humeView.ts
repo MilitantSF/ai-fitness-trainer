@@ -225,203 +225,189 @@ export function bodyCompFlowToInput(flow: BodyCompFlowState): HumeEntryInput {
   };
 }
 
-/** Validates the current step (0..9) of the body-map flow; returns an error message or null if valid. */
-export function validateBodyCompFlowStep(flow: BodyCompFlowState): string | null {
-  if (flow.step >= 0 && flow.step <= 4) {
-    const seg = HUME_SEGMENTS[flow.step]!;
-    const raw = flow.lean[seg].trim();
-    const val = raw === "" ? Number.NaN : Number(raw);
-    if (!Number.isFinite(val) || val < 0) return `Enter a valid lean mass in lb for ${seg}.`;
-    if (flow.step === 4) {
-      const sum = flowDerivedLeanMass(flow);
-      if (sum === null || sum <= 0) return "Total lean mass across the 5 segments must be greater than 0.";
-    }
-    return null;
+/** Continuous front-view silhouette, figure facing the viewer: viewer's left is the figure's right (R). */
+const BODY_OUTLINE =
+  "M100 8 C114 8 122 19 122 33 C122 44 118 52 112 56 L112 64 C118 68 130 70 142 73 C154 76 160 84 162 96 C166 116 170 140 173 160 C175 174 176 184 174 192 C172 199 164 200 161 193 C158 184 157 172 155 160 C153 146 150 128 146 114 C143 106 141 104 140 112 C139 128 138 146 137 160 C136 176 134 186 132 196 C131 206 136 214 137 226 C138 250 137 276 135 300 C133 324 131 344 130 360 C130 368 133 372 136 376 C138 380 132 383 124 382 C118 381 116 376 116 368 C116 350 115 326 114 304 C113 282 112 262 108 246 C106 238 102 238 100 246 C98 262 97 282 96 304 C95 326 94 350 94 368 C94 376 92 381 86 382 C78 383 72 380 74 376 C77 372 80 368 80 360 C79 344 77 324 75 300 C73 276 72 250 73 226 C74 214 79 206 78 196 C76 186 74 176 73 160 C72 146 71 128 70 112 C69 104 67 106 64 114 C60 128 57 146 55 160 C53 172 52 184 49 193 C46 200 38 199 36 192 C34 184 35 174 37 160 C40 140 44 116 48 96 C50 84 56 76 68 73 C80 70 92 68 98 64 L98 56 C92 52 88 44 88 33 C88 19 96 8 100 8 Z";
+
+/** Segment regions as clip areas of the one silhouette (figure coordinates). */
+const BODY_REGIONS: Record<HumeSegment, string> = {
+  "Right Arm": "M0 0 L84 0 L84 71 Q72 84 70.5 108 Q69 150 68 206 L0 206 Z",
+  "Left Arm": "M116 0 L200 0 L200 206 L132 206 Q131 150 129.5 108 Q128 84 116 71 Z",
+  Torso: "M84 0 L116 0 L116 71 Q128 84 129.5 108 Q131 150 132 206 L132 223 L68 223 L68 206 Q69 150 70.5 108 Q72 84 84 71 Z",
+  "Right Leg": "M0 219 L100 219 L100 400 L0 400 Z",
+  "Left Leg": "M100 219 L200 219 L200 400 L100 400 Z"
+};
+
+/** Where each leader line meets the silhouette, and which side its card sits on. */
+const BODY_ANCHORS: Record<HumeSegment, { x: number; y: number; side: "left" | "right" | "top" }> = {
+  "Right Arm": { x: 50, y: 140, side: "left" },
+  "Left Arm": { x: 150, y: 140, side: "right" },
+  Torso: { x: 100, y: 30, side: "top" },
+  "Right Leg": { x: 86, y: 300, side: "left" },
+  "Left Leg": { x: 114, y: 300, side: "right" }
+};
+
+const SEG_SHORT: Record<HumeSegment, string> = {
+  "Right Arm": "R Arm",
+  "Left Arm": "L Arm",
+  Torso: "Torso",
+  "Right Leg": "R Leg",
+  "Left Leg": "L Leg"
+};
+
+const RATING_SHORT: Record<string, string> = {
+  "Very Low": "V. Low",
+  Low: "Low",
+  Standard: "Std",
+  High: "High",
+  "Very High": "V. High"
+};
+
+export type BodyCompFlowPhase = "lean" | "fat";
+
+export function bodyCompFlowPhase(flow: BodyCompFlowState): BodyCompFlowPhase {
+  return flow.step === 1 ? "fat" : "lean";
+}
+
+function segmentValueProblem(phase: BodyCompFlowPhase, seg: HumeSegment, raw: string): string | null {
+  const t = raw.trim();
+  const v = t === "" ? Number.NaN : Number(t);
+  if (phase === "lean") {
+    return !Number.isFinite(v) || v < 0 ? "Enter a lean mass in lb for " + seg + "." : null;
   }
-  if (flow.step >= 5 && flow.step <= 9) {
-    const seg = HUME_SEGMENTS[flow.step - 5]!;
-    const raw = flow.fat[seg].trim();
-    const val = raw === "" ? Number.NaN : Number(raw);
-    if (!Number.isFinite(val) || val < 0 || val > 90) return `Enter a valid fat % (0–90) for ${seg}.`;
-    return null;
+  return !Number.isFinite(v) || v < 0 || v > 90 ? "Enter a fat % from 0 to 90 for " + seg + "." : null;
+}
+
+/** True when one segment value on the given step is a usable number. */
+export function isBodyCompSegmentValid(phase: BodyCompFlowPhase, seg: HumeSegment, raw: string): boolean {
+  return segmentValueProblem(phase, seg, raw) === null;
+}
+
+/** Validates every segment on a step (lean or fat). Continue/Complete stay disabled until this returns null. */
+export function validateBodyCompFlowPhase(flow: BodyCompFlowState, phase: BodyCompFlowPhase): string | null {
+  const values = phase === "lean" ? flow.lean : flow.fat;
+  for (const seg of HUME_SEGMENTS) {
+    const problem = segmentValueProblem(phase, seg, values[seg] ?? "");
+    if (problem) return problem;
+  }
+  if (phase === "lean" && (flowDerivedLeanMass(flow) ?? 0) <= 0) {
+    return "Total lean mass across the 5 segments must be greater than 0.";
   }
   return null;
 }
 
-/** Inline SVG human silhouette with the 5 Hume segments individually highlightable and tappable. */
-function renderBodyMapSvg(flow: BodyCompFlowState, activeSegment: HumeSegment | null, phase: "lean" | "fat" | "complete"): string {
-  const segClass = (seg: HumeSegment): string => {
-    const active = activeSegment === seg ? " is-active" : "";
-    const done =
-      phase === "complete"
-        ? " is-done"
-        : phase === "lean"
-          ? flow.lean[seg].trim() !== ""
-            ? " is-done"
-            : ""
-          : flow.fat[seg].trim() !== ""
-            ? " is-done"
-            : "";
-    return `body-seg${active}${done}`;
-  };
-  const stepFor = (seg: HumeSegment): number => {
-    const idx = HUME_SEGMENTS.indexOf(seg);
-    return phase === "fat" ? idx + 5 : idx;
-  };
-  // Viewer's left = subject's Right Arm / Right Leg; viewer's right = subject's Left Arm / Left Leg.
-  return `
-    <svg class="body-map-svg" viewBox="0 0 180 260" role="img" aria-label="${
-      activeSegment ? `Body map highlighting ${activeSegment}` : "Body map complete"
-    }">
-      <circle cx="90" cy="26" r="17" class="body-head" />
-      <g class="${segClass("Right Arm")}" data-action="body-flow-jump" data-step="${stepFor("Right Arm")}" data-segment="Right Arm">
-        <rect x="26" y="54" width="24" height="86" rx="12" />
-      </g>
-      <g class="${segClass("Left Arm")}" data-action="body-flow-jump" data-step="${stepFor("Left Arm")}" data-segment="Left Arm">
-        <rect x="130" y="54" width="24" height="86" rx="12" />
-      </g>
-      <g class="${segClass("Torso")}" data-action="body-flow-jump" data-step="${stepFor("Torso")}" data-segment="Torso">
-        <rect x="56" y="50" width="68" height="94" rx="18" />
-      </g>
-      <g class="${segClass("Right Leg")}" data-action="body-flow-jump" data-step="${stepFor("Right Leg")}" data-segment="Right Leg">
-        <rect x="58" y="150" width="28" height="100" rx="13" />
-      </g>
-      <g class="${segClass("Left Leg")}" data-action="body-flow-jump" data-step="${stepFor("Left Leg")}" data-segment="Left Leg">
-        <rect x="94" y="150" width="28" height="100" rx="13" />
-      </g>
-      <text x="16" y="44" class="body-side-label">R</text>
-      <text x="164" y="44" class="body-side-label">L</text>
-    </svg>
-  `;
+/** Next rating in the cycle for a segment's optional indicator. */
+export function nextBodyCompRating(phase: BodyCompFlowPhase, current: string): string {
+  const list: readonly string[] = phase === "lean" ? HUME_LEAN_INDICATORS : HUME_FAT_INDICATORS;
+  const i = list.indexOf(current);
+  return list[(i + 1) % list.length]!;
 }
 
-/** Full-screen Hume-app-style body-map entry flow: 5 lean segments -> 5 fat % segments -> Complete. */
+function renderBodySilhouette(flow: BodyCompFlowState, phase: BodyCompFlowPhase): string {
+  const values = phase === "lean" ? flow.lean : flow.fat;
+  const clips = HUME_SEGMENTS.map(
+    (seg, i) => '<clipPath id="body-region-' + i + '"><path d="' + BODY_REGIONS[seg] + '"/></clipPath>'
+  ).join("");
+  const regions = HUME_SEGMENTS.map((seg, i) => {
+    const filled = isBodyCompSegmentValid(phase, seg, values[seg] ?? "") ? " is-filled" : "";
+    return (
+      '<path class="body-region' + filled + '" data-segment="' + seg + '" clip-path="url(#body-region-' + i + ')" d="' + BODY_OUTLINE + '"/>'
+    );
+  }).join("");
+  return (
+    '<svg class="body-figure" width="200" height="392" viewBox="0 0 200 392" role="img" aria-label="Body map, ' +
+    (phase === "lean" ? "lean mass" : "body fat") +
+    ' by segment">' +
+    "<defs>" +
+    '<linearGradient id="body-glass" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/><stop offset="0.5" stop-color="#9fb6d6" stop-opacity="0.12"/><stop offset="1" stop-color="#5b7396" stop-opacity="0.10"/></linearGradient>' +
+    clips +
+    "</defs>" +
+    '<path class="body-base" d="' + BODY_OUTLINE + '" fill="url(#body-glass)"/>' +
+    regions +
+    '<path class="body-outline" d="' + BODY_OUTLINE + '"/>' +
+    '<text class="body-side" x="22" y="62">R</text>' +
+    '<text class="body-side" x="178" y="62">L</text>' +
+    "</svg>"
+  );
+}
+
+function renderSegmentCard(flow: BodyCompFlowState, phase: BodyCompFlowPhase, seg: HumeSegment, order: number): string {
+  const isLean = phase === "lean";
+  const value = (isLean ? flow.lean[seg] : flow.fat[seg]) ?? "";
+  const rating = (isLean ? flow.leanIndicator[seg] : flow.fatIndicator[seg]) ?? "Standard";
+  const side = BODY_ANCHORS[seg].side;
+  const valid = isBodyCompSegmentValid(phase, seg, value);
+  return (
+    '<div class="seg-card side-' + side + (valid ? " is-filled" : "") + '" data-seg-card="' + seg + '">' +
+    '<div class="seg-card-head"><span class="seg-card-name">' + SEG_SHORT[seg] + "</span>" +
+    '<button type="button" class="seg-rating" data-action="body-flow-rating" data-segment="' + seg + '" tabindex="-1" aria-label="' +
+    escapeHtml(seg) + " rating: " + rating + '. Tap to change.">' + RATING_SHORT[rating] + "</button></div>" +
+    '<label class="seg-card-input"><input type="text" inputmode="decimal" autocomplete="off" enterkeyhint="' +
+    (order === 5 ? "done" : "next") +
+    '" data-seg-input data-segment="' + seg + '" aria-label="' + escapeHtml(seg) + (isLean ? " lean mass in lb" : " fat percentage") +
+    '" value="' + escapeHtml(value) + '" placeholder="—" /><span>' + (isLean ? "lb" : "%") + "</span></label>" +
+    "</div>"
+  );
+}
+
+function renderLeaders(): string {
+  return (
+    '<svg class="body-leaders" aria-hidden="true">' +
+    HUME_SEGMENTS.map((seg) => '<g data-leader="' + seg + '"><path/><circle r="3"/></g>').join("") +
+    "</svg>"
+  );
+}
+
+/** Full-screen body-map entry: Lean Mass (all 5 segments) -> Continue -> Body Fat (all 5) -> Complete logs the entry. */
 export function renderBodyCompFlow(flow: BodyCompFlowState): string {
-  const phase: "lean" | "fat" | "complete" = flow.step < 5 ? "lean" : flow.step < 10 ? "fat" : "complete";
-  const phaseLabel =
-    phase === "lean"
-      ? `Lean Mass · ${flow.step + 1} of 5`
-      : phase === "fat"
-        ? `Fat Percentage · ${flow.step - 4} of 5`
-        : "Complete";
-  const pct = Math.round(((flow.step + 1) / 11) * 100);
-  const activeSegment: HumeSegment | null =
-    phase === "lean" ? HUME_SEGMENTS[flow.step]! : phase === "fat" ? HUME_SEGMENTS[flow.step - 5]! : null;
+  const phase = bodyCompFlowPhase(flow);
+  const isLean = phase === "lean";
+  const ready = validateBodyCompFlowPhase(flow, phase) === null;
+  const derived = flowDerivedLeanMass(flow);
+  const errorBanner = flow.error ? '<div class="body-flow-error" role="alert">' + escapeHtml(flow.error) + "</div>" : "";
 
-  const errorBanner = flow.error
-    ? `<div class="body-flow-error" role="alert">${escapeHtml(flow.error)}</div>`
-    : "";
+  const fatExtras = isLean
+    ? ""
+    : '<div class="body-flow-fat-extras">' +
+      '<div class="body-flow-total"><span>Total lean mass <small>sum of 5 segments</small></span><b data-derived-lean>' +
+      (derived != null ? derived + " lb" : "—") +
+      "</b></div>" +
+      '<details class="fold body-flow-optional"' + (flow.optionalOpen ? " open" : "") + ">" +
+      "<summary>Optional totals (Body Fat %, SMM, Visceral Fat, BMR, Weight)</summary>" +
+      '<div class="form-grid body-flow-optional-grid">' +
+      '<label>Body Fat (%)<input type="text" inputmode="decimal" name="body_fat_pct" value="' + escapeHtml(flow.body_fat_pct) + '" placeholder="Optional" /></label>' +
+      '<label>Skeletal Muscle (lb)<input type="text" inputmode="decimal" name="skeletal_muscle_mass" value="' + escapeHtml(flow.skeletal_muscle_mass) + '" placeholder="Optional" /></label>' +
+      '<label>Visceral Fat<input type="text" inputmode="decimal" name="visceral_fat" value="' + escapeHtml(flow.visceral_fat) + '" placeholder="Optional" /></label>' +
+      '<label>BMR (kcal)<input type="text" inputmode="numeric" name="bmr" value="' + escapeHtml(flow.bmr) + '" placeholder="Optional" /></label>' +
+      '<label>Weight (lb)<input type="text" inputmode="decimal" name="weight_lb" value="' + escapeHtml(flow.weight_lb) + '" placeholder="Optional" /></label>' +
+      "</div></details></div>";
 
-  let bodyHtml = "";
-  if (phase === "lean" || phase === "fat") {
-    const seg = activeSegment!;
-    const isLean = phase === "lean";
-    const value = isLean ? flow.lean[seg] : flow.fat[seg];
-    const unit = isLean ? "lb" : "%";
-    const indicators = isLean ? HUME_LEAN_INDICATORS : HUME_FAT_INDICATORS;
-    const activeInd = isLean ? flow.leanIndicator[seg] : flow.fatIndicator[seg];
-    const placeholder = isLean
-      ? seg === "Torso"
-        ? "e.g. 68.5"
-        : seg.includes("Leg")
-          ? "e.g. 24.5"
-          : "e.g. 8.5"
-      : "e.g. 18.5";
-
-    bodyHtml = `
-      <div class="body-flow-stage" data-flow-phase="${phase}" data-flow-segment="${escapeHtml(seg)}">
-        <div class="body-flow-figure">
-          ${renderBodyMapSvg(flow, seg, phase)}
-        </div>
-        <form class="body-flow-form" data-form="body-flow-step">
-          <div class="body-flow-seg-head">
-            <span class="body-flow-kicker">${isLean ? "Lean Mass" : "Fat Percentage"}</span>
-            <h2>${escapeHtml(seg)}</h2>
-          </div>
-          <label class="body-flow-input-wrap">
-            <input
-              type="number"
-              inputmode="decimal"
-              step="0.1"
-              min="0"
-              ${isLean ? "" : 'max="90"'}
-              name="segment_value"
-              value="${escapeHtml(value)}"
-              placeholder="${placeholder}"
-              required
-              autofocus
-            />
-            <span class="body-flow-unit">${unit}</span>
-          </label>
-          <div class="body-flow-indicators" role="group" aria-label="Optional rating">
-            <span class="body-flow-ind-label">Rating (optional)</span>
-            <div class="body-flow-ind-pills">
-              ${indicators
-                .map(
-                  (ind) =>
-                    `<button type="button" class="body-ind-pill${activeInd === ind ? " is-selected" : ""}" data-action="body-flow-indicator" data-value="${ind}">${ind}</button>`
-                )
-                .join("")}
-            </div>
-          </div>
-          ${errorBanner}
-          <div class="body-flow-actions">
-            ${flow.step > 0 ? '<button type="button" class="btn" data-action="body-flow-back">Back</button>' : ""}
-            <button type="submit" class="btn primary">${flow.step === 9 ? "Review & Complete" : "Next"}</button>
-          </div>
-        </form>
-      </div>
-    `;
-  } else {
-    const derivedLean = flowDerivedLeanMass(flow);
-    const segRows = HUME_SEGMENTS.map(
-      (seg) => `
-        <div class="body-flow-summary-chip">
-          <span>${escapeHtml(seg)}</span>
-          <b>${escapeHtml(flow.lean[seg] || "—")} lb · ${escapeHtml(flow.fat[seg] || "—")}%</b>
-        </div>`
-    ).join("");
-    bodyHtml = `
-      <div class="body-flow-stage body-flow-complete" data-flow-phase="complete">
-        <div class="body-flow-total-card">
-          <span class="body-flow-kicker">Derived Total Lean Mass</span>
-          <b class="body-flow-total-val" data-derived-lean>${derivedLean != null ? `${derivedLean} lb` : "—"}</b>
-          <span class="widget-hint">Sum of your 5 lean segments</span>
-        </div>
-        <div class="body-flow-summary-grid">${segRows}</div>
-        <form class="body-flow-form" data-form="body-flow-complete">
-          <details class="fold body-flow-optional">
-            <summary>Optional totals (Body Fat %, SMM, Visceral Fat, BMR, Weight)</summary>
-            <div class="form-grid" style="margin-top:8px">
-              <label>Body Fat (%)<input type="number" inputmode="decimal" step="0.1" min="2" max="75" name="body_fat_pct" value="${escapeHtml(flow.body_fat_pct)}" placeholder="Optional" /></label>
-              <label>Skeletal Muscle (lb)<input type="number" inputmode="decimal" step="0.1" min="1" name="skeletal_muscle_mass" value="${escapeHtml(flow.skeletal_muscle_mass)}" placeholder="Optional" /></label>
-              <label>Visceral Fat<input type="number" inputmode="decimal" step="0.1" min="0" name="visceral_fat" value="${escapeHtml(flow.visceral_fat)}" placeholder="Optional" /></label>
-              <label>BMR (kcal)<input type="number" inputmode="numeric" step="1" min="500" name="bmr" value="${escapeHtml(flow.bmr)}" placeholder="Optional" /></label>
-              <label>Weight (lb)<input type="number" inputmode="decimal" step="0.1" min="50" max="600" name="weight_lb" value="${escapeHtml(flow.weight_lb)}" placeholder="Optional" /></label>
-            </div>
-          </details>
-          ${errorBanner}
-          <div class="body-flow-actions">
-            <button type="button" class="btn" data-action="body-flow-back">Back</button>
-            <button type="submit" class="btn primary" data-action="body-flow-submit">Log Body Composition</button>
-          </div>
-        </form>
-      </div>
-    `;
-  }
-
-  return `
-    <div class="body-flow-overlay" data-body-comp-flow data-step="${flow.step}" role="dialog" aria-modal="true" aria-label="Log Body Composition">
-      <div class="body-flow-shell">
-        <header class="body-flow-header">
-          <div class="body-flow-header-row">
-            <span class="body-flow-phase">${phaseLabel}</span>
-            <button type="button" class="icon-btn" data-action="close-body-flow" aria-label="Close">${icon("close")}</button>
-          </div>
-          <div class="body-flow-progress" aria-hidden="true"><span style="transform:scaleX(${pct / 100})"></span></div>
-        </header>
-        ${bodyHtml}
-      </div>
-    </div>
-  `;
+  return (
+    '<div class="body-flow-overlay tone-' + phase + '" data-body-comp-flow data-phase="' + phase + '" role="dialog" aria-modal="true" aria-label="Log Body Composition">' +
+    '<div class="body-flow-shell">' +
+    '<header class="body-flow-header">' +
+    (isLean
+      ? '<span class="body-flow-back-spacer" aria-hidden="true"></span>'
+      : '<button type="button" class="btn small body-flow-back" data-action="body-flow-back">Back</button>') +
+    '<div class="body-flow-toggle" role="tablist" aria-label="Step">' +
+    '<button type="button" role="tab" class="body-flow-tab' + (isLean ? " is-active" : "") + '" aria-selected="' + isLean + '" data-action="body-flow-goto" data-phase="lean">Lean (lbs)</button>' +
+    '<button type="button" role="tab" class="body-flow-tab' + (isLean ? "" : " is-active") + '" aria-selected="' + !isLean + '" data-action="body-flow-goto" data-phase="fat">Fat (%)</button>' +
+    "</div>" +
+    '<button type="button" class="icon-btn" data-action="close-body-flow" aria-label="Close">' + icon("close") + "</button>" +
+    "</header>" +
+    '<form class="body-flow-form" data-form="body-flow" novalidate>' +
+    '<div class="body-flow-title"><h2>' + (isLean ? "Lean Mass (lb)" : "Body Fat (%)") + "</h2><span>" + (isLean ? "Step 1 of 2" : "Step 2 of 2") + "</span></div>" +
+    '<div class="body-stage" data-body-stage>' +
+    renderLeaders() +
+    '<div class="body-stage-figure">' + renderBodySilhouette(flow, phase) + "</div>" +
+    HUME_SEGMENTS.map((seg, i) => renderSegmentCard(flow, phase, seg, i + 1)).join("") +
+    "</div>" +
+    fatExtras +
+    errorBanner +
+    '<div class="body-flow-actions">' +
+    '<button type="submit" class="btn primary body-flow-primary" data-flow-primary' + (ready ? "" : " disabled") + ">" +
+    (isLean ? "Continue" : "Complete") +
+    "</button></div>" +
+    "</form></div></div>"
+  );
 }

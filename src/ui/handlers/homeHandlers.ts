@@ -1,6 +1,6 @@
 import { exportBackupJson, shareOrDownloadBackup } from "../../backup/backup.ts";
 import { deleteHumeEntry, saveHumeEntry, updateHumeEntry } from "../../data/hume.ts";
-import { HUME_SEGMENTS, type HumeFatIndicator, type HumeLeanIndicator } from "../../db/enums.ts";
+import { type HumeFatIndicator, type HumeLeanIndicator, type HumeSegment } from "../../db/enums.ts";
 import { saveTargetWeight } from "../../services/bodyComposition.ts";
 import { loadIntegrationSettings, setAppSetting } from "../../data/settingsStore.ts";
 import type { FallbackSlot } from "../../db/enums.ts";
@@ -11,11 +11,22 @@ import { assembleFallbackMenu } from "../../plans/fallback.ts";
 import { syncCachedFixtureSkeletonsToProfile } from "../../plans/fixtures.ts";
 import { applyFixtureStretchingSession } from "../../plans/stretching.ts";
 import type { WorkoutPlanPayload } from "../../plans/types.ts";
-import { bodyCompFlowToInput, createBodyCompFlowState, parseHumeFormData, validateBodyCompFlowStep } from "../humeView.ts";
+import { bodyCompFlowPhase, bodyCompFlowToInput, createBodyCompFlowState, isBodyCompSegmentValid, nextBodyCompRating, parseHumeFormData, validateBodyCompFlowPhase } from "../humeView.ts";
+
 import { widgetState } from "../homeView.ts";
 import { formatFriendlyDate, type HomeWidget } from "../state.ts";
 import { resizeWidgets } from "../widgetMotion.ts";
 import type { HandlerContext } from "./context.ts";
+
+const BODY_FLOW_ANCHORS: Record<HumeSegment, { x: number; y: number; side: "left" | "right" | "top" }> = {
+  "Right Arm": { x: 50, y: 140, side: "left" },
+  "Left Arm": { x: 150, y: 140, side: "right" },
+  Torso: { x: 100, y: 30, side: "top" },
+  "Right Leg": { x: 86, y: 300, side: "left" },
+  "Left Leg": { x: 114, y: 300, side: "right" }
+};
+const RATING_LABELS: Record<string, string> = { "Very Low": "V. Low", Low: "Low", Standard: "Std", High: "High", "Very High": "V. High" };
+
 
 export function wireHomeHandlers(ctx: HandlerContext): void {
   const { root, state, render } = ctx;
@@ -210,27 +221,131 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
     });
   });
 
+  const flowOverlay = () => root.querySelector<HTMLElement>("[data-body-comp-flow]");
+  const flowPhase = (flow: NonNullable<typeof state.bodyCompFlow>) => bodyCompFlowPhase(flow);
+
+  /** Copies what is typed in the flow into state without re-rendering, so focus and the keyboard stay put. */
   const captureFlowInputs = () => {
     const flow = state.bodyCompFlow;
-    if (!flow) return;
-    if (flow.step >= 0 && flow.step <= 4) {
-      const inp = root.querySelector<HTMLInputElement>('[data-form="body-flow-step"] input[name="segment_value"]');
-      if (inp) flow.lean[HUME_SEGMENTS[flow.step]!] = inp.value;
-    } else if (flow.step >= 5 && flow.step <= 9) {
-      const inp = root.querySelector<HTMLInputElement>('[data-form="body-flow-step"] input[name="segment_value"]');
-      if (inp) flow.fat[HUME_SEGMENTS[flow.step - 5]!] = inp.value;
-    } else {
-      const formEl = root.querySelector<HTMLFormElement>('[data-form="body-flow-complete"]');
-      if (formEl) {
-        const fd = new FormData(formEl);
-        flow.body_fat_pct = String(fd.get("body_fat_pct") ?? "");
-        flow.skeletal_muscle_mass = String(fd.get("skeletal_muscle_mass") ?? "");
-        flow.visceral_fat = String(fd.get("visceral_fat") ?? "");
-        flow.bmr = String(fd.get("bmr") ?? "");
-        flow.weight_lb = String(fd.get("weight_lb") ?? "");
+    const overlay = flowOverlay();
+    if (!flow || !overlay) return;
+    const values = flowPhase(flow) === "lean" ? flow.lean : flow.fat;
+    overlay.querySelectorAll<HTMLInputElement>("input[data-seg-input]").forEach((inp) => {
+      values[inp.dataset.segment as HumeSegment] = inp.value;
+    });
+    if (flowPhase(flow) === "fat") {
+      for (const key of ["body_fat_pct", "skeletal_muscle_mass", "visceral_fat", "bmr", "weight_lb"] as const) {
+        const inp = overlay.querySelector<HTMLInputElement>('input[name="' + key + '"]');
+        if (inp) flow[key] = inp.value;
       }
+      const details = overlay.querySelector<HTMLDetailsElement>("details.body-flow-optional");
+      if (details) flow.optionalOpen = details.open;
     }
   };
+
+  /** Continue/Complete lights up only when all 5 values on the step are valid; filled segments tint on the figure. */
+  const refreshFlowValidity = () => {
+    const flow = state.bodyCompFlow;
+    const overlay = flowOverlay();
+    if (!flow || !overlay) return;
+    const phase = flowPhase(flow);
+    const values = phase === "lean" ? flow.lean : flow.fat;
+    overlay.querySelectorAll<HTMLInputElement>("input[data-seg-input]").forEach((inp) => {
+      const seg = inp.dataset.segment as HumeSegment;
+      const ok = isBodyCompSegmentValid(phase, seg, inp.value);
+      overlay.querySelector('[data-seg-card="' + seg + '"]')?.classList.toggle("is-filled", ok);
+      overlay.querySelector('.body-region[data-segment="' + seg + '"]')?.classList.toggle("is-filled", ok);
+      void values;
+    });
+    const primary = overlay.querySelector<HTMLButtonElement>("[data-flow-primary]");
+    if (primary) primary.disabled = validateBodyCompFlowPhase(flow, phase) !== null;
+  };
+
+  /** Draws thin leader lines from each segment card to its limb on the silhouette. */
+  const layoutLeaders = () => {
+    const overlay = flowOverlay();
+    const stage = overlay?.querySelector<HTMLElement>("[data-body-stage]");
+    const svg = stage?.querySelector<SVGSVGElement>(".body-leaders");
+    const figure = stage?.querySelector<SVGSVGElement>(".body-figure");
+    if (!stage || !svg || !figure) return;
+    const sb = stage.getBoundingClientRect();
+    const fb = figure.getBoundingClientRect();
+    svg.setAttribute("viewBox", "0 0 " + sb.width + " " + sb.height);
+    // The SVG letterboxes (meet), so map through the drawn figure, not the element box.
+    const scale = Math.min(fb.width / 200, fb.height / 392);
+    const originX = fb.left + (fb.width - 200 * scale) / 2;
+    const originY = fb.top + (fb.height - 392 * scale) / 2;
+    svg.querySelectorAll<SVGGElement>("g[data-leader]").forEach((g) => {
+      const seg = g.dataset.leader as HumeSegment;
+      const card = stage.querySelector<HTMLElement>('[data-seg-card="' + seg + '"]');
+      const path = g.querySelector("path")!;
+      const dot = g.querySelector("circle")!;
+      if (!card) return;
+      const cb = card.getBoundingClientRect();
+      const anchor = BODY_FLOW_ANCHORS[seg];
+      const ax = originX - sb.left + anchor.x * scale;
+      const ay = originY - sb.top + anchor.y * scale;
+      let d: string;
+      if (anchor.side === "top") {
+        const sx = cb.left - sb.left + cb.width / 2;
+        const sy = cb.bottom - sb.top;
+        d = "M" + sx + " " + sy + " L" + ax + " " + ay;
+      } else {
+        const sx = (anchor.side === "left" ? cb.right : cb.left) - sb.left;
+        const sy = cb.top - sb.top + cb.height / 2;
+        const midX = (sx + ax) / 2;
+        d = "M" + sx + " " + sy + " L" + midX + " " + sy + " L" + ax + " " + ay;
+      }
+      path.setAttribute("d", d);
+      dot.setAttribute("cx", String(ax));
+      dot.setAttribute("cy", String(ay));
+    });
+  };
+
+  /** Keeps the flow inside the visible area when the keyboard opens, and scrolls the focused field into view. */
+  const fitFlowToViewport = () => {
+    const overlay = flowOverlay();
+    const vv = window.visualViewport;
+    if (!overlay || !vv) return;
+    overlay.style.height = vv.height + "px";
+    overlay.style.top = vv.offsetTop + "px";
+    layoutLeaders();
+  };
+
+  if (flowOverlay()) {
+    layoutLeaders();
+    fitFlowToViewport();
+    const vv = window.visualViewport;
+    if (vv && !(root as HTMLElement & { flowViewportWired?: boolean }).flowViewportWired) {
+      (root as HTMLElement & { flowViewportWired?: boolean }).flowViewportWired = true;
+      vv.addEventListener("resize", fitFlowToViewport);
+      vv.addEventListener("scroll", fitFlowToViewport);
+    }
+    const inputs = Array.from(flowOverlay()!.querySelectorAll<HTMLInputElement>("input[data-seg-input]"));
+    inputs.forEach((inp, i) => {
+      inp.addEventListener("input", () => {
+        captureFlowInputs();
+        refreshFlowValidity();
+      });
+      inp.addEventListener("focus", () => {
+        const overlay = flowOverlay();
+        overlay?.querySelectorAll(".is-focus").forEach((el) => el.classList.remove("is-focus"));
+        overlay?.querySelector('[data-seg-card="' + inp.dataset.segment + '"]')?.classList.add("is-focus");
+        overlay?.querySelector('.body-region[data-segment="' + inp.dataset.segment + '"]')?.classList.add("is-focus");
+        window.setTimeout(() => inp.scrollIntoView({ block: "center", behavior: "smooth" }), 250);
+      });
+      inp.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Enter") return;
+        ev.preventDefault();
+        const next = inputs[i + 1];
+        if (next) next.focus();
+        else inp.blur();
+      });
+    });
+    flowOverlay()!.querySelectorAll<HTMLInputElement>(".body-flow-optional-grid input").forEach((inp) => {
+      inp.addEventListener("focus", () => window.setTimeout(() => inp.scrollIntoView({ block: "center", behavior: "smooth" }), 250));
+    });
+  }
 
   root.querySelectorAll<HTMLElement>('[data-action="close-body-flow"]').forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -245,60 +360,68 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
       if (!flow) return;
       captureFlowInputs();
       flow.error = null;
-      flow.step = Math.max(0, flow.step - 1);
+      flow.step = 0;
       void render(root, state);
     });
   });
 
-  root.querySelectorAll<HTMLElement>('[data-action="body-flow-jump"]').forEach((el) => {
-    el.addEventListener("click", () => {
+  root.querySelectorAll<HTMLButtonElement>('[data-action="body-flow-goto"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
       const flow = state.bodyCompFlow;
       if (!flow) return;
-      const target = Number(el.dataset.step);
-      if (!Number.isInteger(target) || target < 0 || target > 9) return;
       captureFlowInputs();
+      const target = btn.dataset.phase === "fat" ? 1 : 0;
+      if (target === flow.step) return;
+      // The fat step opens only once all 5 lean values are valid.
+      if (target === 1 && validateBodyCompFlowPhase(flow, "lean") !== null) return;
       flow.error = null;
       flow.step = target;
       void render(root, state);
     });
   });
 
-  root.querySelectorAll<HTMLButtonElement>('[data-action="body-flow-indicator"]').forEach((btn) => {
+  root.querySelectorAll<HTMLButtonElement>('[data-action="body-flow-rating"]').forEach((btn) => {
     btn.addEventListener("click", () => {
       const flow = state.bodyCompFlow;
       if (!flow) return;
       captureFlowInputs();
-      const val = btn.dataset.value ?? "Standard";
-      if (flow.step >= 0 && flow.step <= 4) {
-        flow.leanIndicator[HUME_SEGMENTS[flow.step]!] = val as HumeLeanIndicator;
-      } else if (flow.step >= 5 && flow.step <= 9) {
-        flow.fatIndicator[HUME_SEGMENTS[flow.step - 5]!] = val as HumeFatIndicator;
+      const seg = btn.dataset.segment as HumeSegment;
+      const phase = flowPhase(flow);
+      if (phase === "lean") {
+        flow.leanIndicator[seg] = nextBodyCompRating(phase, flow.leanIndicator[seg] ?? "Standard") as HumeLeanIndicator;
+        btn.textContent = RATING_LABELS[flow.leanIndicator[seg]] ?? flow.leanIndicator[seg];
+      } else {
+        flow.fatIndicator[seg] = nextBodyCompRating(phase, flow.fatIndicator[seg] ?? "Standard") as HumeFatIndicator;
+        btn.textContent = RATING_LABELS[flow.fatIndicator[seg]] ?? flow.fatIndicator[seg];
       }
-      void render(root, state);
     });
   });
 
-  root.querySelector<HTMLFormElement>('[data-form="body-flow-step"]')?.addEventListener("submit", (ev) => {
+  root.querySelector<HTMLFormElement>('[data-form="body-flow"]')?.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const flow = state.bodyCompFlow;
     if (!flow) return;
     captureFlowInputs();
-    const err = validateBodyCompFlowStep(flow);
+    const phase = flowPhase(flow);
+    const err = validateBodyCompFlowPhase(flow, phase);
     if (err) {
       flow.error = err;
-      void render(root, state);
+      await render(root, state);
       return;
     }
-    flow.error = null;
-    flow.step = Math.min(10, flow.step + 1);
-    void render(root, state);
-  });
-
-  root.querySelector<HTMLFormElement>('[data-form="body-flow-complete"]')?.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const flow = state.bodyCompFlow;
-    if (!flow) return;
-    captureFlowInputs();
+    if (phase === "lean") {
+      flow.error = null;
+      flow.step = 1;
+      await render(root, state);
+      return;
+    }
+    const leanErr = validateBodyCompFlowPhase(flow, "lean");
+    if (leanErr) {
+      flow.error = leanErr;
+      flow.step = 0;
+      await render(root, state);
+      return;
+    }
     try {
       const parsed = bodyCompFlowToInput(flow);
       if (flow.editId != null) {
@@ -309,8 +432,8 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
       state.bodyCompFlow = null;
       state.humeEditorOpen = false;
       state.humeEditId = null;
-    } catch (err) {
-      flow.error = err instanceof Error ? err.message : "Could not save body composition entry.";
+    } catch (e) {
+      flow.error = e instanceof Error ? e.message : "Could not save body composition entry.";
     }
     await render(root, state);
   });

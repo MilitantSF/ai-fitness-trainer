@@ -138,8 +138,8 @@ export interface AppState {
 export type HomeWidget = "strength" | "health" | "body";
 
 export interface BodyCompFlowState {
-  /** 0..4 = 5 lean mass segments (lb), 5..9 = 5 fat % segments, 10 = Complete summary + optional totals. */
-  step: number;
+  /** 0 = Lean Mass step (all 5 segments), 1 = Body Fat step (all 5 segments, optional totals, Complete). */
+  step: 0 | 1;
   editId: number | null;
   lean: Record<HumeSegment, string>;
   leanIndicator: Record<HumeSegment, HumeLeanIndicator>;
@@ -151,6 +151,8 @@ export interface BodyCompFlowState {
   bmr: string;
   weight_lb: string;
   error: string | null;
+  /** Keeps the optional totals section open across re-renders. */
+  optionalOpen?: boolean;
 }
 
 export type SettingsSubmenu = "menu" | "profile" | "equipment" | "injuries" | "parameters" | "integrations" | "data";

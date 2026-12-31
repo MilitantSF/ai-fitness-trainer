@@ -22,7 +22,8 @@ import {
   flowDerivedLeanMass,
   renderBodyCompFlow,
   renderHumeSummaryMetrics,
-  validateBodyCompFlowStep
+  nextBodyCompRating,
+  validateBodyCompFlowPhase
 } from "./humeView.ts";
 import { createRestTimerState } from "./restTimer.ts";
 import type { AppState } from "./state.ts";
@@ -163,38 +164,62 @@ describe("Home Body Composition card, body-map flow, target weight, and weekly p
     expect(cleared.payload.goal.target_weight_lb).toBeNull();
   });
 
-  it("walks the 5-lean -> 5-fat -> Complete flow, derives total lean mass, marks is_partial=false, and refreshes Body card", async () => {
+  it("shows all 5 segments on a Lean step and a Fat step, derives total lean mass, marks is_partial=false, and refreshes Body card", async () => {
     const flow = createBodyCompFlowState(null);
     expect(flow.step).toBe(0);
-    expect(renderBodyCompFlow(flow)).toContain('data-flow-phase="lean"');
-    expect(renderBodyCompFlow(flow)).toContain('data-flow-segment="Right Arm"');
+    const leanEmpty = renderBodyCompFlow(flow);
+    expect(leanEmpty).toContain('data-phase="lean"');
+    expect(leanEmpty).toContain("tone-lean");
+    expect(leanEmpty).toContain("Lean Mass (lb)");
+    // All five inputs are on screen at once, in tab order Right Arm, Left Arm, Torso, Right Leg, Left Leg.
+    const order = HUME_SEGMENTS.map((seg) => leanEmpty.indexOf('data-seg-input data-segment="' + seg + '"'));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((x, y) => x - y)).toEqual(order);
+    expect(leanEmpty.match(/data-seg-input/g)).toHaveLength(5);
+    expect(leanEmpty.match(/inputmode="decimal"/g)!.length).toBeGreaterThanOrEqual(5);
+    expect(leanEmpty).toContain('class="body-figure"');
+    expect(leanEmpty.match(/class="body-region/g)).toHaveLength(5);
+    // Continue is dim until all 5 lean values are valid.
+    expect(leanEmpty).toMatch(/data-flow-primary disabled>Continue/);
+    expect(validateBodyCompFlowPhase(flow, "lean")).toMatch(/Right Arm/);
 
-    // Validation catches missing lean value
-    expect(validateBodyCompFlowStep(flow)).toMatch(/Right Arm/);
+    const leanVals = ["8.5", "8.5", "73.8", "25.8", "26.5"]; // sum = 143.1 lb
+    const fatVals = ["27.2", "27.2", "28.7", "23.3", "22"];
+    HUME_SEGMENTS.forEach((seg, i) => {
+      flow.lean[seg] = leanVals[i]!;
+    });
+    expect(validateBodyCompFlowPhase(flow, "lean")).toBeNull();
+    const leanFilled = renderBodyCompFlow(flow);
+    expect(leanFilled).toMatch(/data-flow-primary>Continue/);
+    expect(leanFilled.match(/body-region is-filled/g)).toHaveLength(5);
 
-    const leanVals = [8.5, 8.5, 73.8, 25.8, 26.5]; // sum = 143.1 lb
-    const fatVals = [15.0, 15.2, 20.5, 16.0, 16.1];
+    flow.step = 1;
+    const fatEmpty = renderBodyCompFlow(flow);
+    expect(fatEmpty).toContain('data-phase="fat"');
+    expect(fatEmpty).toContain("tone-fat");
+    expect(fatEmpty).toContain("Body Fat (%)");
+    expect(fatEmpty.match(/data-seg-input/g)).toHaveLength(5);
+    expect(fatEmpty).toMatch(/data-flow-primary disabled>Complete/);
+    expect(fatEmpty).toContain('data-action="body-flow-back"');
+    // Summary and optional totals are folded into the bottom of the fat step.
+    expect(fatEmpty).toContain("143.1 lb");
+    expect(fatEmpty).toContain("Optional totals");
+    expect(validateBodyCompFlowPhase(flow, "fat")).toMatch(/Right Arm/);
 
-    for (let i = 0; i < 5; i++) {
-      flow.step = i;
-      flow.lean[HUME_SEGMENTS[i]!] = String(leanVals[i]);
-      expect(validateBodyCompFlowStep(flow)).toBeNull();
-    }
-    flow.step = 5;
-    expect(renderBodyCompFlow(flow)).toContain('data-flow-phase="fat"');
-    expect(renderBodyCompFlow(flow)).toContain('data-flow-segment="Right Arm"');
-
-    for (let i = 0; i < 5; i++) {
-      flow.step = 5 + i;
-      flow.fat[HUME_SEGMENTS[i]!] = String(fatVals[i]);
-      expect(validateBodyCompFlowStep(flow)).toBeNull();
-    }
-
-    flow.step = 10;
+    HUME_SEGMENTS.forEach((seg, i) => {
+      flow.fat[seg] = fatVals[i]!;
+    });
+    flow.fat["Left Leg"] = "95";
+    expect(validateBodyCompFlowPhase(flow, "fat")).toMatch(/Left Leg/);
+    flow.fat["Left Leg"] = "22";
+    expect(validateBodyCompFlowPhase(flow, "fat")).toBeNull();
+    expect(renderBodyCompFlow(flow)).toMatch(/data-flow-primary>Complete/);
     expect(flowDerivedLeanMass(flow)).toBe(143.1);
-    const completeHtml = renderBodyCompFlow(flow);
-    expect(completeHtml).toContain('data-flow-phase="complete"');
-    expect(completeHtml).toContain("143.1 lb");
+
+    // Rating chips cycle through each step's indicators.
+    expect(nextBodyCompRating("lean", "Standard")).toBe("High");
+    expect(nextBodyCompRating("lean", "High")).toBe("Low");
+    expect(nextBodyCompRating("fat", "Very High")).toBe("Very Low");
 
     // Submit with all optional totals left blank
     const input = bodyCompFlowToInput(flow);

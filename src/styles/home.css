@@ -863,3 +863,243 @@ html.home-fits {
     opacity: 0.55;
   }
 }
+
+
+/* Home fills the screen exactly: the column runs from under the pinned calendar to the bottom bar,
+   and the card stack shares that height. Nothing here transitions a size. */
+.app-shell:has(.home-dash) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.app-shell:has(.home-dash) > main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-shell:has(.home-dash) > main > .home-pinned {
+  flex: 0 0 auto;
+}
+
+.app-shell:has(.home-dash) main > .home-dash {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.home-dash > .alert-row {
+  flex: 0 0 auto;
+}
+
+.home-dash > .home-widget {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.home-dash > .home-widget[data-state="default"],
+.home-dash > .home-widget[data-state="expanded"] {
+  flex: 1 1 0;
+}
+
+.home-dash > .home-widget[data-state="slim"] {
+  flex: 0 0 auto;
+}
+
+.home-dash > .home-widget > .widget-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.home-dash .widget-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.home-dash [data-state="default"] .widget-overview,
+.home-dash .strength-widget[data-state="expanded"] .widget-overview,
+.home-dash [data-state="expanded"] .widget-detail {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.home-dash .widget-fold > div {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: space-evenly;
+  min-height: 0;
+}
+
+/* Grown cards use the extra height for larger readings and lines, not empty padding. */
+.home-dash [data-state="default"] .health-main b,
+.home-dash [data-state="expanded"] .health-main b {
+  font-size: clamp(2rem, 5.2dvh, 3rem);
+}
+
+.home-dash [data-state="default"] .health-row .sparkline {
+  width: clamp(110px, 34vw, 180px);
+  height: clamp(36px, 6.4dvh, 72px);
+}
+
+.home-dash [data-state="default"] .strength-row b,
+.home-dash .strength-widget[data-state="expanded"] .strength-row b {
+  font-size: clamp(1.8rem, 4.6dvh, 2.7rem);
+}
+
+.home-dash [data-state="default"] .body-col-val b {
+  font-size: clamp(1.15rem, 3.2dvh, 1.7rem);
+}
+
+.home-dash [data-state="expanded"] .trend-grid {
+  flex: 1 1 auto;
+  grid-auto-rows: minmax(0, 1fr);
+  align-content: stretch;
+}
+
+.home-dash [data-state="expanded"] .trend-tile {
+  align-content: center;
+}
+
+.home-dash [data-state="expanded"] .trend-tile .sparkline,
+.home-dash [data-state="expanded"] .body-trend-tile .sparkline {
+  height: clamp(22px, 5.5dvh, 64px);
+}
+
+.home-dash [data-state="expanded"] .body-trend-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: space-evenly;
+  min-height: 0;
+}
+
+.home-dash [data-state="expanded"] .strength-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: space-evenly;
+}
+
+@media (max-height: 740px) {
+  .app-shell:has(.home-dash) main > .home-dash {
+    gap: 8px;
+  }
+  .home-dash [data-state="default"] .health-main b {
+    font-size: clamp(1.5rem, 4.4dvh, 2rem);
+  }
+  .home-dash [data-state="expanded"] .trend-tile .sparkline,
+  .home-dash [data-state="expanded"] .body-trend-tile .sparkline {
+    height: clamp(16px, 3.6dvh, 28px);
+  }
+}
+
+.home-dash [data-state="expanded"] .body-trend-list {
+  gap: 8px;
+}
+
+.home-dash [data-state="expanded"] .body-trend-tile {
+  flex: 1 1 0;
+  min-height: min-content;
+  align-content: center;
+}
+
+.home-dash [data-state="expanded"] .body-trend-tile .sparkline {
+  max-width: 160px;
+  width: 46%;
+}
+
+.home-dash [data-state="expanded"] .trend-tile .sparkline {
+  max-width: 150px;
+}
+
+.home-dash [data-state="expanded"] .trend-value,
+.home-dash [data-state="expanded"] .body-trend-tile .trend-value {
+  font-size: clamp(1.05rem, 2.6dvh, 1.45rem);
+}
+
+.home-dash .body-widget[data-state="expanded"] .body-trend-list {
+  display: grid;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.home-dash .body-widget[data-state="expanded"] .body-trend-tile {
+  min-height: 0;
+  overflow: hidden;
+  align-content: center;
+}
+
+@media (max-height: 740px) {
+  .home-dash .home-widget[data-state="default"] {
+    --widget-pad-y: 8px;
+    --widget-gap: 4px;
+  }
+  .home-dash [data-state="default"] .health-main b {
+    font-size: 1.45rem;
+  }
+  .home-dash [data-state="default"] .health-row .sparkline {
+    height: 28px;
+  }
+  .home-dash .body-widget[data-state="expanded"] .body-trend-tile .sparkline {
+    height: 16px;
+  }
+  .home-dash .body-widget[data-state="expanded"] .body-target-row {
+    padding-block: 4px;
+  }
+}
+
+@media (max-height: 740px) {
+  .home-dash .body-widget[data-state="default"] .body-col-val .delta {
+    display: none;
+  }
+  .home-dash .body-widget[data-state="expanded"] .body-trend-tile {
+    padding-block: 2px;
+    align-content: center;
+  }
+  .home-dash .body-widget[data-state="expanded"] .body-trend-tile .sparkline {
+    height: 14px;
+  }
+  .home-dash .body-widget[data-state="expanded"] .trend-label {
+    font-size: 0.68rem;
+  }
+}
+
+@media (max-height: 740px) {
+  .home-dash .body-widget[data-state="expanded"] .body-trend-tile {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+  }
+  .home-dash .body-widget[data-state="expanded"] .body-trend-tile .trend-label {
+    flex: 0 0 72px;
+  }
+  .home-dash .body-widget[data-state="expanded"] .body-trend-tile .trend-value {
+    flex: 0 0 auto;
+    font-size: 1rem;
+  }
+  .home-dash .body-widget[data-state="expanded"] .body-trend-tile .sparkline {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: none;
+    height: 22px;
+    margin-left: auto;
+  }
+}

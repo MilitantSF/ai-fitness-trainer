@@ -1103,3 +1103,182 @@ html.home-fits {
     margin-left: auto;
   }
 }
+
+/* Home trial: every heading is centered on its card; side information stays to the sides. */
+.home-dash .widget-toggle {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 6px;
+  text-align: center;
+}
+
+.home-dash .widget-toggle > .widget-title {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+  margin: 0;
+}
+
+.home-dash .widget-toggle > .icon {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.home-dash .widget-toggle > .widget-aside {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: stretch;
+  justify-content: flex-end;
+  min-width: 0;
+  margin-right: 18px;
+  text-align: right;
+}
+
+.home-dash .widget-aside > .widget-hint {
+  font-size: 0.68rem;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+/* Longer status labels use the left side, which has no chevron, balancing the chevron on the right. */
+.home-dash .strength-widget:not([data-state="slim"]) .widget-toggle > .widget-aside,
+.home-dash .health-widget[data-state="expanded"] .widget-toggle > .widget-aside,
+.home-dash .body-widget:not([data-state="slim"]) .widget-toggle > .widget-aside:has(.body-due-tag) {
+  grid-column: 1;
+  justify-content: flex-start;
+  margin-right: 0;
+  text-align: left;
+}
+
+.home-dash .body-due-tag {
+  flex: none;
+  padding: 2px 5px;
+  font-size: 0.6rem;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+/* Slim summaries sit on both sides of the centered title. */
+.home-dash [data-state="slim"] .widget-toggle {
+  grid-template-rows: auto auto;
+  row-gap: 0;
+}
+
+.home-dash [data-state="slim"] .widget-toggle > :is(.widget-title, .icon) {
+  grid-row: 1 / 3;
+}
+
+.home-dash [data-state="slim"] .widget-toggle > .in-slim {
+  display: contents;
+}
+
+.home-dash [data-state="slim"] .in-slim > * {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  justify-self: start;
+  align-self: center;
+  font-size: 0.64rem;
+  line-height: 1.05;
+  text-align: left;
+}
+
+.home-dash [data-state="slim"] .in-slim > :not(:first-child) {
+  grid-column: 3;
+  margin-right: 18px;
+  justify-self: end;
+  text-align: right;
+}
+
+.home-dash [data-state="slim"] .in-slim > .delta {
+  padding: 1px 4px;
+}
+
+.home-dash [data-state="slim"] .in-slim > .slim-value {
+  white-space: normal;
+  max-width: 100%;
+  text-wrap: balance;
+}
+
+.home-dash .body-widget[data-state="slim"] .in-slim > :first-child {
+  grid-row: 1;
+  align-self: end;
+}
+
+.home-dash .body-widget[data-state="slim"] .in-slim > :nth-child(2) {
+  grid-column: 1;
+  grid-row: 2;
+  margin-right: 0;
+  justify-self: start;
+  align-self: start;
+  text-align: left;
+}
+
+@media (max-width: 419px) {
+  .home-dash .widget-toggle {
+    width: calc(100% + 10px);
+    margin-inline: -5px;
+    column-gap: 4px;
+  }
+}
+
+@media (max-height: 740px) {
+  .home-dash .home-widget:is(.health-widget, .body-widget)[data-state="slim"] {
+    --widget-pad-y: 5px;
+  }
+  .home-dash .home-widget[data-state="default"] {
+    --widget-gap: 3px;
+  }
+}
+
+[data-home-pinned] .strip-head {
+  justify-content: center;
+}
+
+[data-home-pinned] .strip-title.brand-heading,
+[data-home-pinned] .week-heading h3.brand-heading {
+  margin: 0;
+  text-align: center;
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.2;
+}
+
+[data-home-pinned] .week-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+[data-home-pinned] :is(.strip-title, .week-heading h3) .brand-heading-detail {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+@media (max-width: 399px) {
+  [data-home-pinned] :is(.strip-title, .week-heading h3).brand-heading {
+    font-size: 14px;
+  }
+}
+
+/* Keep the shared type treatment above the existing Home and calendar title rules. */
+.home-dash .widget-toggle > .widget-title.brand-heading {
+  color: #f6f9ff;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+@media (max-width: 399px) {
+  .home-dash .widget-toggle > .widget-title.brand-heading {
+    font-size: 14px;
+  }
+}
+
+/* Leave room beside the skewed strength title when its status label wraps. */
+.home-dash .strength-widget:not([data-state="slim"]) .widget-aside > .widget-hint {
+  max-width: calc(100% - 3px);
+}

@@ -181,7 +181,7 @@ export function renderWeekCard(
         <div class="strip-views">
         <div class="strip-closed"${opts.open ? " inert" : ""}>
         <div class="strip-head">
-          <span class="strip-title">This Week${week.length > 0 ? ` <small>· ${weekRange(week[0]!.date, week[week.length - 1]!.date)}</small>` : ""}</span>
+          <span class="strip-title brand-heading">This Week${week.length > 0 ? ` <small class="brand-heading-detail">· ${weekRange(week[0]!.date, week[week.length - 1]!.date)}</small>` : ""}</span>
         </div>
         <div class="calendar-strip">
           ${week
@@ -372,7 +372,7 @@ export function renderFullWeek(
   return `
       <div class="week-head">
         <div class="week-heading">
-          <h3>This Week <span>· ${range}</span></h3>
+          <h3 class="brand-heading">This Week <span class="brand-heading-detail">· ${range}</span></h3>
           <p class="week-count"><b>${done} of ${planned}</b> sessions${prs > 0 ? ` · <em>${plural(prs, "PR")}</em>` : ""}</p>
         </div>
       </div>

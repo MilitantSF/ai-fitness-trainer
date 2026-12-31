@@ -11,7 +11,7 @@ import { assembleFallbackMenu } from "../../plans/fallback.ts";
 import { syncCachedFixtureSkeletonsToProfile } from "../../plans/fixtures.ts";
 import { applyFixtureStretchingSession } from "../../plans/stretching.ts";
 import type { WorkoutPlanPayload } from "../../plans/types.ts";
-import { BODY_ANCHORS, bodyCompFlowPhase, bodyCompFlowToInput, createBodyCompFlowState, isBodyCompSegmentValid, nextBodyCompRating, parseHumeFormData, syncBodySilhouette, validateBodyCompFlowPhase } from "../humeView.ts";
+import { BODY_ANCHORS, BODY_VIEWBOX, bodyCompFlowPhase, bodyCompFlowToInput, createBodyCompFlowState, isBodyCompSegmentValid, nextBodyCompRating, parseHumeFormData, syncBodySilhouette, validateBodyCompFlowPhase } from "../humeView.ts";
 
 import { widgetState } from "../homeView.ts";
 import { formatFriendlyDate, type HomeWidget } from "../state.ts";
@@ -255,20 +255,66 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
     if (primary) primary.disabled = validateBodyCompFlowPhase(flow, phase) !== null;
   };
 
-  /** Draws thin leader lines from each segment card to its limb on the silhouette. */
+  /** Sizes the figure to the stage and joins each card to its limb with a thin leader line. */
   const layoutLeaders = () => {
     const overlay = flowOverlay();
     const stage = overlay?.querySelector<HTMLElement>("[data-body-stage]");
     const svg = stage?.querySelector<SVGSVGElement>(".body-leaders");
     const figure = stage?.querySelector<SVGSVGElement>(".body-figure");
-    if (!stage || !svg || !figure) return;
+    if (!overlay || !stage || !svg || !figure) return;
     const sb = stage.getBoundingClientRect();
+    if (sb.width <= 0 || sb.height <= 0) return;
+    const vb = BODY_VIEWBOX;
+    const overlayHeight = overlay.getBoundingClientRect().height;
+
+    // Use explicit pixel dimensions so Safari and Chrome size the SVG identically.
+    // Target 60–65% of the overlay; shorter viewports use as much of the stage as remains.
+    const availableHeight = sb.height - 6;
+    const maxFigureWidth = sb.width * 0.56;
+    const figureHeight = Math.min(
+      availableHeight,
+      overlayHeight * 0.64,
+      maxFigureWidth * vb.height / vb.width
+    );
+    const figureWidth = figureHeight * vb.width / vb.height;
+    figure.style.height = figureHeight + "px";
+    figure.style.width = figureWidth + "px";
+
+    const limbScale = figureHeight / vb.height;
+    const figTop = (sb.height - figureHeight) / 2;
+    for (const seg of ["Right Arm", "Left Arm", "Right Leg", "Left Leg"] as const) {
+      const card = stage.querySelector<HTMLElement>('[data-seg-card="' + seg + '"]');
+      if (!card) continue;
+      const center = figTop + (BODY_ANCHORS[seg].y - vb.y) * limbScale;
+      const top = Math.max(0, Math.min(sb.height - card.offsetHeight, center - card.offsetHeight / 2));
+      card.style.top = top + "px";
+    }
+    // The torso card occupies the upper-left corner, beside the head. Keep the arm card below it.
+    const torso = stage.querySelector<HTMLElement>('[data-seg-card="Torso"]');
+    const rightArm = stage.querySelector<HTMLElement>('[data-seg-card="Right Arm"]');
+    const leftArm = stage.querySelector<HTMLElement>('[data-seg-card="Left Arm"]');
+    if (torso && rightArm && leftArm) {
+      const minimum = torso.offsetHeight + 6;
+      if (parseFloat(rightArm.style.top) < minimum) {
+        rightArm.style.top = leftArm.style.top = minimum + "px";
+      }
+    }
+
+    for (const seg of ["Right Leg", "Left Leg"] as const) {
+      const card = stage.querySelector<HTMLElement>('[data-seg-card="' + seg + '"]');
+      if (!card) continue;
+      const sideSpace = (sb.width - 68 * limbScale) / 2;
+      const inset = Math.max(0, Math.min(24, sideSpace - card.offsetWidth - 18));
+      card.style[seg === "Right Leg" ? "left" : "right"] = inset + "px";
+    }
+
     const fb = figure.getBoundingClientRect();
     svg.setAttribute("viewBox", "0 0 " + sb.width + " " + sb.height);
-    // The SVG letterboxes (meet), so map through the drawn figure, not the element box.
-    const scale = Math.min(fb.width / 200, fb.height / 392);
-    const originX = fb.left + (fb.width - 200 * scale) / 2;
-    const originY = fb.top + (fb.height - 392 * scale) / 2;
+    const scale = Math.min(fb.width / vb.width, fb.height / vb.height);
+    const originX = fb.left + (fb.width - vb.width * scale) / 2 - vb.x * scale;
+    const originY = fb.top + (fb.height - vb.height * scale) / 2 - vb.y * scale;
+    const x = (n: number) => originX - sb.left + n * scale;
+    const y = (n: number) => originY - sb.top + n * scale;
     svg.querySelectorAll<SVGGElement>("g[data-leader]").forEach((g) => {
       const seg = g.dataset.leader as HumeSegment;
       const card = stage.querySelector<HTMLElement>('[data-seg-card="' + seg + '"]');
@@ -277,26 +323,23 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
       if (!card) return;
       const cb = card.getBoundingClientRect();
       const anchor = BODY_ANCHORS[seg];
-      const ax = originX - sb.left + anchor.x * scale;
-      const ay = originY - sb.top + anchor.y * scale;
+      const ax = x(anchor.x);
+      const ay = y(anchor.y);
       let d: string;
       if (anchor.side === "top") {
-        // Route around the head and down beside the neck into the chest.
-        const sx = cb.left - sb.left + cb.width / 2;
-        const sy = cb.bottom - sb.top;
-        const x = (n: number) => originX - sb.left + n * scale;
-        const y = (n: number) => originY - sb.top + n * scale;
-        const sideX = x(134);
-        const turnY = Math.max(sy + 6, Math.min(sy + 28, y(-6)));
+        // Leave the upper-left torso card, pass beside the neck, and end on the chest.
+        const sx = cb.right - sb.left;
+        const sy = cb.top - sb.top + cb.height * 0.72;
+        const sideX = x(78);
+        const elbowX = Math.max(sx + 3, sideX);
         d = "M" + sx + " " + sy +
-          " L" + sideX + " " + turnY +
-          " L" + sideX + " " + y(69) +
+          " L" + elbowX + " " + sy +
+          " L" + elbowX + " " + Math.max(sy, y(64)) +
           " L" + ax + " " + ay;
       } else {
         const sx = (anchor.side === "left" ? cb.right : cb.left) - sb.left;
         const sy = cb.top - sb.top + cb.height / 2;
-        const midX = (sx + ax) / 2;
-        d = "M" + sx + " " + sy + " L" + midX + " " + sy + " L" + ax + " " + ay;
+        d = "M" + sx + " " + sy + " L" + ax + " " + ay;
       }
       path.setAttribute("d", d);
       dot.setAttribute("cx", String(ax));
@@ -317,6 +360,19 @@ export function wireHomeNoticeHandlers(ctx: HandlerContext): void {
   if (flowOverlay()) {
     layoutLeaders();
     fitFlowToViewport();
+    if (typeof ResizeObserver !== "undefined") {
+      const stage = flowOverlay()!.querySelector<HTMLElement>("[data-body-stage]");
+      if (stage) {
+        const observer = new ResizeObserver(() => {
+          if (!stage.isConnected) {
+            observer.disconnect();
+            return;
+          }
+          layoutLeaders();
+        });
+        observer.observe(stage);
+      }
+    }
     const vv = window.visualViewport;
     if (vv && !(root as HTMLElement & { flowViewportWired?: boolean }).flowViewportWired) {
       (root as HTMLElement & { flowViewportWired?: boolean }).flowViewportWired = true;

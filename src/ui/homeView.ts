@@ -168,7 +168,7 @@ function homeWidget(w: {
     <section class="home-widget ${w.id}-widget${w.extraClass ? ` ${w.extraClass}` : ""}" data-widget="${w.id}" data-state="${state}" ${w.attrs}>
       <div class="card widget-panel"><div class="widget-body">
       <button type="button" class="widget-toggle" data-action="toggle-widget" aria-expanded="${state === "expanded"}" aria-controls="widget-${w.id}">
-        <span class="widget-title">${w.title}</span>
+        <span class="widget-title brand-heading">${w.title}</span>
         ${WIDGET_STATES.map((s) => `<span class="widget-aside in-${s}">${w.asides[s]}</span>`).join("")}
         ${icon("chevron")}
       </button>
